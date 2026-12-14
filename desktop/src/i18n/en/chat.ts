@@ -24,8 +24,6 @@ export const chat: typeof Source = {
     waitingCore: 'Waiting for the core…',
     message: 'Message',
     attachFiles: 'Attach files',
-    phase3: 'Phase 3',
-    mcpTools: 'MCP tools',
     stopResponse: 'Stop response',
     sendMessage: 'Send message',
   },

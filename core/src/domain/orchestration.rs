@@ -440,6 +440,16 @@ pub fn nothing_to_deliver() -> &'static str {
     )
 }
 
+/// Publicação confirmada que veio antes de um pedido. Enquanto o pedido não mudar nada (parou antes de abrir as cópias),
+/// o Publicador e os agentes depois dele ainda recebem mensagens, sobre essa publicação (`Run::reopened`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviousPublication {
+    pub run_id: String,
+    /// Agentes daquela publicação, na ordem (os do pedido, o Publicador e os que vêm depois dele).
+    pub agent_ids: Vec<String>,
+}
+
 /// Uma passagem do pedido pela fila. Guarda os agentes do início (editar a fila depois não muda esta execução)
 /// e a posição do próximo a atuar, o que permite parar no plano e continuar depois, inclusive após fechar o app.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -473,6 +483,8 @@ pub struct Run {
     pub return_point: Option<ReturnPoint>,
     /// A fila tinha o Publicador no início: o trabalho aprovado pode ser publicado. Sem ele, a fila termina no último agente.
     pub publishes: bool,
+    /// No pedido: a publicação confirmada que veio antes dele (`PreviousPublication`).
+    pub previous_publication: Option<PreviousPublication>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -496,6 +508,7 @@ impl Run {
             is_published: false,
             return_point: None,
             publishes: true,
+            previous_publication: None,
             created_at: now,
             updated_at: now,
         }
@@ -506,7 +519,39 @@ impl Run {
     pub fn continuing(agent_ids: Vec<String>, previous: Option<&Run>) -> Self {
         let mut run = Self::new(agent_ids);
         run.repositories = previous.map(|previous| previous.repositories.iter().map(RunRepository::continued).collect()).unwrap_or_default();
+        run.previous_publication = previous.and_then(Run::publication_ahead);
         run
+    }
+
+    /// A publicação confirmada que o pedido depois desta execução ainda alcança: esta, se for uma publicação confirmada; a
+    /// que este pedido guardava, se ele parou antes de mudar algo (um pedido interrompido não esconde a publicação).
+    fn publication_ahead(&self) -> Option<PreviousPublication> {
+        if self.kind == RunKind::Delivery && self.is_published {
+            return Some(PreviousPublication { run_id: self.id.clone(), agent_ids: self.agent_ids.clone() });
+        }
+        self.previous_publication.clone().filter(|_| self.stopped_before_changes())
+    }
+
+    /// Pedido interrompido ou que falhou antes de abrir as cópias isoladas: nenhum agente mudou o código.
+    pub fn stopped_before_changes(&self) -> bool {
+        self.kind == RunKind::Task
+            && matches!(self.status, RunStatus::Cancelled | RunStatus::Failed)
+            && self.repositories.iter().all(|repository| repository.copy_state == WorkCopyState::Pending)
+    }
+
+    /// A publicação confirmada de volta como a execução da conversa, para uma mensagem ao Publicador ou a quem vem depois
+    /// dele: outro id (passa a ser a mais recente), as cópias por reabrir e sem volta pendente.
+    pub fn reopened(&self) -> Self {
+        let now = Utc::now();
+        Self {
+            id: new_id(),
+            repositories: self.repositories.iter().map(RunRepository::continued).collect(),
+            return_point: None,
+            previous_publication: None,
+            created_at: now,
+            updated_at: now,
+            ..self.clone()
+        }
     }
 
     /// Publicação da execução anterior pelo Publicador, nas mesmas cópias e branches. A fila inteira continua na execução
@@ -1015,7 +1060,38 @@ mod tests {
         let retry = Run::delivering("publisher".into(), vec!["summarizer".into()], &failed);
         assert_eq!(retry.agent_ids, ["planner", "developer", "tester", "reviewer", "publisher", "summarizer"]);
         assert_eq!(retry.current_agent_id(), Some("publisher"));
+    }
 
+    #[test]
+    fn a_request_stopped_before_changes_keeps_the_previous_publication_reachable() {
+        let mut task = run();
+        task.repositories = vec![repository()];
+        task.complete(true);
+        let mut delivery = Run::delivering("publisher".into(), vec!["summarizer".into()], &task);
+        delivery.confirm_publication();
+        let agents = ["planner", "developer", "tester", "reviewer"].map(String::from).to_vec();
+
+        // Pedido novo interrompido no plano, e outro depois dele: os dois guardam a mesma publicação.
+        let mut interrupted = Run::continuing(agents.clone(), Some(&delivery));
+        let publication = interrupted.previous_publication.clone().expect("guarda a publicação confirmada");
+        assert_eq!((publication.run_id.as_str(), publication.agent_ids.len()), (delivery.id.as_str(), 6));
+        interrupted.cancel();
+        assert!(interrupted.stopped_before_changes());
+        let mut again = Run::continuing(agents.clone(), Some(&interrupted));
+        assert_eq!(again.previous_publication, Some(publication.clone()));
+
+        // Com as cópias abertas, o pedido mudou algo: o próximo não alcança mais a publicação.
+        again.repositories[0].copy_state = WorkCopyState::Open;
+        again.fail();
+        assert!(!again.stopped_before_changes());
+        assert_eq!(Run::continuing(agents.clone(), Some(&again)).previous_publication, None);
+        // Nem um pedido aprovado (ele vai para a própria publicação).
+        assert_eq!(Run::delivering("publisher".into(), vec![], &task).previous_publication, None);
+
+        let reopened = delivery.reopened();
+        assert_ne!(reopened.id, delivery.id);
+        assert!(reopened.is_published && reopened.kind == RunKind::Delivery && reopened.status == delivery.status);
+        assert!(reopened.repositories.iter().all(|repository| repository.copy_state == WorkCopyState::Pending));
     }
 
     #[test]

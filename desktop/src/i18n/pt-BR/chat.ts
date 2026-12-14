@@ -24,8 +24,6 @@ export const chat = {
     waitingCore: 'Aguardando o núcleo…',
     message: 'Mensagem',
     attachFiles: 'Anexar arquivos',
-    phase3: 'Fase 3',
-    mcpTools: 'Ferramentas MCP',
     stopResponse: 'Parar resposta',
     sendMessage: 'Enviar mensagem',
   },

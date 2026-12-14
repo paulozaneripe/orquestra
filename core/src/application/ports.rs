@@ -21,6 +21,7 @@ use crate::domain::conversation::{
     Conversation, ConversationCursor, ConversationPage, ConversationSearchHit, ConversationView, MessagePage, Role,
 };
 use crate::domain::merge_request::{JobAction, MergeRequestOverview};
+use crate::domain::orchestration::Run;
 use crate::domain::provider::ProviderInfo;
 use crate::domain::queue::{OrchestrationQueue, QueueFlow};
 use crate::domain::repository::{RunRepository, WorkCopyClose};
@@ -332,6 +333,8 @@ pub trait ConversationRepository: Send + Sync {
     fn close_interrupted_replies(&self) -> Result<usize, String>;
     /// Conversas de fila cuja fila não está em `existing_queue_ids` passam para `fallback_queue_id`. Devolve quantas.
     fn move_off_missing_queues(&self, existing_queue_ids: &[String], fallback_queue_id: &str) -> Result<usize, String>;
+    /// Uma execução da conversa pelo id (a mais recente vem em `Conversation::run`).
+    fn find_run(&self, conversation_id: &str, run_id: &str) -> Result<Option<Run>, String>;
     /// Repositórios de todas as execuções da conversa, da mais recente à mais antiga (uma execução nova pode declarar só
     /// parte dos repositórios das anteriores).
     fn run_repositories(&self, conversation_id: &str) -> Result<Vec<RunRepository>, String>;

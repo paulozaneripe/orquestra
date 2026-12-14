@@ -352,8 +352,17 @@ export interface Run {
   returnPoint: RunReturnPoint | null;
   /** A fila tinha o Publicador no início: o trabalho aprovado pode ser publicado. Sem ele, a fila termina no último agente. */
   publishes: boolean;
+  /** No pedido: a publicação confirmada que veio antes dele (espelha `PreviousPublication` no núcleo). */
+  previousPublication: PreviousPublication | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Publicação confirmada antes de um pedido: com o pedido parado antes de mudar algo, os agentes dela ainda recebem. */
+export interface PreviousPublication {
+  runId: string;
+  /** Agentes daquela publicação, na ordem (os do pedido, o Publicador e os que vêm depois dele). */
+  agentIds: string[];
 }
 
 /** Em que pé a execução está, no painel Acompanhar execuções (regra `Run::activity` do núcleo). */

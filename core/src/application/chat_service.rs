@@ -1644,6 +1644,27 @@ mod tests {
         assert_eq!(conversation.run.as_ref().map(|r| (r.id.clone(), r.status)), Some((run.id.clone(), RunStatus::Delivered)));
         assert_ne!(steps(&conversation).last().map(|(step, _)| *step), Some("delivery"));
 
+        // Um pedido novo que falha no plano não esconde a publicação: o Publicador ainda recebe, com volta, sobre ela.
+        service.agents.set_models("planner", vec![judge("falha")]).unwrap();
+        service.send(queue_command(Some(receipt.conversation_id.clone()), "outro pedido")).unwrap();
+        let interrupted = settled_run(&service, &receipt.conversation_id).await.run.unwrap();
+        assert_eq!((interrupted.kind, interrupted.status), (RunKind::Task, RunStatus::Failed));
+        assert_eq!(interrupted.previous_publication.as_ref().map(|p| p.run_id.as_str()), Some(run.id.as_str()));
+        let to_publisher = |after| {
+            let mut command = queue_command(Some(receipt.conversation_id.clone()), "responda as threads do MR");
+            command.resume_agent_id = Some("publisher".into());
+            command.after_recipient = after;
+            command
+        };
+        assert!(service.send(to_publisher(AfterRecipient::FollowQueue)).is_err(), "seguindo a fila, a publicação seria refeita");
+        service.send(to_publisher(AfterRecipient::ReturnToPrevious)).unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        let reopened = conversation.run.clone().unwrap();
+        assert_ne!(reopened.id, run.id, "a publicação volta como a execução mais recente");
+        assert_eq!((reopened.kind, reopened.status, reopened.is_published), (RunKind::Delivery, RunStatus::Delivered, true));
+        assert_eq!(steps(&conversation).last().map(|(step, _)| *step), Some("delivery"));
+        service.agents.set_models("planner", vec![judge("planeja")]).unwrap();
+
         // Sem o Publicador na fila não há publicação, nem com "Automática": a fila termina no último agente.
         let queues = service
             .agents

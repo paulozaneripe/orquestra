@@ -60,14 +60,34 @@ export const isStoppedRun = (run: Run) => run.status !== 'running' && !isWaiting
 /**
  * Agentes que podem receber a mensagem com a execução parada. Mesma regra de `can_receive` no núcleo: no pedido, qualquer
  * um dela, seguindo a fila ou com volta; na publicação por confirmar, só o Publicador, seguindo a fila; confirmada, a
- * publicação não é refeita: o Publicador só recebe com volta (ex.: tratar as threads do MR), os demais nos dois modos.
+ * publicação não é refeita: o Publicador só recebe com volta (ex.: tratar as threads do MR), os demais nos dois modos. Um
+ * pedido parado antes de mudar algo não esconde a publicação anterior (`previousPublicationAgentIds`).
  */
 export function recipientAgentIds(run: Run, agents: AgentProfile[], after: AfterRecipient): string[] {
   if (!isStoppedRun(run)) return [];
-  if (run.kind === 'task') return run.agentIds;
   const isPublisher = (id: string) => agents.some((agent) => agent.id === id && agent.role === 'publisher');
+  if (run.kind === 'task') return [...run.agentIds, ...previousPublicationAgentIds(run, isPublisher, after)];
   if (run.isPublished) return after === 'returnToPrevious' ? run.agentIds : run.agentIds.filter((id) => !isPublisher(id));
   return after === 'followQueue' ? run.agentIds.filter(isPublisher) : [];
+}
+
+/** Pedido interrompido ou que falhou antes de abrir as cópias: nenhum agente mudou o código. Mesma regra de `Run::stopped_before_changes`. */
+const stoppedBeforeChanges = (run: Run) =>
+  run.kind === 'task' &&
+  (run.status === 'cancelled' || run.status === 'failed') &&
+  run.repositories.every((r) => r.copyState === 'pending');
+
+/**
+ * Com o pedido parado antes de mudar algo, o Publicador e quem vem depois dele na publicação anterior ainda recebem, sobre
+ * ela, como numa publicação confirmada: o Publicador só com volta. Mesma regra de `reopened_publication` no núcleo.
+ */
+function previousPublicationAgentIds(run: Run, isPublisher: (id: string) => boolean, after: AfterRecipient): string[] {
+  const publication = run.previousPublication;
+  if (!publication || !stoppedBeforeChanges(run)) return [];
+  const publisherIndex = publication.agentIds.findIndex(isPublisher);
+  if (publisherIndex < 0) return [];
+  const reachable = publication.agentIds.slice(publisherIndex).filter((id) => !run.agentIds.includes(id));
+  return after === 'returnToPrevious' ? reachable : reachable.filter((id) => !isPublisher(id));
 }
 
 /** Quem pode receber a mensagem e em que modos (`recipientAgentIds`), na ordem da execução. */
@@ -80,7 +100,9 @@ const AFTER_RECIPIENT_MODES: AfterRecipient[] = ['followQueue', 'returnToPreviou
 
 export function messageRecipients(run: Run, agents: AgentProfile[]): MessageRecipient[] {
   const allowed = AFTER_RECIPIENT_MODES.map((mode) => ({ mode, agentIds: recipientAgentIds(run, agents, mode) }));
-  return run.agentIds.flatMap((agentId) => {
+  // Os do pedido e, depois deles, os da publicação anterior que ainda recebem, na ordem da fila.
+  const ordered = [...new Set([...run.agentIds, ...(run.previousPublication?.agentIds ?? [])])];
+  return ordered.flatMap((agentId) => {
     const modes = allowed.filter(({ agentIds }) => agentIds.includes(agentId)).map(({ mode }) => mode);
     return modes.length > 0 ? [{ agentId, modes }] : [];
   });

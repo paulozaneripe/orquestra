@@ -25,7 +25,7 @@ use crate::domain::conversation::{
 };
 
 /// Migrações em ordem; a versão aplicada fica em `PRAGMA user_version`. Nunca editar uma já publicada: criar a próxima.
-const MIGRATIONS: &[(&str, &str)] = &[("0001_conversas_mensagens_busca", MIGRATION_0001), ("0002_anexos", MIGRATION_0002), ("0003_esforco_permissao_contexto", MIGRATION_0003), ("0004_orquestracao", MIGRATION_0004), ("0005_repositorios_da_execucao", MIGRATION_0005), ("0006_tipo_da_execucao", MIGRATION_0006), ("0007_bloqueios_da_execucao", MIGRATION_0007), ("0008_publicacao_confirmada", MIGRATION_0008), ("0009_volta_depois_do_agente", MIGRATION_0009), ("0010_fila_que_publica", MIGRATION_0010), ("0011_chamadas_de_ferramenta", MIGRATION_0011), ("0012_servidor_da_chamada", MIGRATION_0012)];
+const MIGRATIONS: &[(&str, &str)] = &[("0001_conversas_mensagens_busca", MIGRATION_0001), ("0002_anexos", MIGRATION_0002), ("0003_esforco_permissao_contexto", MIGRATION_0003), ("0004_orquestracao", MIGRATION_0004), ("0005_repositorios_da_execucao", MIGRATION_0005), ("0006_tipo_da_execucao", MIGRATION_0006), ("0007_bloqueios_da_execucao", MIGRATION_0007), ("0008_publicacao_confirmada", MIGRATION_0008), ("0009_volta_depois_do_agente", MIGRATION_0009), ("0010_fila_que_publica", MIGRATION_0010), ("0011_chamadas_de_ferramenta", MIGRATION_0011), ("0012_servidor_da_chamada", MIGRATION_0012), ("0013_publicacao_anterior_do_pedido", MIGRATION_0013)];
 
 /// `seq INTEGER PRIMARY KEY` é o rowid estável que o índice FTS usa (um VACUUM não o renumera); `id` é o UUID público.
 /// Datas em microssegundos UTC. A busca usa índices FTS5 de conteúdo externo, mantidos por triggers.
@@ -207,6 +207,16 @@ const MIGRATION_0012: &str = r#"
 ALTER TABLE tool_calls ADD COLUMN source TEXT;
 "#;
 
+/// Publicação confirmada que veio antes do pedido (14/12), em JSON (`PreviousPublication`). Nos pedidos já gravados, a
+/// execução logo antes deles, se ela é uma publicação confirmada.
+const MIGRATION_0013: &str = r#"
+ALTER TABLE runs ADD COLUMN previous_publication TEXT;
+UPDATE runs SET previous_publication = (
+    SELECT CASE WHEN p.kind = 'delivery' AND p.published = 1 THEN json_object('runId', p.id, 'agentIds', json(p.agent_ids)) END
+    FROM runs p WHERE p.conversation_id = runs.conversation_id AND p.seq < runs.seq ORDER BY p.seq DESC LIMIT 1
+) WHERE kind = 'task';
+"#;
+
 /// Marcadores que o `snippet()` do FTS5 põe em volta dos termos encontrados (caracteres de controle, nunca digitados).
 const MATCH_START: char = '\u{2}';
 const MATCH_END: char = '\u{3}';
@@ -366,6 +376,14 @@ impl ConversationRepository for SqliteConversationRepository {
         let sql = format!("UPDATE conversations SET queue_id = ? WHERE queue_id IS NOT NULL{filter}");
         let values = std::iter::once(fallback_queue_id).chain(existing_queue_ids.iter().map(String::as_str));
         self.connection.lock().unwrap().execute(&sql, rusqlite::params_from_iter(values)).map_err(db)
+    }
+
+    fn find_run(&self, conversation_id: &str, run_id: &str) -> Result<Option<Run>, String> {
+        let connection = self.connection.lock().unwrap();
+        connection
+            .prepare_cached(&format!("SELECT {RUN_COLUMNS} FROM runs r WHERE r.conversation_id = ?1 AND r.id = ?2"))
+            .and_then(|mut statement| statement.query_row([conversation_id, run_id], |row| run_from_row(row, 0)).optional())
+            .map_err(db)
     }
 
     fn run_repositories(&self, conversation_id: &str) -> Result<Vec<RunRepository>, String> {
@@ -768,12 +786,18 @@ fn write_conversation(connection: &Connection, conversation: &Conversation) -> r
 fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusqlite::Result<()> {
     let agent_ids = serde_json::to_string(&run.agent_ids).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
     let repositories = serde_json::to_string(&run.repositories).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+    let previous_publication = run
+        .previous_publication
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
     connection
         .prepare_cached(
             "INSERT INTO runs (id, conversation_id, status, agent_ids, next_index, developer_returns, max_developer_returns,
                 created_at, updated_at, repositories, kind, blocker_returns, max_blocker_returns, blocker_resolver_id, has_open_blocker,
-                published, return_index, return_status, publishes)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+                published, return_index, return_status, publishes, previous_publication)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
              ON CONFLICT (id) DO UPDATE SET status = excluded.status, next_index = excluded.next_index,
                 developer_returns = excluded.developer_returns, updated_at = excluded.updated_at,
                 repositories = excluded.repositories, blocker_returns = excluded.blocker_returns,
@@ -800,6 +824,7 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
             run.return_point.map(|point| point.next_index as i64),
             run.return_point.map(|point| point.status.key()),
             run.publishes,
+            previous_publication,
         ])?;
     Ok(())
 }
@@ -807,9 +832,9 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
 /// Colunas de uma execução, na ordem que `run_from_row` lê.
 const RUN_COLUMNS: &str = "r.id, r.status, r.agent_ids, r.next_index, r.developer_returns, r.max_developer_returns, r.created_at,
     r.updated_at, r.repositories, r.kind, r.blocker_returns, r.max_blocker_returns, r.blocker_resolver_id, r.has_open_blocker,
-    r.published, r.return_index, r.return_status, r.publishes";
+    r.published, r.return_index, r.return_status, r.publishes, r.previous_publication";
 /// Quantas colunas `RUN_COLUMNS` tem (as que vêm depois na consulta começam aqui).
-const RUN_COLUMN_COUNT: usize = 18;
+const RUN_COLUMN_COUNT: usize = 19;
 
 /// Execução mais recente da conversa (a que a tela mostra e que uma nova mensagem continua ou substitui).
 fn read_latest_run(connection: &Connection, conversation_id: &str) -> rusqlite::Result<Option<Run>> {
@@ -826,6 +851,7 @@ fn run_from_row(row: &Row, first: usize) -> rusqlite::Result<Run> {
     let repositories: String = row.get(column(8))?;
     let return_index: Option<i64> = row.get(column(15))?;
     let return_status = optional_key(row, column(16), RunStatus::from_key)?;
+    let previous_publication: Option<String> = row.get(column(18))?;
     Ok(Run {
         id: row.get(column(0))?,
         kind: parse_key(row, column(9), RunKind::from_key)?,
@@ -844,6 +870,10 @@ fn run_from_row(row: &Row, first: usize) -> rusqlite::Result<Run> {
             .zip(return_status)
             .map(|(next_index, status)| ReturnPoint { next_index: next_index.max(0) as usize, status }),
         publishes: row.get(column(17))?,
+        previous_publication: previous_publication
+            .map(|json| serde_json::from_str(&json))
+            .transpose()
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(18), Type::Text, e.into()))?,
         repositories: serde_json::from_str(&repositories)
             .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(8), Type::Text, e.into()))?,
         created_at: timestamp(row, column(6))?,

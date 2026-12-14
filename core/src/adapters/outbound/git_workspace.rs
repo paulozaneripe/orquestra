@@ -218,6 +218,13 @@ impl RepositoryWorkspace for GitRepositoryWorkspace {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("{}: {e}", tr("Não foi possível criar a pasta das cópias", "Could not create the copies folder")))?;
         }
+        // O git não abre a mesma branch em duas pastas: se ela está aberta em outra (em geral a do usuário, depois de um
+        // checkout), o motivo vai claro em vez do erro do `git worktree`. Entradas de pastas apagadas saem antes.
+        let _ = git(repository, &["worktree", "prune"], &[], QUICK_TIMEOUT).await;
+        let listing = git(repository, &["worktree", "list", "--porcelain"], &[], QUICK_TIMEOUT).await.unwrap_or_default();
+        if let Some(open_in) = folder_with_branch(&listing, branch) {
+            return Err(branch_open_elsewhere(branch, &open_in));
+        }
         let folder = request.folder.display().to_string();
         let args: Vec<String> = if has_ref(repository, &format!("refs/heads/{branch}")).await {
             vec!["worktree".into(), "add".into(), folder, branch.into()]
@@ -325,6 +332,31 @@ fn read_small_file(path: &Path) -> Option<Vec<u8>> {
 
 /// Na listagem `git worktree list --porcelain`, a cópia isolada (em `.orquestra`) que está na branch. A branch aberta na
 /// pasta do usuário não conta: ali os agentes não trabalham.
+/// Pasta (do usuário ou uma cópia) em que a branch está aberta, pela listagem `git worktree list --porcelain`.
+fn folder_with_branch(listing: &str, branch: &str) -> Option<PathBuf> {
+    let checked_out = format!("branch refs/heads/{branch}");
+    listing.split("\n\n").find_map(|entry| {
+        let folder = entry.lines().find_map(|line| line.strip_prefix("worktree "))?;
+        entry.lines().any(|line| line == checked_out).then(|| PathBuf::from(folder))
+    })
+}
+
+fn branch_open_elsewhere(branch: &str, folder: &Path) -> String {
+    let folder = folder.display();
+    match locale() {
+        Locale::PtBr => format!(
+            "a branch {branch} está aberta na pasta {folder}, e o git não abre a mesma branch em duas pastas. Troque a branch \
+             dessa pasta (por exemplo, git switch develop) e envie de novo: os agentes trabalham numa cópia separada para \
+             não mexer no que você tem aberto."
+        ),
+        Locale::En => format!(
+            "branch {branch} is checked out in folder {folder}, and git does not open the same branch in two folders. Switch \
+             that folder to another branch (for example, git switch develop) and send again: the agents work in a separate \
+             copy so they don't touch what you have open."
+        ),
+    }
+}
+
 fn work_copy_of_branch(listing: &str, branch: &str) -> Option<PathBuf> {
     let checked_out = format!("branch refs/heads/{branch}");
     listing.split("\n\n").find_map(|entry| {
@@ -424,8 +456,16 @@ mod tests {
         workspace.open_work_copy(request("antiga", &remote_only)).await.unwrap();
         assert_eq!(git(&remote_only, &["branch", "--show-current"], &[], QUICK_TIMEOUT).await.unwrap(), "antiga");
 
-        let invalid = workspace.open_work_copy(request("nome inválido..", &base.join("copias").join("x"))).await;
+        let invalid_folder = base.join("copias").join("x");
+        let invalid = workspace.open_work_copy(request("nome inválido..", &invalid_folder)).await;
         assert!(invalid.unwrap_err().contains("não é um nome de branch válido"));
+
+        // A branch aberta na pasta do usuário: o motivo claro, com a pasta, em vez do erro do git.
+        git(&repository, &["switch", "-c", "feature/CLOUD-9"], &profile, QUICK_TIMEOUT).await.unwrap();
+        let busy_folder = base.join("copias").join("app-4");
+        let busy = workspace.open_work_copy(request("feature/CLOUD-9", &busy_folder)).await.unwrap_err();
+        assert!(busy.starts_with("a branch feature/CLOUD-9 está aberta na pasta ") && busy.contains("Troque a branch"), "{busy}");
+        assert!(!busy_folder.exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 

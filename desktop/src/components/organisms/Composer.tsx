@@ -1,5 +1,5 @@
-import { ActionIcon, Badge, Box, Group, Menu, Textarea, Tooltip } from '@mantine/core';
-import { IconArrowUp, IconPaperclip, IconPlayerStopFilled, IconPlug, IconPlus } from '@tabler/icons-react';
+import { ActionIcon, Box, Group, Menu, Textarea, Tooltip } from '@mantine/core';
+import { IconArrowUp, IconPaperclip, IconPlayerStopFilled, IconPlus } from '@tabler/icons-react';
 import { useEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 
 import type { DraftAttachment } from '../../hooks/useAttachmentDraft';
@@ -127,17 +127,6 @@ export function Composer({
                 data-testid="attach-files"
               >
                 {m.chat.composer.attachFiles}
-              </Menu.Item>
-              <Menu.Item
-                disabled
-                leftSection={<IconPlug size={16} />}
-                rightSection={
-                  <Badge size="xs" variant="light">
-                    {m.chat.composer.phase3}
-                  </Badge>
-                }
-              >
-                {m.chat.composer.mcpTools}
               </Menu.Item>
             </Menu.Dropdown>
           </Menu>
