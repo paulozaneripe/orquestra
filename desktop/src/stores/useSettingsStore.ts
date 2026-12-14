@@ -3,13 +3,19 @@ import { persist } from 'zustand/middleware';
 
 import { DEFAULT_EFFORT, DEFAULT_PERMISSION_MODE } from '../config/chatSettings';
 import { clampSidebarWidth, SIDEBAR_WIDTH } from '../config/layout';
-import type { ConversationSummary, Effort, PermissionMode, ProviderInfo } from '../core/types';
+import type { AfterRecipient, ConversationSummary, Effort, PermissionMode, ProviderInfo } from '../core/types';
 import { DEFAULT_THEME_ID } from '../theme/themes';
 
 const STORAGE_KEY = 'orquestra.settings';
 
 /** O que vai na próxima mensagem; ao abrir uma conversa, passa a ser o dela. */
 type ChatSelection = Pick<ConversationSummary, 'queueId' | 'providerId' | 'model' | 'effort' | 'permissionMode'>;
+
+/** Agente escolhido no "Para:" de uma conversa de fila e como a execução segue depois dele. */
+export interface RecipientChoice {
+  agentId: string;
+  after: AfterRecipient;
+}
 
 interface SettingsState {
   themeId: string;
@@ -21,6 +27,8 @@ interface SettingsState {
   model: string;
   effort: Effort;
   permissionMode: PermissionMode;
+  /** "Para:" escolhido em cada conversa de fila (pelo id): vale nas próximas mensagens, até escolher outro ou o pedido novo. */
+  recipientChoices: Record<string, RecipientChoice>;
   setTheme: (themeId: string) => void;
   toggleSidebar: () => void;
   toggleChangesTree: () => void;
@@ -29,6 +37,8 @@ interface SettingsState {
   selectModel: (providerId: string, model: string) => void;
   selectEffort: (effort: Effort) => void;
   selectPermissionMode: (mode: PermissionMode) => void;
+  saveRecipientChoice: (conversationId: string, choice: RecipientChoice) => void;
+  forgetRecipientChoice: (conversationId: string) => void;
   /**
    * Adota a seleção da conversa aberta. O modo de permissão vale em qualquer chat; modelo e esforço só vêm de chats livres
    * (no chat de fila eles são dos agentes) e o modelo só se o provedor dele estiver utilizável.
@@ -55,6 +65,7 @@ export const useSettingsStore = create<SettingsState>()(
       model: '',
       effort: DEFAULT_EFFORT,
       permissionMode: DEFAULT_PERMISSION_MODE,
+      recipientChoices: {},
       setTheme: (themeId) => set({ themeId }),
       toggleSidebar: () => set((s) => ({ isSidebarOpen: !s.isSidebarOpen })),
       toggleChangesTree: () => set((s) => ({ isChangesTreeOpen: !s.isChangesTreeOpen })),
@@ -62,6 +73,14 @@ export const useSettingsStore = create<SettingsState>()(
       selectModel: (providerId, model) => set({ providerId, model }),
       selectEffort: (effort) => set({ effort }),
       selectPermissionMode: (permissionMode) => set({ permissionMode }),
+      saveRecipientChoice: (conversationId, choice) =>
+        set((s) => ({ recipientChoices: { ...s.recipientChoices, [conversationId]: choice } })),
+      forgetRecipientChoice: (conversationId) =>
+        set((s) => {
+          if (!(conversationId in s.recipientChoices)) return s;
+          const { [conversationId]: _forgotten, ...recipientChoices } = s.recipientChoices;
+          return { recipientChoices };
+        }),
       adoptConversationSelection: ({ queueId, providerId, model, effort, permissionMode }, providers) => {
         set({ permissionMode });
         if (queueId) return;
@@ -79,7 +98,7 @@ export const useSettingsStore = create<SettingsState>()(
       name: STORAGE_KEY,
       // O agente selecionado (agentId) de versões anteriores deixa de ser gravado: o chat agora é livre ou de uma fila.
       // Gravações anteriores ao esforço e ao modo de permissão ficam com os padrões (médio, ignorar permissões).
-      partialize: ({ themeId, isSidebarOpen, sidebarWidth, isChangesTreeOpen, providerId, model, effort, permissionMode }) => ({
+      partialize: ({
         themeId,
         isSidebarOpen,
         sidebarWidth,
@@ -88,6 +107,17 @@ export const useSettingsStore = create<SettingsState>()(
         model,
         effort,
         permissionMode,
+        recipientChoices,
+      }) => ({
+        themeId,
+        isSidebarOpen,
+        sidebarWidth,
+        isChangesTreeOpen,
+        providerId,
+        model,
+        effort,
+        permissionMode,
+        recipientChoices,
       }),
     },
   ),

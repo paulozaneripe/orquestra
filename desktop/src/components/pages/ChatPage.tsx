@@ -108,12 +108,24 @@ export function ChatPage() {
   // ele, salvo outra escolha). Sem escolha nem falha, a mensagem é um pedido novo.
   const recipients = useMemo(() => (run ? messageRecipients(run, agents, publishAgentIds) : []), [run, agents, publishAgentIds]);
   const failedAgent = run ? failedAgentId(run, messages, recipientAgentIds(run, agents, 'followQueue', publishAgentIds)) : null;
-  const [recipientChoice, setRecipientChoice] = useState<{ runId: string; agentId: string | null; after: AfterRecipient } | null>(null);
-  const choice = run && recipientChoice?.runId === run.id ? recipientChoice : null;
-  const recipientEntry = recipients.find((entry) => entry.agentId === (choice ? choice.agentId : failedAgent));
+  // O agente escolhido fica gravado na conversa e vale nas próximas mensagens (se ele ainda pode receber). O pedido novo
+  // apaga a escolha e vale para esta execução parada (mesmo com falha, que senão iria para quem falhou).
+  const savedChoice = useSettingsStore((s) => (activeConversationId ? s.recipientChoices[activeConversationId] : undefined));
+  const [newRequestRunId, setNewRequestRunId] = useState<string | null>(null);
+  const isNewRequestChosen = newRequestRunId !== null && run?.id === newRequestRunId;
+  const savedEntry = savedChoice && recipients.find((entry) => entry.agentId === savedChoice.agentId);
+  const recipientEntry = isNewRequestChosen ? undefined : (savedEntry ?? recipients.find((entry) => entry.agentId === failedAgent));
   const recipient = recipientEntry && agents.find((agent) => agent.id === recipientEntry.agentId);
   // Uma falha durante uma mensagem com volta continua voltando.
-  const chosenAfter = choice?.after ?? (run?.returnPoint ? 'returnToPrevious' : 'followQueue');
+  const defaultAfter: AfterRecipient = run?.returnPoint ? 'returnToPrevious' : 'followQueue';
+  const chosenAfter = (savedEntry && savedChoice?.after) || defaultAfter;
+  const chooseRecipient = (runId: string, agentId: string | null, nextAfter: AfterRecipient) => {
+    if (!activeConversationId) return;
+    const settings = useSettingsStore.getState();
+    if (agentId) settings.saveRecipientChoice(activeConversationId, { agentId, after: nextAfter });
+    else settings.forgetRecipientChoice(activeConversationId);
+    setNewRequestRunId(agentId ? null : runId);
+  };
   const after: AfterRecipient = recipientEntry ? afterRecipientFor(recipientEntry, chosenAfter) : 'followQueue';
   const isDraggingFiles = useFileDrop(attachments.addFiles, isCoreOnline && lockedReason === null);
   // A vista escolhida vale para a conversa em que foi escolhida; outra conversa abre no chat.
@@ -185,8 +197,6 @@ export function ChatPage() {
       return;
     }
     attachments.markSent(sent);
-    // A escolha vale para esta mensagem: a próxima, com a execução parada de novo, volta a ser um pedido novo.
-    setRecipientChoice(null);
   };
 
   const hasMessages = messages.length > 0;
@@ -228,7 +238,7 @@ export function ChatPage() {
                 agents={agents}
                 recipientId={recipient?.id ?? null}
                 after={after}
-                onChange={(agentId, nextAfter) => setRecipientChoice({ runId: run.id, agentId, after: nextAfter })}
+                onChange={(agentId, nextAfter) => chooseRecipient(run.id, agentId, nextAfter)}
               />
             )
           }

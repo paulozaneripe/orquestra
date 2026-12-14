@@ -388,6 +388,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
 
     deleteConversation: async (conversationId) => {
       await coreClient.deleteConversation(conversationId);
+      useSettingsStore.getState().forgetRecipientChoice(conversationId);
       set((s) => ({
         conversations: s.conversations.filter((c) => c.id !== conversationId),
         messagesByConversation: withoutKey(s.messagesByConversation, conversationId),

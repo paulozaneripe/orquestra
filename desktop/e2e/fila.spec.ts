@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, sendMessage, test, useDemoForAgents } from './app';
+import { expect, launchOrquestra, sendMessage, test, useDemoForAgents } from './app';
 
 /** Situação da execução na coluna da fila (`RunStatus`). */
 const queueRail = (page: Page) => page.getByTestId('queue-rail');
@@ -50,4 +50,43 @@ test('a reprovação volta ao Desenvolvedor até o limite e a conversa fica entr
   await expect(row).toHaveCount(1);
   await expect(row).toHaveAttribute('data-activity', 'stopped');
   await expect(row).toContainText('volta 2/2');
+});
+
+test('o agente escolhido no "Para:" fica gravado na conversa para as próximas mensagens', async ({ orquestra: { app, page }, dataDir }) => {
+  test.setTimeout(150_000);
+  await sendMessage(page, 'Crie uma função que valide CPF, com testes');
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingPlanApproval');
+  await page.getByTestId('approve-plan').click();
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
+
+  const recipient = page.getByTestId('resume-recipient');
+  await expect(recipient).toHaveText('Novo pedido');
+  await recipient.click();
+  await page.getByTestId('resume-recipient-reviewer').click();
+  await recipient.click();
+  await page.getByTestId('resume-after-returnToPrevious').click();
+  await expect(recipient).toHaveText('Para: Revisor · e volta');
+
+  // Depois de enviar, a escolha continua: a próxima mensagem vai de novo para o Revisor.
+  await sendMessage(page, 'Revise de novo o tratamento de dígitos repetidos');
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
+  await expect(recipient).toHaveText('Para: Revisor · e volta');
+
+  // Também depois de fechar e abrir o app.
+  const title = (await page.getByTestId('chat-title').textContent()) ?? '';
+  await app.close();
+  const reopened = await launchOrquestra(dataDir);
+  try {
+    await useDemoForAgents(reopened.page);
+    await reopened.page.getByTestId('conversation-item').getByRole('button', { name: title }).click();
+    const reopenedRecipient = reopened.page.getByTestId('resume-recipient');
+    await expect(reopenedRecipient).toHaveText('Para: Revisor · e volta');
+
+    // O pedido novo apaga a escolha.
+    await reopenedRecipient.click();
+    await reopened.page.getByText('Novo pedido (a fila inteira, do início)').click();
+    await expect(reopenedRecipient).toHaveText('Novo pedido');
+  } finally {
+    await reopened.app.close();
+  }
 });

@@ -102,7 +102,8 @@ flowchart TD
 - **Publicador:** faz o commit, o push e abre o MR em rascunho, atribuído a você, e comenta na tarefa do YouTrack. Quem
   vem depois dele na fila só atua com o MR confirmado; sem MR, a publicação vira falha, com o botão **Publicar de novo**.
 - **Retomada:** se um agente falha, **Continuar** refaz a parte dele (dá para trocar o LLM ali mesmo). Com a fila
-  parada, **Para:** manda a mensagem a um agente, que segue a fila ou volta para onde ela estava.
+  parada, **Para:** manda a mensagem a um agente, que segue a fila ou volta para onde ela estava. A escolha fica gravada
+  na conversa e vale nas próximas mensagens, até escolher outro agente ou o pedido novo.
 - **Fila à esquerda da conversa:** os agentes em círculos, com a borda dizendo como cada um está (concluiu, reprovou,
   atuando, esperando você, parado). O painel ao lado mostra o resultado de cada um e os repositórios. Aprovar o plano,
   responder a um bloqueio e publicar ficam numa faixa fina acima do campo de mensagem, só quando há uma decisão pendente.
