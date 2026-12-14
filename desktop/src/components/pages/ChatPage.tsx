@@ -106,8 +106,8 @@ export function ChatPage() {
   const isDecidingRun = useChatStore((s) => s.decidingRunConversationId !== null);
   // Com a execução parada: quem pode receber a mensagem (seguindo a fila ou com volta) e quem falhou (a mensagem vai para
   // ele, salvo outra escolha). Sem escolha nem falha, a mensagem é um pedido novo.
-  const recipients = useMemo(() => (run ? messageRecipients(run, agents) : []), [run, agents]);
-  const failedAgent = run ? failedAgentId(run, messages, recipientAgentIds(run, agents, 'followQueue')) : null;
+  const recipients = useMemo(() => (run ? messageRecipients(run, agents, publishAgentIds) : []), [run, agents, publishAgentIds]);
+  const failedAgent = run ? failedAgentId(run, messages, recipientAgentIds(run, agents, 'followQueue', publishAgentIds)) : null;
   const [recipientChoice, setRecipientChoice] = useState<{ runId: string; agentId: string | null; after: AfterRecipient } | null>(null);
   const choice = run && recipientChoice?.runId === run.id ? recipientChoice : null;
   const recipientEntry = recipients.find((entry) => entry.agentId === (choice ? choice.agentId : failedAgent));

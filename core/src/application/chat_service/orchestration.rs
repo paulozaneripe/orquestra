@@ -257,6 +257,7 @@ impl ChatService {
     /// A execução parada, pronta para retomar no agente escolhido (`None`: o da vez, que falhou), com quem vai atuar pronto.
     fn redirect_run(&self, conversation: &Conversation, agent_id: Option<&str>, after: AfterRecipient) -> Result<Run, AppError> {
         let latest = conversation.run.clone().filter(Run::is_stopped).ok_or_else(|| AppError::RuleViolated(run_not_stopped().into()))?;
+        let latest = self.with_current_after_publication(conversation, latest);
         // Um agente que não está no pedido (o Publicador ou quem vem depois dele) recebe sobre a publicação anterior, se o
         // pedido parou antes de mudar algo.
         let mut run = match agent_id {
@@ -287,14 +288,30 @@ impl ChatService {
     fn reopened_publication(&self, conversation: &Conversation, latest: &Run, agent_id: &str) -> Result<Run, AppError> {
         let not_in_run = || AppError::RuleViolated(agent_not_in_run().into());
         let publication = latest.previous_publication.as_ref().filter(|_| latest.stopped_before_changes()).ok_or_else(not_in_run)?;
-        let is_publisher = |id: &String| self.agents.find(id).is_some_and(|agent| agent.role.acts_only_on_publish());
-        let publisher = publication.agent_ids.iter().position(is_publisher);
-        let reachable = publisher.is_some_and(|publisher| publication.agent_ids[publisher..].iter().any(|id| id == agent_id));
-        if !reachable {
+        let published = self.repository.find_run(&conversation.id, &publication.run_id).map_err(AppError::Internal)?;
+        let reopened = published.filter(|run| run.is_published).map(|run| run.reopened()).ok_or_else(not_in_run)?;
+        let reopened = self.with_current_after_publication(conversation, reopened);
+        let publisher = reopened.agent_ids.iter().position(|id| self.is_publisher(id)).ok_or_else(not_in_run)?;
+        if !reopened.agent_ids[publisher..].iter().any(|id| id == agent_id) {
             return Err(not_in_run());
         }
-        let published = self.repository.find_run(&conversation.id, &publication.run_id).map_err(AppError::Internal)?;
-        published.filter(|run| run.is_published).map(|run| run.reopened()).ok_or_else(not_in_run)
+        Ok(reopened)
+    }
+
+    /// Na publicação confirmada, quem vem depois do Publicador é quem a fila da conversa tem hoje depois dele: um agente
+    /// criado ou posto na fila depois de publicar também recebe, e um excluído sai. Sem a fila ou sem o Publicador nela, fica
+    /// como estava.
+    fn with_current_after_publication(&self, conversation: &Conversation, mut run: Run) -> Run {
+        let queue = conversation.queue_id.as_deref().and_then(|id| self.agents.find_queue(id)).filter(|queue| self.has_publisher(queue));
+        let publisher = run.agent_ids.iter().position(|id| self.is_publisher(id));
+        if let (true, Some(queue), Some(publisher)) = (run.is_published, queue, publisher) {
+            run.follow_after_publication(publisher, self.after_publication_agent_ids(&queue));
+        }
+        run
+    }
+
+    fn is_publisher(&self, agent_id: &str) -> bool {
+        self.agents.find(agent_id).is_some_and(|agent| agent.role.acts_only_on_publish())
     }
 
     /// Quem pode receber a mensagem com a execução parada. No pedido, qualquer agente dela, seguindo a fila ou com volta. Na
@@ -437,7 +454,7 @@ impl ChatService {
         queue
             .agent_ids
             .iter()
-            .position(|id| self.agents.find(id).is_some_and(|agent| agent.role.acts_only_on_publish()))
+            .position(|id| self.is_publisher(id))
             .unwrap_or(queue.agent_ids.len())
     }
 

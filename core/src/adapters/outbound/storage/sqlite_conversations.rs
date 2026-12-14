@@ -798,7 +798,7 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
                 created_at, updated_at, repositories, kind, blocker_returns, max_blocker_returns, blocker_resolver_id, has_open_blocker,
                 published, return_index, return_status, publishes, previous_publication)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
-             ON CONFLICT (id) DO UPDATE SET status = excluded.status, next_index = excluded.next_index,
+             ON CONFLICT (id) DO UPDATE SET status = excluded.status, agent_ids = excluded.agent_ids, next_index = excluded.next_index,
                 developer_returns = excluded.developer_returns, updated_at = excluded.updated_at,
                 repositories = excluded.repositories, blocker_returns = excluded.blocker_returns,
                 has_open_blocker = excluded.has_open_blocker, published = excluded.published,

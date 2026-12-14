@@ -61,14 +61,29 @@ export const isStoppedRun = (run: Run) => run.status !== 'running' && !isWaiting
  * Agentes que podem receber a mensagem com a execução parada. Mesma regra de `can_receive` no núcleo: no pedido, qualquer
  * um dela, seguindo a fila ou com volta; na publicação por confirmar, só o Publicador, seguindo a fila; confirmada, a
  * publicação não é refeita: o Publicador só recebe com volta (ex.: tratar as threads do MR), os demais nos dois modos. Um
- * pedido parado antes de mudar algo não esconde a publicação anterior (`previousPublicationAgentIds`).
+ * pedido parado antes de mudar algo não esconde a publicação anterior (`previousPublicationAgentIds`). Na publicação
+ * confirmada, depois do Publicador vêm os agentes da fila de hoje (`publicationAgentIds`: o Publicador e os seguintes nela).
  */
-export function recipientAgentIds(run: Run, agents: AgentProfile[], after: AfterRecipient): string[] {
+export function recipientAgentIds(run: Run, agents: AgentProfile[], after: AfterRecipient, publicationAgentIds: string[]): string[] {
   if (!isStoppedRun(run)) return [];
   const isPublisher = (id: string) => agents.some((agent) => agent.id === id && agent.role === 'publisher');
-  if (run.kind === 'task') return [...run.agentIds, ...previousPublicationAgentIds(run, isPublisher, after)];
-  if (run.isPublished) return after === 'returnToPrevious' ? run.agentIds : run.agentIds.filter((id) => !isPublisher(id));
+  if (run.kind === 'task') return [...run.agentIds, ...previousPublicationAgentIds(run, isPublisher, after, publicationAgentIds)];
+  if (run.isPublished) {
+    const agentIds = withCurrentPublication(run.agentIds, isPublisher, publicationAgentIds);
+    return after === 'returnToPrevious' ? agentIds : agentIds.filter((id) => !isPublisher(id));
+  }
   return after === 'followQueue' ? run.agentIds.filter(isPublisher) : [];
+}
+
+/**
+ * Agentes da publicação confirmada com os que a fila tem hoje do Publicador em diante: um agente posto na fila depois de
+ * publicar também recebe, e um excluído sai. Sem o Publicador na fila, fica como estava. Mesma regra de
+ * `with_current_after_publication` no núcleo.
+ */
+function withCurrentPublication(agentIds: string[], isPublisher: (id: string) => boolean, publicationAgentIds: string[]): string[] {
+  const publisherIndex = agentIds.findIndex(isPublisher);
+  if (publisherIndex < 0 || publicationAgentIds.length === 0) return agentIds;
+  return [...agentIds.slice(0, publisherIndex), ...publicationAgentIds];
 }
 
 /** Pedido interrompido ou que falhou antes de abrir as cópias: nenhum agente mudou o código. Mesma regra de `Run::stopped_before_changes`. */
@@ -81,12 +96,18 @@ const stoppedBeforeChanges = (run: Run) =>
  * Com o pedido parado antes de mudar algo, o Publicador e quem vem depois dele na publicação anterior ainda recebem, sobre
  * ela, como numa publicação confirmada: o Publicador só com volta. Mesma regra de `reopened_publication` no núcleo.
  */
-function previousPublicationAgentIds(run: Run, isPublisher: (id: string) => boolean, after: AfterRecipient): string[] {
+function previousPublicationAgentIds(
+  run: Run,
+  isPublisher: (id: string) => boolean,
+  after: AfterRecipient,
+  publicationAgentIds: string[],
+): string[] {
   const publication = run.previousPublication;
   if (!publication || !stoppedBeforeChanges(run)) return [];
-  const publisherIndex = publication.agentIds.findIndex(isPublisher);
+  const agentIds = withCurrentPublication(publication.agentIds, isPublisher, publicationAgentIds);
+  const publisherIndex = agentIds.findIndex(isPublisher);
   if (publisherIndex < 0) return [];
-  const reachable = publication.agentIds.slice(publisherIndex).filter((id) => !run.agentIds.includes(id));
+  const reachable = agentIds.slice(publisherIndex).filter((id) => !run.agentIds.includes(id));
   return after === 'returnToPrevious' ? reachable : reachable.filter((id) => !isPublisher(id));
 }
 
@@ -98,10 +119,10 @@ export interface MessageRecipient {
 
 const AFTER_RECIPIENT_MODES: AfterRecipient[] = ['followQueue', 'returnToPrevious'];
 
-export function messageRecipients(run: Run, agents: AgentProfile[]): MessageRecipient[] {
-  const allowed = AFTER_RECIPIENT_MODES.map((mode) => ({ mode, agentIds: recipientAgentIds(run, agents, mode) }));
-  // Os do pedido e, depois deles, os da publicação anterior que ainda recebem, na ordem da fila.
-  const ordered = [...new Set([...run.agentIds, ...(run.previousPublication?.agentIds ?? [])])];
+export function messageRecipients(run: Run, agents: AgentProfile[], publicationAgentIds: string[]): MessageRecipient[] {
+  const allowed = AFTER_RECIPIENT_MODES.map((mode) => ({ mode, agentIds: recipientAgentIds(run, agents, mode, publicationAgentIds) }));
+  // Os da execução e, depois deles, os da publicação que ainda recebem, na ordem da fila de hoje.
+  const ordered = [...new Set([...run.agentIds, ...publicationAgentIds, ...(run.previousPublication?.agentIds ?? [])])];
   return ordered.flatMap((agentId) => {
     const modes = allowed.filter(({ agentIds }) => agentIds.includes(agentId)).map(({ mode }) => mode);
     return modes.length > 0 ? [{ agentId, modes }] : [];

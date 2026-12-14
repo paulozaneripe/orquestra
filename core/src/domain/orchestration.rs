@@ -539,6 +539,20 @@ impl Run {
             && self.repositories.iter().all(|repository| repository.copy_state == WorkCopyState::Pending)
     }
 
+    /// Troca quem vem depois do Publicador (na posição `publisher`) por `after`: na publicação confirmada valem os agentes que a
+    /// fila tem hoje depois dele (um agente criado ou tirado depois de publicar). O ponto em que ela estava segue no fim.
+    pub fn follow_after_publication(&mut self, publisher: usize, after: Vec<String>) {
+        let previous_len = self.agent_ids.len();
+        self.agent_ids.truncate(publisher + 1);
+        self.agent_ids.extend(after);
+        let len = self.agent_ids.len();
+        let moved = |index: usize| if index >= previous_len { len } else { index.min(len) };
+        self.next_index = moved(self.next_index);
+        if let Some(point) = &mut self.return_point {
+            point.next_index = moved(point.next_index);
+        }
+    }
+
     /// A publicação confirmada de volta como a execução da conversa, para uma mensagem ao Publicador ou a quem vem depois
     /// dele: outro id (passa a ser a mais recente), as cópias por reabrir e sem volta pendente.
     pub fn reopened(&self) -> Self {
@@ -1087,6 +1101,13 @@ mod tests {
         assert_eq!(Run::continuing(agents.clone(), Some(&again)).previous_publication, None);
         // Nem um pedido aprovado (ele vai para a própria publicação).
         assert_eq!(Run::delivering("publisher".into(), vec![], &task).previous_publication, None);
+
+        // Agentes depois do Publicador trocados pelos da fila de hoje: o ponto do fim segue no fim.
+        let mut followed = delivery.clone();
+        followed.follow_after_publication(4, vec![]);
+        assert_eq!((followed.agent_ids.len(), followed.next_index), (5, 5));
+        followed.follow_after_publication(4, vec!["helper".into(), "summarizer".into()]);
+        assert_eq!((followed.agent_ids.last().map(String::as_str), followed.next_index), (Some("summarizer"), 7));
 
         let reopened = delivery.reopened();
         assert_ne!(reopened.id, delivery.id);

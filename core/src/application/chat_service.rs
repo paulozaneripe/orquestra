@@ -1599,6 +1599,76 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_agent_put_after_the_publisher_later_still_receives_about_the_publication() {
+        use crate::application::repository_service::tests::{FakeWorkspace, Settings};
+        use crate::application::repository_service::RepositoryService;
+        use crate::domain::agent::{AgentAppearance, AgentDraft, ModelSource};
+        use crate::domain::orchestration::{RunKind, RunStatus};
+        use crate::domain::queue::{PlanApproval, PublicationMode, QueueDraft, QueueFlow};
+
+        let root = std::env::temp_dir().join(format!("orquestra-fila-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let repositories = Arc::new(RepositoryService::new(Arc::new(Settings::default()), Arc::new(FakeWorkspace::default())));
+        repositories.set_roots(&[root.display().to_string()]).await.unwrap();
+        let gitlab = Arc::new(GitlabWithoutMergeRequest::default());
+        gitlab.opened.store(true, std::sync::atomic::Ordering::SeqCst);
+        let conversations = Arc::new(SqliteConversationRepository::open_in_memory());
+        let merge_requests = Arc::new(MergeRequestService::new(conversations, gitlab.clone(), gitlab));
+        let service = queue_service().with_repositories(repositories).with_merge_requests(merge_requests);
+        service.agents.set_models("planner", vec![judge("planeja")]).unwrap();
+        for id in ["developer", "tester", "reviewer", "publisher"] {
+            service.agents.set_models(id, vec![judge("confere")]).unwrap();
+        }
+        let request = ["planner", "developer", "tester", "reviewer", "publisher"].map(String::from).to_vec();
+        let draft = |agent_ids: Vec<String>| QueueDraft {
+            name: "Com auxílio".into(),
+            agent_ids,
+            flow: QueueFlow { plan_approval: PlanApproval::Never, publication: PublicationMode::Automatic },
+        };
+        let queue_id = service.agents.create_queue(draft(request.clone())).unwrap().pop().unwrap().id;
+        let mut first = queue_command(None, "crie a função");
+        first.queue_id = Some(queue_id.clone());
+        let conversation_id = service.send(first).unwrap().conversation_id;
+        let published = settled_run(&service, &conversation_id).await.run.unwrap();
+        assert_eq!((published.kind, published.status, published.is_published), (RunKind::Delivery, RunStatus::Delivered, true));
+
+        // Depois de publicar, um agente novo entra na fila depois do Publicador.
+        let helper = service
+            .agents
+            .create_agent(AgentDraft {
+                name: "Auxiliar".into(),
+                description: "Resume o que foi feito".into(),
+                system_prompt: "Resuma o que foi feito.".into(),
+                appearance: AgentAppearance { glyph: "book".into(), color: "#BF3989".into() },
+                models: vec![judge("confere")],
+                model_source: ModelSource::Specific,
+            })
+            .unwrap();
+        service.agents.update_queue(&queue_id, draft([request.clone(), vec![helper.id.clone()]].concat())).unwrap();
+        let to_helper = |conversation_id: &str| {
+            let mut command = queue_command(Some(conversation_id.into()), "resuma para a daily");
+            command.queue_id = Some(queue_id.clone());
+            command.resume_agent_id = Some(helper.id.clone());
+            command.after_recipient = AfterRecipient::ReturnToPrevious;
+            command
+        };
+        service.send(to_helper(&conversation_id)).unwrap();
+        let run = settled_run(&service, &conversation_id).await.run.unwrap();
+        assert_eq!((run.id.as_str(), run.status), (published.id.as_str(), RunStatus::Delivered));
+        assert_eq!(run.agent_ids.last(), Some(&helper.id));
+
+        // Também com um pedido novo interrompido no meio.
+        service.agents.set_models("planner", vec![judge("falha")]).unwrap();
+        let mut failing = queue_command(Some(conversation_id.clone()), "outro pedido");
+        failing.queue_id = Some(queue_id.clone());
+        service.send(failing).unwrap();
+        assert_eq!(settled_run(&service, &conversation_id).await.run.map(|r| r.status), Some(RunStatus::Failed));
+        service.send(to_helper(&conversation_id)).unwrap();
+        let run = settled_run(&service, &conversation_id).await.run.unwrap();
+        assert_eq!((run.kind, run.status, run.agent_ids.last()), (RunKind::Delivery, RunStatus::Delivered, Some(&helper.id)));
+    }
+
+    #[tokio::test]
     async fn a_queue_that_publishes_by_itself_starts_the_publication_when_the_work_is_approved() {
         use crate::application::repository_service::tests::{FakeWorkspace, Settings};
         use crate::application::repository_service::RepositoryService;
