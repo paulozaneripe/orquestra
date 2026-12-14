@@ -44,6 +44,7 @@ export function MessageList({
 }: MessageListProps) {
   const m = useMessages();
   const viewportRef = useRef<HTMLDivElement>(null);
+  const columnRef = useRef<HTMLDivElement>(null);
   const isPinnedToBottom = useRef(true);
   // Espelho de `isPinnedToBottom` para a seta: muda só quando acompanhar começa ou para.
   const [isFollowing, setIsFollowing] = useState(true);
@@ -95,6 +96,21 @@ export function MessageList({
     if (el && isPinnedToBottom.current) el.scrollTop = el.scrollHeight;
   }, [messages, bottomInset]);
 
+  // A conversa também cresce sem mensagem nova: as ferramentas que o agente chama (que vêm de outra loja), blocos de código
+  // e imagens que terminam de carregar. Quem acompanha o fim continua vendo o fim, acima do campo de mensagem. A janela
+  // mudando de tamanho também conta.
+  useEffect(() => {
+    const el = viewportRef.current;
+    const column = columnRef.current;
+    if (!el || !column) return;
+    const observer = new ResizeObserver(() => {
+      if (isPinnedToBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(column);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   // Página que não enche a tela não tem como rolar: busca a anterior direto.
   useEffect(() => {
     const el = viewportRef.current;
@@ -111,7 +127,7 @@ export function MessageList({
         onWheel={handleWheel}
         data-testid="message-list"
       >
-        <Box className={classes.column}>
+        <Box ref={columnRef} className={classes.column}>
           {hasOlderMessages && (
             <Box className={classes.older} data-testid="older-messages">
               {isLoadingOlder ? (

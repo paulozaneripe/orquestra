@@ -65,3 +65,28 @@ test('o + das filas e o aviso do Criar fila abrem o chat livre com o pedido da f
   await expect(page.getByTestId('queue-editor')).toHaveCount(0);
   await expect(composer).toHaveValue(prompt);
 });
+
+test('acompanhando o chat, o fim fica acima do campo mesmo quando a mensagem cresce sem mensagem nova', async ({ orquestra: { page } }) => {
+  await skipSetup(page);
+  await sendMessage(page, 'Olá, Eco: responda este teste');
+  await expect(page.getByLabel('Respondendo')).toHaveCount(0);
+  const list = page.getByTestId('message-list');
+  // Como as ferramentas que o agente chama: a última mensagem cresce sem mensagem nova na lista.
+  const growLastMessage = () =>
+    list.evaluate((el) => {
+      const block = document.createElement('div');
+      block.style.height = '1500px';
+      el.firstElementChild?.lastElementChild?.appendChild(block);
+    });
+  const distanceToEnd = () => list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+
+  await growLastMessage();
+  await expect.poll(distanceToEnd).toBeLessThan(2);
+
+  // Quem rolou para cima continua onde estava.
+  await list.hover();
+  await page.mouse.wheel(0, -600);
+  await expect(page.getByTestId('follow-latest')).toBeVisible();
+  await growLastMessage();
+  await expect.poll(distanceToEnd).toBeGreaterThan(1000);
+});
