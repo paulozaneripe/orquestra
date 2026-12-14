@@ -1442,6 +1442,7 @@ mod tests {
                 snapshot: None,
                 can_start_pipeline: false,
                 pipeline_signal: None,
+                behind_target_commits: None,
             }])
         }
 

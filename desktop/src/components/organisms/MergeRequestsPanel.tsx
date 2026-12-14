@@ -9,13 +9,16 @@ import {
   IconExternalLink,
   IconPencil,
   IconPlayerPlay,
+  IconRefreshAlert,
 } from '@tabler/icons-react';
 
 import {
   gitlabStatusColor,
   gitlabStatusLabel,
+  isBehindTarget,
   MERGE_REQUEST_READINESS_COLOR,
   mergeRequestStateOf,
+  syncWithTargetRequest,
   THREAD_KINDS,
 } from '../../config/mergeRequests';
 import type { JobAction, MergeRequestOverview, PipelineJob, PipelineSummary, SnapshotBuild } from '../../core/types';
@@ -33,14 +36,17 @@ import classes from './MergeRequestsPanel.module.css';
 interface MergeRequestsPanelProps {
   conversationId: string;
   entry: MergeRequestsEntry;
+  /** Leva o pedido de manutenção do MR (ex.: sincronizar a branch com a alvo) ao campo do chat, sem enviar. */
+  onDraftToChat: (text: string) => void;
 }
 
 /** Aba MRs: um cartão por MR das branches da conversa, com threads abertas, a última pipeline em estágios e o snapshot. */
-export function MergeRequestsPanel({ conversationId, entry }: MergeRequestsPanelProps) {
+export function MergeRequestsPanel({ conversationId, entry, onDraftToChat }: MergeRequestsPanelProps) {
   const m = useMessages().panels.mergeRequests;
   const load = useMergeRequestStore((s) => s.load);
   const mergeRequests = entry.result?.mergeRequests ?? [];
   const isPipelineRunning = mergeRequests.some((mr) => mr.pipelineSignal === 'running');
+  const behindTarget = mergeRequests.filter(isBehindTarget);
 
   return (
     <ConversationPanelFrame
@@ -66,8 +72,24 @@ export function MergeRequestsPanel({ conversationId, entry }: MergeRequestsPanel
           {m.empty}
         </Text>
       )}
+      {/* Mais de um MR atrasado: um pedido só, para sincronizar todos. */}
+      {behindTarget.length > 1 && (
+        <Tooltip label={m.syncAllWithTargetHint} openDelay={300}>
+          <Button
+            variant="light"
+            color="orange"
+            size="xs"
+            leftSection={<IconRefreshAlert size={14} />}
+            w="fit-content"
+            onClick={() => onDraftToChat(syncWithTargetRequest(behindTarget))}
+            data-testid="merge-requests-sync-all"
+          >
+            {m.syncAllWithTarget(behindTarget.length)}
+          </Button>
+        </Tooltip>
+      )}
       {mergeRequests.map((mr) => (
-        <MergeRequestCard key={mergeRequestKey(mr)} conversationId={conversationId} mergeRequest={mr} />
+        <MergeRequestCard key={mergeRequestKey(mr)} conversationId={conversationId} mergeRequest={mr} onDraftToChat={onDraftToChat} />
       ))}
     </ConversationPanelFrame>
   );
@@ -76,9 +98,10 @@ export function MergeRequestsPanel({ conversationId, entry }: MergeRequestsPanel
 interface MergeRequestCardProps {
   conversationId: string;
   mergeRequest: MergeRequestOverview;
+  onDraftToChat: (text: string) => void;
 }
 
-function MergeRequestCard({ conversationId, mergeRequest: mr }: MergeRequestCardProps) {
+function MergeRequestCard({ conversationId, mergeRequest: mr, onDraftToChat }: MergeRequestCardProps) {
   const m = useMessages().panels.mergeRequests;
   const state = mergeRequestStateOf(mr.state);
   const openThreads = THREAD_KINDS.filter(({ key }) => mr.threads[key] > 0);
@@ -124,6 +147,24 @@ function MergeRequestCard({ conversationId, mergeRequest: mr }: MergeRequestCard
         <IconArrowNarrowRight size={14} className={classes.dimmed} />
         <Code className={classes.branch}>{mr.targetBranch}</Code>
       </Group>
+      {isBehindTarget(mr) && (
+        <Group gap={8} mt={8} wrap="nowrap" data-testid="merge-request-behind-target">
+          <Tooltip label={m.behindTargetHint} openDelay={300}>
+            {/* Sem caixa alta: o nome da branch fica como é. */}
+            <Badge size="sm" variant="light" color="orange" tt="none" leftSection={<IconRefreshAlert size={12} />}>
+              {m.behindTarget(mr.behindTargetCommits ?? 0, mr.targetBranch)}
+            </Badge>
+          </Tooltip>
+          <Button
+            variant="subtle"
+            size="compact-xs"
+            onClick={() => onDraftToChat(syncWithTargetRequest([mr]))}
+            data-testid="merge-request-sync"
+          >
+            {m.syncWithTarget}
+          </Button>
+        </Group>
+      )}
       <Group gap={6} mt={10}>
         {openThreads.length === 0 ? (
           <Text size="xs" c="dimmed">

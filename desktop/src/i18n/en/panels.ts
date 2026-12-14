@@ -68,6 +68,20 @@ export const panels: typeof Source = {
     },
     openInGitLab: 'Open in GitLab',
     noThreads: 'No open threads',
+    behindTarget: (count: number, target: string) => `${count} ${count === 1 ? 'commit' : 'commits'} behind ${target}`,
+    behindTargetHint: "The target branch got commits that the task branch doesn't have yet.",
+    syncWithTarget: 'Ask to sync',
+    syncAllWithTarget: (count: number) => `Ask to sync all ${count} MRs`,
+    syncAllWithTargetHint: 'Puts one request in the chat to sync every branch that is behind.',
+    /** Request put in the chat: one line per branch that is behind, then what to do in each. */
+    syncRequest: {
+      one: 'Sync this branch with its target branch:',
+      many: 'Sync these branches with their target branches:',
+      branch: (project: string, source: string, target: string, count: number) =>
+        `- ${project}: ${source} is ${count} ${count === 1 ? 'commit' : 'commits'} behind ${target}`,
+      steps:
+        'Bring in the new commits from the target branch with a merge into the task branch, resolve any conflicts, check that it builds and the tests pass, and push.',
+    },
     gitlabError: 'Could not reach GitLab',
     noPipeline: 'No pipeline in this MR',
     noPipelineYet: 'No pipeline in this MR yet',

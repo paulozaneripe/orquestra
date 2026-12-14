@@ -257,6 +257,7 @@ mod tests {
                 snapshot: None,
                 can_start_pipeline: false,
                 pipeline_signal: None,
+                behind_target_commits: None,
             };
             overview.enable_job_actions();
             Ok(vec![overview])

@@ -1,6 +1,6 @@
 import type { MantineColor } from '@mantine/core';
 
-import type { PipelineSignal, ThreadCounts } from '../core/types';
+import type { MergeRequestOverview, PipelineSignal, ThreadCounts } from '../core/types';
 import { messages } from '../i18n';
 
 /** Com pipeline andando, a aba MRs e o sinal da barra se atualizam sozinhos neste intervalo. */
@@ -62,3 +62,14 @@ export const MERGE_REQUEST_READINESS_COLOR: Record<'draft' | 'ready', MantineCol
   draft: 'yellow',
   ready: 'blue',
 };
+
+/** MR aberto cuja branch está atrás da branch alvo: cabe pedir a sincronização. */
+export const isBehindTarget = (mr: MergeRequestOverview) => mr.state === 'opened' && (mr.behindTargetCommits ?? 0) > 0;
+
+/** Pedido levado ao chat para sincronizar as branches atrasadas com as alvo: uma linha por MR e o que fazer em cada uma. */
+export function syncWithTargetRequest(mergeRequests: MergeRequestOverview[]): string {
+  const t = messages().panels.mergeRequests.syncRequest;
+  const behind = mergeRequests.filter(isBehindTarget);
+  const branches = behind.map((mr) => t.branch(mr.project, mr.sourceBranch, mr.targetBranch, mr.behindTargetCommits ?? 0));
+  return [behind.length === 1 ? t.one : t.many, ...branches, '', t.steps].join('\n');
+}

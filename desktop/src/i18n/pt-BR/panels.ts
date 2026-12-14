@@ -71,6 +71,20 @@ export const panels = {
     },
     openInGitLab: 'Abrir no GitLab',
     noThreads: 'Nenhuma thread aberta',
+    behindTarget: (count: number, target: string) => `${count} ${count === 1 ? 'commit' : 'commits'} atrás de ${target}`,
+    behindTargetHint: 'A branch alvo recebeu commits que a branch da tarefa ainda não tem.',
+    syncWithTarget: 'Pedir sincronização',
+    syncAllWithTarget: (count: number) => `Pedir sincronização dos ${count} MRs`,
+    syncAllWithTargetHint: 'Leva ao chat um pedido só, para sincronizar todas as branches atrasadas.',
+    /** Pedido levado ao chat: uma linha por branch atrasada e, por fim, o que fazer em cada uma. */
+    syncRequest: {
+      one: 'Sincronize esta branch com a branch alvo:',
+      many: 'Sincronize estas branches com as branches alvo:',
+      branch: (project: string, source: string, target: string, count: number) =>
+        `- ${project}: ${source} está ${count} ${count === 1 ? 'commit' : 'commits'} atrás de ${target}`,
+      steps:
+        'Traga os commits novos da branch alvo com um merge na branch da tarefa, resolva os conflitos se houver, confira se compila e se os testes passam, e faça o push.',
+    },
     gitlabError: 'Não foi possível falar com o GitLab',
     noPipeline: 'Sem pipeline neste MR',
     noPipelineYet: 'Ainda sem pipeline neste MR',

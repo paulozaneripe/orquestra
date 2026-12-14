@@ -118,7 +118,11 @@ async fn overview(api: &Api<'_>, project: &str, mr: &Value, versions: &VersionCa
     let discussions_path = ["projects", project, "merge_requests", iid.as_str(), "discussions"];
     let pipelines_path = ["projects", project, "merge_requests", iid.as_str(), "pipelines"];
     let (discussions_query, pipelines_query) = ([("per_page", "100".to_string())], [("per_page", PIPELINES_PER_MERGE_REQUEST.to_string())]);
-    let (discussions, pipelines) = tokio::join!(api.get_json(&discussions_path, &discussions_query), api.get_json(&pipelines_path, &pipelines_query));
+    let (discussions, pipelines, behind_target_commits) = tokio::join!(
+        api.get_json(&discussions_path, &discussions_query),
+        api.get_json(&pipelines_path, &pipelines_query),
+        behind_target_commits(api, project, mr)
+    );
     let threads = open_threads(&discussions?);
     let mut summaries = Vec::new();
     for pipeline in as_list(&pipelines?).take(PIPELINES_PER_MERGE_REQUEST.parse().unwrap_or(3)) {
@@ -141,9 +145,26 @@ async fn overview(api: &Api<'_>, project: &str, mr: &Value, versions: &VersionCa
         pipeline_signal: PipelineSignal::of(&summaries),
         pipelines: summaries,
         snapshot,
+        behind_target_commits,
     };
     overview.enable_job_actions();
     Ok(overview)
+}
+
+/// Só no MR aberto: quantos commits da branch alvo faltam na da tarefa (`diverged_commits_count`, que a lista de MRs não
+/// traz). Sem a resposta, o cartão só não mostra o atraso: o resto do MR continua.
+async fn behind_target_commits(api: &Api<'_>, project: &str, mr: &Value) -> Option<u32> {
+    if mr["state"] != "opened" {
+        return None;
+    }
+    let iid = mr["iid"].as_u64()?.to_string();
+    let query = [("include_diverged_commits_count", "true".to_string())];
+    let detail = api.get_json(&["projects", project, "merge_requests", iid.as_str()], &query).await.ok()?;
+    diverged_commits(&detail)
+}
+
+fn diverged_commits(detail: &Value) -> Option<u32> {
+    detail["diverged_commits_count"].as_u64().and_then(|count| u32::try_from(count).ok())
 }
 
 /// Threads que pedem resposta: alguma nota resolvível ainda não resolvida. O tipo vem do primeiro comentário.
@@ -225,5 +246,13 @@ mod tests {
         ]);
         let counts = open_threads(&discussions);
         assert_eq!((counts.warnings, counts.suggestions, counts.blockers, counts.others), (1, 0, 1, 0));
+    }
+
+    #[test]
+    fn reads_how_many_commits_the_branch_is_behind() {
+        assert_eq!(diverged_commits(&json!({ "diverged_commits_count": 3 })), Some(3));
+        assert_eq!(diverged_commits(&json!({ "diverged_commits_count": 0 })), Some(0));
+        assert_eq!(diverged_commits(&json!({ "diverged_commits_count": null })), None, "GitLab sem o número");
+        assert_eq!(diverged_commits(&json!({})), None);
     }
 }

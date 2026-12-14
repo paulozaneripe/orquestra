@@ -281,6 +281,9 @@ pub struct MergeRequestOverview {
     /// MR aberto ainda sem pipeline: a tela oferece iniciar uma (com pipeline, os jobs dela têm as ações).
     pub can_start_pipeline: bool,
     pub pipeline_signal: Option<PipelineSignal>,
+    /// MR aberto: quantos commits a branch alvo tem que a da tarefa não tem (a branch da tarefa está atrás). Sem número, o
+    /// GitLab não informou (ou o MR não está aberto).
+    pub behind_target_commits: Option<u32>,
 }
 
 impl MergeRequestOverview {
@@ -377,6 +380,7 @@ mod tests {
             snapshot: None,
             can_start_pipeline: false,
             pipeline_signal: None,
+            behind_target_commits: None,
         }
     }
 

@@ -200,7 +200,8 @@ flowchart TD
   - **MRs:** os MRs das branches da conversa, com threads abertas por tipo (bloqueantes, avisos, sugestões), a pipeline
     em estágios clicáveis como no GitLab, a versão do snapshot (copiável), rodar a pipeline ou o snapshot manual e
     marcar como rascunho, pronto ou fechar o MR. O ponto na barra indica a pipeline (azul rodando, verde passou,
-    vermelho falhou).
+    vermelho falhou). Se a branch da tarefa está atrás da branch alvo, o cartão diz quantos commits e **Pedir
+    sincronização** leva o pedido ao chat, para o Publicador (com volta); com mais de um MR atrasado, um botão pede todos.
   - **Alterações:** o diff da cópia (ou da branch), arquivo após arquivo, com a árvore de arquivos, os selos "sem
     commit" e "novo" e a comparação entre commits.
   - **Tarefa:** a ficha da tarefa do YouTrack (campos com as cores do YouTrack, descrição e comentários), com a seta que

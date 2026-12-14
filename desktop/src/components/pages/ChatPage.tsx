@@ -10,7 +10,7 @@ import type { AfterRecipient, AgentProfile, RunStatus } from '../../core/types';
 import { useAttachmentDraft } from '../../hooks/useAttachmentDraft';
 import { useConversationMergeRequests } from '../../hooks/useConversationMergeRequests';
 import { useConversationResource } from '../../hooks/useConversationResource';
-import { resolveQueueAgents, splitAtPublisher, useCurrentQueue } from '../../hooks/useCurrentQueue';
+import { actsOnlyOnPublish, resolveQueueAgents, splitAtPublisher, useCurrentQueue } from '../../hooks/useCurrentQueue';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { useMessages, type Messages } from '../../i18n';
 import {
@@ -177,6 +177,16 @@ export function ChatPage() {
     focusComposerEnd();
   };
 
+  // Pedido de manutenção do MR (ex.: sincronizar a branch com a alvo): vai ao Publicador, com volta, se ele pode receber
+  // (depois da publicação confirmada é assim que ele recebe, como para tratar as threads do MR). Senão, o "Para:" fica.
+  const draftToPublisher = (text: string) => {
+    draftToChat({ text, image: null });
+    const publisher = recipients.find(
+      (entry) => entry.modes.includes('returnToPrevious') && agents.some((agent) => agent.id === entry.agentId && actsOnlyOnPublish(agent)),
+    );
+    if (run && publisher) chooseRecipient(run.id, publisher.agentId, 'returnToPrevious');
+  };
+
   // Chat livre aberto com o pedido começado (ex.: "Descrever no chat livre" das filas): o texto ocupa o campo, sem enviar.
   const composerPrefill = useUiStore((s) => s.composerPrefill);
   useEffect(() => {
@@ -286,7 +296,7 @@ export function ChatPage() {
             </div>
           </Box>
           {railConversationId && view === 'mergeRequests' && (
-            <MergeRequestsPanel conversationId={railConversationId} entry={mergeRequests} />
+            <MergeRequestsPanel conversationId={railConversationId} entry={mergeRequests} onDraftToChat={draftToPublisher} />
           )}
           {railConversationId && view === 'changes' && (
             <ChangesPanel conversationId={railConversationId} entry={changes} isRunning={isRunRunning} />

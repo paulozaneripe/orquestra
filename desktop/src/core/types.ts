@@ -476,6 +476,8 @@ export interface MergeRequestOverview {
   /** MR aberto ainda sem pipeline: cabe iniciar uma (com pipeline, os jobs dela têm as ações). */
   canStartPipeline: boolean;
   pipelineSignal: PipelineSignal | null;
+  /** MR aberto: commits da branch alvo que faltam na da tarefa (ela está atrás). Nulo: o GitLab não informou. */
+  behindTargetCommits: number | null;
 }
 
 export interface ConversationMergeRequests {
