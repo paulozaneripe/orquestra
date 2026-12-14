@@ -1,11 +1,13 @@
-import { Box, Group, Loader, ScrollArea, Stack, Text } from '@mantine/core';
+import { Box, Group, Loader, Menu, ScrollArea, Stack, Text } from '@mantine/core';
 import {
   IconLayoutSidebar,
+  IconListNumbers,
   IconMessageCircle,
   IconPlugConnected,
   IconPlus,
   IconSearch,
   IconSettings,
+  IconSparkles,
   IconTopologyStar3,
 } from '@tabler/icons-react';
 import { useMemo } from 'react';
@@ -32,8 +34,15 @@ export function Sidebar() {
   const streaming = useChatStore((s) => s.streamingByConversation);
   const currentQueueId = useChatStore(selectCurrentQueueId);
   const isLoadingMore = useChatStore((s) => s.isLoadingMoreConversations);
-  const { openConversation, startFreeChat, startQueueChat, deleteConversation, renameConversation, loadMoreConversations } =
-    useChatStore.getState();
+  const {
+    openConversation,
+    startFreeChat,
+    startQueueChat,
+    describeQueueInFreeChat,
+    deleteConversation,
+    renameConversation,
+    loadMoreConversations,
+  } = useChatStore.getState();
   const agents = useCoreStore((s) => s.agents);
   const queues = useCoreStore((s) => s.queues);
   const { toggleSidebar } = useSettingsStore.getState();
@@ -71,14 +80,36 @@ export function Sidebar() {
       <ScrollArea className={classes.scroll} type="hover" scrollbarSize={6} onBottomReached={() => void loadMoreConversations()}>
         <Group justify="space-between" wrap="nowrap" className={classes.sectionHeader}>
           <Text className={classes.sectionTitle}>{m.chat.sidebar.queues}</Text>
-          <TooltipIconButton
-            label={m.chat.sidebar.createQueue}
-            size="sm"
-            onClick={() => openQueueEditor({ mode: 'create' })}
-            testId="create-queue"
-          >
-            <IconPlus size={16} />
-          </TooltipIconButton>
+          {/* Duas formas de criar: montar no editor ou descrever no chat livre, onde a IA cria a fila e os agentes. */}
+          <Menu position="bottom-end" width={260} shadow="md">
+            <Menu.Target>
+              <TooltipIconButton label={m.chat.sidebar.createQueue} size="sm" testId="create-queue">
+                <IconPlus size={16} />
+              </TooltipIconButton>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item
+                leftSection={<IconListNumbers size={16} />}
+                onClick={() => openQueueEditor({ mode: 'create' })}
+                data-testid="create-queue-build"
+              >
+                <Text size="sm">{m.chat.sidebar.buildQueue}</Text>
+                <Text size="xs" c="dimmed">
+                  {m.chat.sidebar.buildQueueHint}
+                </Text>
+              </Menu.Item>
+              <Menu.Item
+                leftSection={<IconSparkles size={16} color="var(--mantine-color-grape-5)" />}
+                onClick={describeQueueInFreeChat}
+                data-testid="create-queue-describe"
+              >
+                <Text size="sm">{m.chat.sidebar.describeQueue}</Text>
+                <Text size="xs" c="dimmed">
+                  {m.chat.sidebar.describeQueueHint}
+                </Text>
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
         </Group>
         <Stack gap={2} px={8}>
           {queues.map((queue) => (

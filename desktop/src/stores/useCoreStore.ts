@@ -39,6 +39,7 @@ interface CoreState {
   reloadEffortScale: () => Promise<void>;
   /** Relê os agentes: os LLMs que cada um mostra dependem dos modelos do catálogo. */
   reloadAgents: () => Promise<void>;
+  reloadQueues: () => Promise<void>;
   createAgent: (draft: AgentDraft) => Promise<void>;
   updateAgent: (id: string, draft: AgentDraft) => Promise<void>;
   configureBuiltInAgent: (id: string, settings: BuiltInSettings) => Promise<void>;
@@ -91,6 +92,7 @@ export const useCoreStore = create<CoreState>()((set, get) => ({
   },
   reloadEffortScale: async () => set({ effortScale: await coreClient.effortScale() }),
   reloadAgents: async () => set({ agents: await coreClient.listAgents() }),
+  reloadQueues: async () => applyQueues(set, await coreClient.listQueues()),
   createAgent: async (draft) => set({ agents: await coreClient.createAgent(draft) }),
   updateAgent: async (id, draft) => set({ agents: await coreClient.updateAgent(id, draft) }),
   configureBuiltInAgent: async (id, settings) => set({ agents: await coreClient.configureBuiltInAgent(id, settings) }),

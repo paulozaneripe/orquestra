@@ -43,3 +43,25 @@ test('a busca acha a conversa pelo texto e abre ela', async ({ orquestra: { page
   await results.click();
   await expect(page.getByTestId('chat-title')).toContainText('jabuticabas');
 });
+
+test('o + das filas e o aviso do Criar fila abrem o chat livre com o pedido da fila começado', async ({ orquestra: { page } }) => {
+  await skipSetup(page);
+  const composer = page.getByTestId('composer-input');
+  const prompt = 'Crie uma fila de orquestração para ';
+
+  // Numa conversa de fila, "Descrever no chat livre" volta ao chat livre, com o começo do pedido no campo.
+  await page.getByTestId('queue-default').click();
+  await page.getByTestId('create-queue').click();
+  await page.getByTestId('create-queue-describe').click();
+  await expect(composer).toHaveValue(prompt);
+  await expect(composer).toBeFocused();
+  await expect(page.locator('[data-active]', { has: page.getByTestId('queue-default') })).toHaveCount(0);
+
+  // "Montar fila" abre o editor, que oferece o mesmo caminho; o aviso não aparece ao editar.
+  await composer.fill('');
+  await page.getByTestId('create-queue').click();
+  await page.getByTestId('create-queue-build').click();
+  await page.getByTestId('queue-editor-describe-open').click();
+  await expect(page.getByTestId('queue-editor')).toHaveCount(0);
+  await expect(composer).toHaveValue(prompt);
+});

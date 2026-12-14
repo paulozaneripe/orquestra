@@ -85,6 +85,10 @@ export const chat: typeof Source = {
     mcpIntegrations: 'MCP integrations',
     queues: 'Orchestration queues',
     createQueue: 'Create queue',
+    buildQueue: 'Build queue',
+    buildQueueHint: 'Pick the agents and their order',
+    describeQueue: 'Describe in free chat',
+    describeQueueHint: 'The AI builds the queue and the agents',
     settings: 'Settings (Ctrl+,)',
   },
   conversationItem: {
@@ -136,7 +140,7 @@ export const chat: typeof Source = {
     signedCommits: 'Commits signed with GPG',
   },
   tools: {
-    family: { files: 'Files', terminal: 'Terminal', git: 'Git', browser: 'Chrome', mcp: 'MCP' },
+    family: { files: 'Files', terminal: 'Terminal', git: 'Git', browser: 'Chrome', mcp: 'MCP', orquestra: 'Orquestra' },
     access: { read: 'Read', write: 'Write', edit: 'Edit', command: 'Command' },
     status: {
       awaitingApproval: 'Awaiting approval',
@@ -150,6 +154,11 @@ export const chat: typeof Source = {
       command: (family: string) => `The agent wants to run a command (${family}).`,
       service: (tool: string, family: string) => `The agent wants to run ${tool} on ${family}, which changes something in the service.`,
       mcp: (tool: string, server: string) => `The agent wants to use ${tool} from the ${server} server.`,
+      orquestra: {
+        create_agent: (name: string) => `The Assistant wants to create the agent "${name}".`,
+        create_queue: (name: string) => `The Assistant wants to create the orchestration queue "${name}".`,
+        add_mcp_server: (name: string) => `The Assistant wants to register the MCP server "${name}" in MCP integrations.`,
+      },
     },
     approvalFailed: 'Failed to answer the approval',
   },

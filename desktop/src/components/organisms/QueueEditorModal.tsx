@@ -1,11 +1,12 @@
 import { Alert, Button, Group, Modal, Select, Stack, Text } from '@mantine/core';
-import { IconAlertTriangle, IconGitPullRequest, IconHandStop, IconLock, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconGitPullRequest, IconHandStop, IconLock, IconPlus, IconSparkles, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { DEFAULT_QUEUE_FLOW, PLAN_APPROVAL_ORDER, PUBLICATION_ORDER } from '../../config/queueFlow';
 import type { AgentProfile, OrchestrationQueue, QueueFlow } from '../../core/types';
 import { useSubmission } from '../../hooks/useSubmission';
 import { useMessages, type Messages } from '../../i18n';
+import { useChatStore } from '../../stores/useChatStore';
 import { useCoreStore } from '../../stores/useCoreStore';
 import { selectIsStackedEditorOpen, useUiStore } from '../../stores/useUiStore';
 import { blockerResolver } from '../../utils/agents';
@@ -142,6 +143,8 @@ function QueueForm({ editing, onDone }: QueueFormProps) {
         </Alert>
       )}
 
+      {!editing && <DescribeQueueBanner onOpen={onDone} />}
+
       <div>
         <Text size="sm" fw={500}>
           {t.agentsAndStops}
@@ -218,6 +221,32 @@ function QueueForm({ editing, onDone }: QueueFormProps) {
         </Group>
       </Group>
     </Stack>
+  );
+}
+
+/** Na criação: a outra forma de criar, descrevendo a fila no chat livre (o modal fecha e o pedido já vem começado). */
+function DescribeQueueBanner({ onOpen }: { onOpen: () => void }) {
+  const t = useMessages().runs.queueEditor;
+  const describeQueueInFreeChat = useChatStore((s) => s.describeQueueInFreeChat);
+  return (
+    <Alert variant="light" color="grape" icon={<IconSparkles size={16} />} p="xs" data-testid="queue-editor-describe">
+      <Group justify="space-between" wrap="nowrap" gap="sm">
+        <Text size="xs">{t.describeBanner}</Text>
+        <Button
+          size="compact-xs"
+          variant="light"
+          color="grape"
+          style={{ flexShrink: 0 }}
+          onClick={() => {
+            onOpen();
+            describeQueueInFreeChat();
+          }}
+          data-testid="queue-editor-describe-open"
+        >
+          {t.describeOpen}
+        </Button>
+      </Group>
+    </Alert>
   );
 }
 

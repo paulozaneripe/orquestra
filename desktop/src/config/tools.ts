@@ -46,10 +46,20 @@ export const TOOL_ACCESS: Record<ToolAccess, { readonly label: string; color: Ma
   },
 };
 
+type OrquestraCreation = keyof ReturnType<typeof messages>['chat']['tools']['approval']['orquestra'];
+
+/** Criação no próprio Orquestra pelo chat livre: o nome do que será criado vem no resumo da chamada. */
+function orquestraRequest(call: ToolActivity): string {
+  const texts = messages().chat.tools.approval;
+  const describe = texts.orquestra[call.tool as OrquestraCreation];
+  return describe ? describe(call.preview?.summary ?? '') : texts.service(call.tool, toolFamilyLabel(call.family));
+}
+
 /** O que o agente pede no cartão de aprovação. */
 export function approvalRequest(call: ToolActivity): string {
   const texts = messages().chat.tools.approval;
   if (call.family === 'mcp') return texts.mcp(call.tool, toolSourceLabel(call));
+  if (call.family === 'orquestra') return orquestraRequest(call);
   if (call.access === 'edit') return texts.edit;
   if (call.access === 'command') return texts.command(toolFamilyLabel(call.family));
   return texts.service(call.tool, toolFamilyLabel(call.family));

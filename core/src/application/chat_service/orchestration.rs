@@ -916,6 +916,7 @@ impl ChatService {
             message_id,
             permission_mode: conversation.permission_mode,
             publishing_approval: flow.publication.publishing_approval(),
+            offers_app_tools: false,
         };
         Some(PreparedReply { provider, request, tools, step })
     }

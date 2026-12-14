@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
+use crate::application::app_tools::{AppTool, AppTools, TOOL_PREFIX as APP_TOOL_PREFIX};
 use crate::application::events::CoreEvent;
 use crate::application::mcp_server_service::McpServerService;
 use crate::application::ports::{
@@ -81,6 +82,8 @@ pub struct ToolSessionContext {
     pub permission_mode: PermissionMode,
     /// A preferência de aprovação da publicação quando a resposta começou.
     pub publishing_approval: PublishingApproval,
+    /// Recebe as ferramentas do próprio Orquestra (criar agentes, filas e servidores MCP): só o chat livre.
+    pub offers_app_tools: bool,
 }
 
 /// Endereços do servidor local, para as CLIs.
@@ -166,6 +169,8 @@ pub struct ToolHub {
     sources: Vec<Arc<dyn ToolSource>>,
     /// Servidores MCP personalizados (sem eles, só as integrações).
     custom_servers: Option<Arc<McpServerService>>,
+    /// Ferramentas do próprio Orquestra, para as sessões que as recebem.
+    app_tools: Option<Arc<AppTools>>,
     credentials: Arc<dyn IntegrationCredentials>,
     events: Arc<dyn EventPublisher>,
     /// Sem histórico (testes), as chamadas só aparecem na tela enquanto a resposta roda.
@@ -186,6 +191,7 @@ impl ToolHub {
         Self {
             sources,
             custom_servers: None,
+            app_tools: None,
             credentials,
             events,
             call_log: None,
@@ -200,6 +206,12 @@ impl ToolHub {
     /// Oferece também as ferramentas dos servidores MCP personalizados ligados.
     pub fn with_custom_servers(mut self, servers: Arc<McpServerService>) -> Self {
         self.custom_servers = Some(servers);
+        self
+    }
+
+    /// Oferece também as ferramentas do próprio Orquestra às sessões que as recebem (chat livre).
+    pub fn with_app_tools(mut self, tools: Arc<AppTools>) -> Self {
+        self.app_tools = Some(tools);
         self
     }
 
@@ -228,8 +240,16 @@ impl ToolHub {
     /// Ferramentas das integrações conectadas e dos servidores personalizados ligados. Um serviço fora do ar não impede os
     /// outros.
     pub async fn list_tools(&self, token: &str) -> Result<Vec<OfferedTool>, ToolHubError> {
-        self.session(token)?;
+        let context = self.session(token)?;
         let mut offered = Vec::new();
+        if let Some(app_tools) = self.app_tools.as_ref().filter(|_| context.offers_app_tools) {
+            offered.extend(
+                app_tools
+                    .definitions()
+                    .into_iter()
+                    .map(|definition| OfferedTool { name: format!("{APP_TOOL_PREFIX}_{}", definition.name), definition }),
+            );
+        }
         for source in &self.sources {
             let Ok(Some((_, definitions))) = self.definitions_of(source.as_ref()).await else { continue };
             offered.extend(definitions.into_iter().map(|definition| OfferedTool { name: offered_name(source.kind(), &definition.name), definition }));
@@ -247,6 +267,9 @@ impl ToolHub {
     /// Executa a ferramenta conforme o modo de permissão da conversa. Falhas da ferramenta voltam ao agente no resultado.
     pub async fn call_tool(&self, token: &str, name: &str, arguments: Value) -> Result<ToolOutput, ToolHubError> {
         let context = self.session(token)?;
+        if let Some(tool) = name.strip_prefix(&format!("{APP_TOOL_PREFIX}_")) {
+            return Ok(self.call_app_tool(token, &context, tool, arguments).await);
+        }
         let Some((source, tool)) = self.sources.iter().find_map(|s| name.strip_prefix(&format!("{}_", s.kind().tool_prefix())).map(|t| (s, t))) else {
             return Ok(self.call_custom_tool(token, &context, name, arguments).await);
         };
@@ -286,6 +309,41 @@ impl ToolHub {
         let status = if output.is_error { ToolCallStatus::Failed } else { ToolCallStatus::Done };
         self.publish(&activity, status, activity.detail.as_deref());
         Ok(output)
+    }
+
+    /// Ferramenta do próprio Orquestra. Os argumentos são conferidos antes (o usuário só aprova o que pode ser criado) e
+    /// criar segue o modo de permissão como as escritas nos serviços: pergunta, roda direto ao ignorar permissões ou, ao só
+    /// planejar, é recusado.
+    async fn call_app_tool(&self, token: &str, context: &ToolSessionContext, tool: &str, arguments: Value) -> ToolOutput {
+        let full_name = format!("{APP_TOOL_PREFIX}_{tool}");
+        let Some(app_tools) = self.app_tools.as_ref().filter(|_| context.offers_app_tools) else { return unknown_tool(&full_name) };
+        let Some(app_tool) = AppTool::from_name(tool) else { return unknown_tool(&full_name) };
+        let prepared = match app_tools.prepare(app_tool, arguments.clone()) {
+            Ok(prepared) => prepared,
+            Err(reason) => return ToolOutput::error(reason),
+        };
+        let mut activity = ToolActivity {
+            conversation_id: context.conversation_id.clone(),
+            message_id: context.message_id.clone(),
+            call_id: uuid::Uuid::new_v4().to_string(),
+            family: ToolFamily::Orquestra,
+            source: None,
+            tool: tool.to_string(),
+            access: app_tool.access(),
+            status: ToolCallStatus::Running,
+            arguments,
+            preview: prepared.preview.clone(),
+            detail: None,
+        };
+        let by_mode = PublishingApproval::ByPermissionMode;
+        if let CliVerdict::Refuse(reason) = self.authorize(token, context.permission_mode, by_mode, &activity).await {
+            return ToolOutput::error(reason);
+        }
+        let output = app_tools.run(prepared).await;
+        activity.detail = output.is_error.then(|| first_text(&output.content));
+        let status = if output.is_error { ToolCallStatus::Failed } else { ToolCallStatus::Done };
+        self.publish(&activity, status, activity.detail.as_deref());
+        output
     }
 
     /// Ferramenta de um servidor MCP personalizado: a mesma regra de aprovação das integrações.
@@ -542,13 +600,15 @@ mod tests {
         }
     }
 
-    /// Guarda o que foi à tela e, à parte, o que foi gravado no histórico.
+    /// Guarda o que foi à tela, à parte o que foi gravado no histórico e, por último, as mudanças na configuração.
     #[derive(Default)]
-    struct Recorder(Mutex<Vec<ToolActivity>>, Mutex<Vec<ToolActivity>>);
+    struct Recorder(Mutex<Vec<ToolActivity>>, Mutex<Vec<ToolActivity>>, Mutex<Vec<crate::application::events::ConfigurationArea>>);
     impl EventPublisher for Recorder {
         fn publish(&self, event: CoreEvent) {
-            if let CoreEvent::ToolActivity(activity) = event {
-                self.0.lock().unwrap().push(activity);
+            match event {
+                CoreEvent::ToolActivity(activity) => self.0.lock().unwrap().push(activity),
+                CoreEvent::ConfigurationChanged(area) => self.2.lock().unwrap().push(area),
+                _ => {}
             }
         }
     }
@@ -603,7 +663,13 @@ mod tests {
     }
 
     fn context(mode: PermissionMode) -> ToolSessionContext {
-        ToolSessionContext { conversation_id: "c".into(), message_id: "m".into(), permission_mode: mode, publishing_approval: PublishingApproval::Always }
+        ToolSessionContext {
+            conversation_id: "c".into(),
+            message_id: "m".into(),
+            permission_mode: mode,
+            publishing_approval: PublishingApproval::Always,
+            offers_app_tools: false,
+        }
     }
 
     #[tokio::test]
@@ -703,6 +769,106 @@ mod tests {
         assert!(!output.is_error);
         assert_eq!(source.calls.load(Ordering::SeqCst), 1);
         assert_eq!(events.statuses(), [ToolCallStatus::Running, ToolCallStatus::Done]);
+    }
+
+    /// Central com as ferramentas do Orquestra (agentes de verdade, servidores MCP de mentira).
+    fn hub_with_app_tools() -> (Arc<ToolHub>, Arc<crate::application::agent_service::AgentService>, Arc<Recorder>) {
+        use crate::adapters::outbound::providers::all_providers;
+        use crate::adapters::outbound::seed::default_agents;
+        use crate::adapters::outbound::storage::memory::InMemoryAgentRepository;
+        use crate::application::agent_service::AgentService;
+        use crate::application::catalog_service::CatalogService;
+        let catalog = Arc::new(CatalogService::new(all_providers(&std::env::temp_dir().join("orquestra-testes"), true)));
+        let agents = Arc::new(AgentService::new(default_agents, catalog, Arc::new(InMemoryAgentRepository::default())));
+        let (servers, ..) = crate::application::mcp_server_service::tests::service();
+        let events = Arc::new(Recorder::default());
+        let app_tools = Arc::new(AppTools::new(agents.clone(), servers, events.clone()));
+        let hub = Arc::new(ToolHub::new(Vec::new(), Arc::new(FakeCredentials(Vec::new())), events.clone()).with_app_tools(app_tools));
+        hub.serve_at(ToolServerAddress {
+            mcp_url: "http://127.0.0.1:1/mcp".into(),
+            hook_url: "http://127.0.0.1:1/hook".into(),
+            english_hook_url: "http://127.0.0.1:1/hook/en".into(),
+        });
+        (hub, agents, events)
+    }
+
+    fn free_chat(mode: PermissionMode) -> ToolSessionContext {
+        ToolSessionContext { offers_app_tools: true, publishing_approval: PublishingApproval::ByPermissionMode, ..context(mode) }
+    }
+
+    #[tokio::test]
+    async fn only_the_free_chat_gets_the_orquestra_tools() {
+        let (hub, _, _) = hub_with_app_tools();
+        let queue_session = hub.open_session(context(PermissionMode::BypassPermissions));
+        let token = queue_session.endpoint().unwrap().token;
+        assert!(hub.list_tools(&token).await.unwrap().is_empty());
+        let output = hub.call_tool(&token, "orquestra_list_agents", json!({})).await.unwrap();
+        assert!(output.is_error, "uma fila não chama as ferramentas do Orquestra");
+
+        let free_session = hub.open_session(free_chat(PermissionMode::Ask));
+        let token = free_session.endpoint().unwrap().token;
+        let names: Vec<String> = hub.list_tools(&token).await.unwrap().into_iter().map(|t| t.name).collect();
+        let expected = ["list_agents", "list_queues", "create_agent", "create_queue", "add_mcp_server"].map(|tool| format!("orquestra_{tool}"));
+        assert_eq!(names, expected);
+        let output = hub.call_tool(&token, "orquestra_list_agents", json!({})).await.unwrap();
+        assert!(!output.is_error && first_text(&output.content).contains("\"id\": \"planner\""), "consultar não pede aprovação");
+    }
+
+    #[tokio::test]
+    async fn creating_follows_the_permission_mode() {
+        let (hub, agents, events) = hub_with_app_tools();
+        let session = hub.open_session(free_chat(PermissionMode::Ask));
+        let token = session.endpoint().unwrap().token;
+        let arguments = json!({ "name": "Revisor de layout", "description": "Confere o layout", "instructions": "Compare com o design." });
+        let call = tokio::spawn({
+            let (hub, token, arguments) = (hub.clone(), token.clone(), arguments.clone());
+            async move { hub.call_tool(&token, "orquestra_create_agent", arguments).await.unwrap() }
+        });
+        let activity = loop {
+            if let Some(activity) = events.0.lock().unwrap().first().cloned() {
+                break activity;
+            }
+            tokio::task::yield_now().await;
+        };
+        assert_eq!(activity.status, ToolCallStatus::AwaitingApproval, "perguntar sempre pede aprovação");
+        assert_eq!((activity.family, activity.tool.as_str()), (ToolFamily::Orquestra, "create_agent"));
+        let preview = activity.preview.expect("o cartão mostra o agente");
+        assert_eq!(preview.summary, "Revisor de layout");
+        assert!(preview.content.unwrap().contains("Compare com o design."), "as instruções completas vão ao cartão");
+        assert!(agents.list().iter().all(|a| a.name != "Revisor de layout"), "nada é criado antes da aprovação");
+
+        assert!(hub.resolve_approval(&activity.call_id, true));
+        let output = call.await.unwrap();
+        assert!(!output.is_error && first_text(&output.content).contains("custom-"), "devolve o id: {output:?}");
+        let created = agents.list().into_iter().find(|a| a.name == "Revisor de layout").expect("criado");
+        assert_eq!((created.appearance.glyph.as_str(), created.appearance.color.as_str()), ("bolt", "#1B7C83"), "aparência padrão");
+        assert_eq!(*events.2.lock().unwrap(), [crate::application::events::ConfigurationArea::Agents], "a interface relê os agentes");
+
+        let plan = hub.open_session(free_chat(PermissionMode::Plan));
+        let output = hub.call_tool(&plan.endpoint().unwrap().token, "orquestra_create_agent", arguments).await.unwrap();
+        assert!(output.is_error, "só planejar recusa");
+        assert_eq!(agents.list().iter().filter(|a| a.name == "Revisor de layout").count(), 1);
+
+        events.0.lock().unwrap().clear();
+        let bypass = hub.open_session(free_chat(PermissionMode::BypassPermissions));
+        let queue = json!({ "name": "Layout", "agentIds": ["planner", "developer", created.id] });
+        let output = hub.call_tool(&bypass.endpoint().unwrap().token, "orquestra_create_queue", queue).await.unwrap();
+        assert!(!output.is_error, "ignorar permissões cria direto: {output:?}");
+        assert_eq!(events.statuses(), [ToolCallStatus::Running, ToolCallStatus::Done]);
+        assert!(agents.list_queues().iter().any(|q| q.name == "Layout"));
+    }
+
+    #[tokio::test]
+    async fn an_invalid_request_is_refused_before_the_approval() {
+        let (hub, _, events) = hub_with_app_tools();
+        let session = hub.open_session(free_chat(PermissionMode::Ask));
+        let token = session.endpoint().unwrap().token;
+        let backwards = json!({ "name": "Ao contrário", "agentIds": ["developer", "planner"] });
+        let output = hub.call_tool(&token, "orquestra_create_queue", backwards).await.unwrap();
+        assert!(output.is_error && first_text(&output.content).contains("precisa vir antes"), "{output:?}");
+        let output = hub.call_tool(&token, "orquestra_create_agent", json!({ "name": "Sem instruções" })).await.unwrap();
+        assert!(output.is_error, "argumento obrigatório faltando");
+        assert!(events.0.lock().unwrap().is_empty(), "nenhum cartão de aprovação para o que não pode ser criado");
     }
 
     #[tokio::test]

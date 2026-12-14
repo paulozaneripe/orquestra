@@ -85,6 +85,10 @@ export const chat = {
     mcpIntegrations: 'Integrações MCP',
     queues: 'Filas de orquestração',
     createQueue: 'Criar fila',
+    buildQueue: 'Montar fila',
+    buildQueueHint: 'Escolha os agentes e a ordem',
+    describeQueue: 'Descrever no chat livre',
+    describeQueueHint: 'A IA monta a fila e os agentes',
     settings: 'Configurações (Ctrl+,)',
   },
   conversationItem: {
@@ -136,7 +140,7 @@ export const chat = {
     signedCommits: 'Commits assinados com GPG',
   },
   tools: {
-    family: { files: 'Arquivos', terminal: 'Terminal', git: 'Git', browser: 'Chrome', mcp: 'MCP' },
+    family: { files: 'Arquivos', terminal: 'Terminal', git: 'Git', browser: 'Chrome', mcp: 'MCP', orquestra: 'Orquestra' },
     access: { read: 'Leitura', write: 'Escrita', edit: 'Edição', command: 'Comando' },
     status: {
       awaitingApproval: 'Aguardando aprovação',
@@ -150,6 +154,12 @@ export const chat = {
       command: (family: string) => `O agente quer rodar um comando (${family}).`,
       service: (tool: string, family: string) => `O agente quer executar ${tool} no ${family}, que altera algo no serviço.`,
       mcp: (tool: string, server: string) => `O agente quer usar ${tool} do servidor ${server}.`,
+      /** Criações no próprio Orquestra, só pelo chat livre, onde quem responde é o Assistente (chave = ferramenta no núcleo). */
+      orquestra: {
+        create_agent: (name: string) => `O Assistente quer criar o agente "${name}".`,
+        create_queue: (name: string) => `O Assistente quer criar a fila de orquestração "${name}".`,
+        add_mcp_server: (name: string) => `O Assistente quer cadastrar o servidor MCP "${name}" em Integrações MCP.`,
+      },
     },
     approvalFailed: 'Falha ao responder a aprovação',
   },

@@ -1,5 +1,6 @@
 //! Aplicação: casos de uso e portas (traits) que os adaptadores implementam.
 pub mod agent_service;
+pub mod app_tools;
 pub mod agents_md_service;
 pub mod attachment_service;
 pub mod catalog_service;

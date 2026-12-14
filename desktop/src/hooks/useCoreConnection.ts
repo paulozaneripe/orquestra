@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 
 import { coreClient } from '../core/coreClient';
-import type { CoreEvent, CoreStatus } from '../core/types';
+import type { ConfigurationArea, CoreEvent, CoreStatus } from '../core/types';
 import { messages, useLocaleStore } from '../i18n';
 import { useChatStore } from '../stores/useChatStore';
 import { useCoreStore } from '../stores/useCoreStore';
+import { useMcpServerStore } from '../stores/useMcpServerStore';
 import { useRunOverviewStore } from '../stores/useRunOverviewStore';
 import { useSetupStore } from '../stores/useSetupStore';
 import { useToolStore } from '../stores/useToolStore';
@@ -15,11 +16,12 @@ import { notifyError } from '../utils/notify';
 /** Liga o renderer ao núcleo: status, configuração inicial, catálogo, histórico, eventos de streaming e os avisos de fim. */
 export function useCoreConnection() {
   useEffect(() => {
-    const { setStatus, loadCatalog, applyProviders, reloadEffortScale, reloadAgents } = useCoreStore.getState();
+    const { setStatus, loadCatalog, applyProviders, reloadEffortScale, reloadAgents, reloadQueues } = useCoreStore.getState();
     const { loadConversations, applyCoreEvent, reloadAfterCoreRestart } = useChatStore.getState();
     const { applyActivity, reset: resetToolCalls } = useToolStore.getState();
     const applyEvent = (event: CoreEvent) => {
       if (event.method === 'tool.activity') return applyActivity(event.params);
+      if (event.method === 'configuration.changed') return reloadConfiguration(event.params.area);
       if (event.method !== 'catalog.updated') {
         // O momento é lido antes de aplicar o evento: a execução anterior diz se ela acabou de terminar.
         const completion = detectCompletion(event, useChatStore.getState());
@@ -31,6 +33,11 @@ export function useCoreConnection() {
       applyProviders(event.params);
       reloadEffortScale().catch((e) => notifyError(messages().common.errors.reloadEffort, e));
       reloadAgents().catch((e) => notifyError(messages().common.errors.reloadAgents, e));
+    };
+    // O chat livre criou um agente, uma fila ou um servidor MCP: a lista dele é relida.
+    const reloadConfiguration = (area: ConfigurationArea) => {
+      const reload = { agents: reloadAgents, queues: reloadQueues, mcpServers: useMcpServerStore.getState().load }[area];
+      reload().catch((e) => notifyError(messages().common.errors.reloadConfiguration, e));
     };
     const { load: loadSetup } = useSetupStore.getState();
 

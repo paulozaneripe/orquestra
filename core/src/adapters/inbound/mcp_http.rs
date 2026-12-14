@@ -253,7 +253,7 @@ mod tests {
         let address = start(hub.clone()).await.unwrap();
         hub.serve_at(address.clone());
         let url = address.mcp_url;
-        let session = hub.open_session(ToolSessionContext { conversation_id: "c".into(), message_id: "m".into(), permission_mode: PermissionMode::Ask, publishing_approval: PublishingApproval::Always });
+        let session = hub.open_session(ToolSessionContext { conversation_id: "c".into(), message_id: "m".into(), permission_mode: PermissionMode::Ask, publishing_approval: PublishingApproval::Always, offers_app_tools: false });
         let token = session.endpoint().unwrap().token;
 
         let init = post(&url, Some(&token), json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).await;
@@ -288,7 +288,7 @@ mod tests {
         let hub = Arc::new(ToolHub::new(Vec::new(), Arc::new(Connected), Arc::new(Silent)));
         let address = start(hub.clone()).await.unwrap();
         hub.serve_at(address.clone());
-        let session = hub.open_session(ToolSessionContext { conversation_id: "c".into(), message_id: "m".into(), permission_mode: PermissionMode::Plan, publishing_approval: PublishingApproval::Always });
+        let session = hub.open_session(ToolSessionContext { conversation_id: "c".into(), message_id: "m".into(), permission_mode: PermissionMode::Plan, publishing_approval: PublishingApproval::Always, offers_app_tools: false });
         let token = session.endpoint().unwrap().token;
         let hook = |command: &str| json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": command }, "tool_use_id": "t", "cwd": "C:/r" });
 

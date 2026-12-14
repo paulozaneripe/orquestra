@@ -191,6 +191,8 @@ impl ChatService {
             permission_mode: conversation.permission_mode,
             // Chat livre: escrever no GitLab ou no YouTrack segue o modo de permissão, como os outros comandos.
             publishing_approval: PublishingApproval::ByPermissionMode,
+            // Só o chat livre cria agentes, filas e servidores MCP: nas filas, os agentes estão trabalhando numa tarefa.
+            offers_app_tools: true,
         };
         conversation.push_message(assistant_message);
 

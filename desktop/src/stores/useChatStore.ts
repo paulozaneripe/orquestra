@@ -14,6 +14,7 @@ import type {
   Run,
   SendReceipt,
 } from '../core/types';
+import { messages } from '../i18n';
 import { errorMessage } from '../utils/errors';
 import { useCoreStore } from './useCoreStore';
 import { useRunOverviewStore } from './useRunOverviewStore';
@@ -49,6 +50,8 @@ interface ChatState {
   loadOlderMessages: (conversationId: string) => Promise<void>;
   /** Novo chat sem orquestração. */
   startFreeChat: () => void;
+  /** Chat livre novo com o pedido de uma fila já começado na caixa de mensagem: o usuário descreve e a IA monta a fila. */
+  describeQueueInFreeChat: () => void;
   /** Novo chat com a fila de orquestração indicada. */
   startQueueChat: (queueId: string) => void;
   /** Volta ao chat livre se a fila do próximo chat foi excluída. */
@@ -277,6 +280,11 @@ export const useChatStore = create<ChatState>()((set, get) => {
     startFreeChat: () => {
       useUiStore.getState().showChat();
       set({ activeConversationId: null, newChatQueueId: null });
+    },
+
+    describeQueueInFreeChat: () => {
+      get().startFreeChat();
+      useUiStore.getState().prefillComposer(messages().runs.queueEditor.describePrompt);
     },
 
     startQueueChat: (queueId) => {

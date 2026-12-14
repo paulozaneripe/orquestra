@@ -754,13 +754,17 @@ export type CoreEvent =
   | { method: 'message.created'; params: { conversationId: string; message: Message } }
   | { method: 'run.updated'; params: { conversationId: string; run: Run } }
   | { method: 'catalog.updated'; params: ProviderInfo[] }
-  | { method: 'tool.activity'; params: ToolActivity };
+  | { method: 'tool.activity'; params: ToolActivity }
+  | { method: 'configuration.changed'; params: { area: ConfigurationArea } };
 
 /** O que a ferramenta faz (espelha domain/tools.rs): consulta, escreve num serviço, edita arquivos ou roda um comando. */
 export type ToolAccess = 'read' | 'write' | 'edit' | 'command';
 
 /** Grupo da ferramenta (espelha domain/tools.rs). Valores do núcleo: não renomear. */
-export type ToolFamily = 'files' | 'terminal' | 'git' | 'gitlab' | 'youtrack' | 'browser' | 'mcp';
+export type ToolFamily = 'files' | 'terminal' | 'git' | 'gitlab' | 'youtrack' | 'browser' | 'mcp' | 'orquestra';
+
+/** Parte da configuração que o chat livre mudou (espelha `ConfigurationArea` no núcleo). Valores do núcleo: não renomear. */
+export type ConfigurationArea = 'agents' | 'queues' | 'mcpServers';
 
 /** Como mostrar o conteúdo de uma chamada das CLIs. */
 export type PreviewFormat = 'command' | 'diff' | 'text';

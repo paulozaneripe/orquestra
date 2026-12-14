@@ -50,6 +50,7 @@ export const common = {
     loadCoreData: 'Falha ao carregar dados do núcleo',
     reloadEffort: 'Falha ao reler os níveis de esforço',
     reloadAgents: 'Falha ao reler os agentes',
+    reloadConfiguration: 'Falha ao reler o que o chat livre criou',
     openConversation: 'Falha ao abrir a conversa',
   },
 };

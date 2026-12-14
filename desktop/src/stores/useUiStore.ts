@@ -25,6 +25,8 @@ interface UiState {
   agentsMdEditor: AgentsMdEditorTarget | null;
   mcpServerEditor: McpServerEditorTarget | null;
   isSearchOpen: boolean;
+  /** Texto para a caixa de mensagem do chat livre (ex.: o começo do pedido de uma fila); a tela de chat consome e limpa. */
+  composerPrefill: string | null;
   openRunOverview: () => void;
   /** Volta à conversa (abrir uma conversa ou começar um chat sempre volta). */
   showChat: () => void;
@@ -40,6 +42,8 @@ interface UiState {
   closeMcpServerEditor: () => void;
   openSearch: () => void;
   closeSearch: () => void;
+  prefillComposer: (text: string) => void;
+  clearComposerPrefill: () => void;
 }
 
 /**
@@ -57,6 +61,7 @@ export const useUiStore = create<UiState>()((set) => ({
   agentsMdEditor: null,
   mcpServerEditor: null,
   isSearchOpen: false,
+  composerPrefill: null,
   openRunOverview: () => set({ mainView: 'runOverview' }),
   showChat: () => set({ mainView: 'chat' }),
   openSettings: (tab = 'general') => set({ settingsTab: tab }),
@@ -69,6 +74,8 @@ export const useUiStore = create<UiState>()((set) => ({
   closeAgentsMdEditor: () => set({ agentsMdEditor: null }),
   openMcpServerEditor: (mcpServerEditor) => set({ mcpServerEditor }),
   closeMcpServerEditor: () => set({ mcpServerEditor: null }),
+  prefillComposer: (composerPrefill) => set({ composerPrefill }),
+  clearComposerPrefill: () => set({ composerPrefill: null }),
   openSearch: () => set({ isSearchOpen: true }),
   closeSearch: () => set({ isSearchOpen: false }),
 }));

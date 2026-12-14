@@ -146,12 +146,8 @@ export function ChatPage() {
     clearError();
   }, [lastError, clearError, m]);
 
-  // Vindo de uma aba (ex.: o code review da tarefa): o texto entra no campo, abaixo do que já estava escrito, e a imagem como
-  // anexo, sem enviar; o chat volta à frente com o cursor no fim do campo, para o usuário revisar e enviar.
-  const draftToChat = ({ text, image }: DevIaReviewChatDraft) => {
-    if (image) attachments.addFiles([image]);
-    setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
-    setViewChoice({ conversationId: railConversationId, view: 'chat' });
+  // Cursor no fim do campo (depois do texto que entrou nele), para o usuário continuar escrevendo.
+  const focusComposerEnd = () =>
     requestAnimationFrame(() => {
       const textarea = composerSlotRef.current?.querySelector('textarea');
       if (!textarea) return;
@@ -159,7 +155,24 @@ export function ChatPage() {
       textarea.setSelectionRange(textarea.value.length, textarea.value.length);
       textarea.scrollTop = textarea.scrollHeight;
     });
+
+  // Vindo de uma aba (ex.: o code review da tarefa): o texto entra no campo, abaixo do que já estava escrito, e a imagem como
+  // anexo, sem enviar; o chat volta à frente com o cursor no fim do campo, para o usuário revisar e enviar.
+  const draftToChat = ({ text, image }: DevIaReviewChatDraft) => {
+    if (image) attachments.addFiles([image]);
+    setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+    setViewChoice({ conversationId: railConversationId, view: 'chat' });
+    focusComposerEnd();
   };
+
+  // Chat livre aberto com o pedido começado (ex.: "Descrever no chat livre" das filas): o texto ocupa o campo, sem enviar.
+  const composerPrefill = useUiStore((s) => s.composerPrefill);
+  useEffect(() => {
+    if (composerPrefill === null) return;
+    setDraft(composerPrefill);
+    useUiStore.getState().clearComposerPrefill();
+    focusComposerEnd();
+  }, [composerPrefill]);
 
   // O texto sai do compositor na hora; se o núcleo recusar, volta (e os anexos ficam até o envio dar certo).
   const submit = async () => {

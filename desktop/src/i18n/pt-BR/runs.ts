@@ -277,6 +277,10 @@ export const runs = {
     createQueue: 'Criar fila',
     editAria: (name: string) => `Editar fila ${name}`,
     createAria: 'Criar fila de orquestração',
+    describeBanner: 'Prefere descrever? A IA monta a fila e os agentes pelo chat livre.',
+    describeOpen: 'Abrir chat livre',
+    /** Começo do pedido no chat livre: o usuário completa com o propósito da fila. */
+    describePrompt: 'Crie uma fila de orquestração para ',
     moveAria: (name: string) => `Mover ${name}. Arraste ou use as setas.`,
     removeFromQueue: 'Remover da fila',
     removeFromQueueAria: (name: string) => `Remover ${name} da fila`,

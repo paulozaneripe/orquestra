@@ -51,6 +51,7 @@ export const common: typeof Source = {
     loadCoreData: 'Could not load data from the core',
     reloadEffort: 'Could not reload the effort levels',
     reloadAgents: 'Could not reload the agents',
+    reloadConfiguration: 'Could not reload what the free chat created',
     openConversation: 'Could not open the conversation',
   },
 };

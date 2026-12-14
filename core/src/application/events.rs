@@ -23,6 +23,23 @@ pub enum CoreEvent {
     CatalogUpdated(Vec<ProviderInfo>),
     /// Um agente chamou uma ferramenta (ou ela pede aprovação, ou terminou).
     ToolActivity(ToolActivity),
+    /// O chat livre criou algo na configuração (agente, fila ou servidor MCP): a interface relê aquela lista.
+    ConfigurationChanged(ConfigurationArea),
+}
+
+/// Parte da configuração que mudou. Valores serializados são contrato com a interface: não renomear.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConfigurationArea {
+    Agents,
+    Queues,
+    McpServers,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfigurationChanged {
+    area: ConfigurationArea,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -97,6 +114,7 @@ impl CoreEvent {
             CoreEvent::RunUpdated(_) => "run.updated",
             CoreEvent::CatalogUpdated(_) => "catalog.updated",
             CoreEvent::ToolActivity(_) => "tool.activity",
+            CoreEvent::ConfigurationChanged(_) => "configuration.changed",
         }
     }
 
@@ -111,6 +129,7 @@ impl CoreEvent {
             CoreEvent::RunUpdated(e) => serde_json::to_value(e),
             CoreEvent::CatalogUpdated(e) => serde_json::to_value(e),
             CoreEvent::ToolActivity(e) => serde_json::to_value(e),
+            CoreEvent::ConfigurationChanged(area) => serde_json::to_value(ConfigurationChanged { area: *area }),
         };
         value.unwrap_or(serde_json::Value::Null)
     }

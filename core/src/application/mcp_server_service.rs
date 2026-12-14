@@ -90,6 +90,22 @@ impl McpServerService {
     }
 
     pub async fn save(self: &Arc<Self>, draft: McpServerDraft) -> Result<McpServerView, AppError> {
+        self.save_with(draft, None).await
+    }
+
+    /// Confere um cadastro novo sem gravar: o mesmo que `save` exige. Devolve o servidor como ficaria.
+    pub fn validate_new(&self, draft: McpServerDraft) -> Result<McpServer, AppError> {
+        validate_draft(draft, &self.servers(), None).map(|validated| validated.server).map_err(AppError::RuleViolated)
+    }
+
+    /// Cadastra um servidor novo ligado ou desligado. Desligado, ele não conecta: o usuário completa o cadastro (os valores
+    /// das variáveis e cabeçalhos) e liga depois.
+    pub async fn add(self: &Arc<Self>, draft: McpServerDraft, enabled: bool) -> Result<McpServerView, AppError> {
+        self.save_with(McpServerDraft { id: None, ..draft }, Some(enabled)).await
+    }
+
+    /// `enabled` vale só para um servidor novo; o editado mantém o que tinha.
+    async fn save_with(self: &Arc<Self>, draft: McpServerDraft, enabled: Option<bool>) -> Result<McpServerView, AppError> {
         let servers = self.servers();
         let previous = match &draft.id {
             Some(id) => Some(servers.iter().find(|s| &s.id == id).cloned().ok_or_else(|| AppError::NotFound(id.clone()))?),
@@ -97,9 +113,13 @@ impl McpServerService {
         };
         let others: Vec<McpServer> = servers.iter().filter(|s| Some(&s.id) != draft.id.as_ref()).cloned().collect();
         let validated = validate_draft(draft, &others, previous.as_ref()).map_err(AppError::RuleViolated)?;
-        let server = validated.server;
+        let mut server = validated.server;
+        if let (None, Some(enabled)) = (&previous, enabled) {
+            server.enabled = enabled;
+        }
 
-        for (name, value) in &validated.secrets {
+        // Valor vazio = ainda sem valor (cadastro feito pelo chat livre, que não recebe segredos): o usuário informa na tela.
+        for (name, value) in validated.secrets.iter().filter(|(_, value)| !value.is_empty()) {
             self.secrets.set(&secret_key(&server.id, &server.transport, name), value).map_err(AppError::Internal)?;
         }
         // Valores que saíram do cadastro (ou do transporte anterior) deixam o cofre.

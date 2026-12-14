@@ -59,10 +59,12 @@ pub enum ToolFamily {
     Browser,
     /// Um servidor MCP personalizado (o nome dele vai em `ToolActivity::source`).
     Mcp,
+    /// O próprio Orquestra: agentes, filas e servidores MCP criados pelo chat livre.
+    Orquestra,
 }
 
 impl ToolFamily {
-    pub const ALL: [ToolFamily; 7] = [
+    pub const ALL: [ToolFamily; 8] = [
         ToolFamily::Files,
         ToolFamily::Terminal,
         ToolFamily::Git,
@@ -70,6 +72,7 @@ impl ToolFamily {
         ToolFamily::Youtrack,
         ToolFamily::Browser,
         ToolFamily::Mcp,
+        ToolFamily::Orquestra,
     ];
 
     /// Chave gravada no histórico: a mesma que a interface recebe (não renomear).
@@ -82,6 +85,7 @@ impl ToolFamily {
             ToolFamily::Youtrack => "youtrack",
             ToolFamily::Browser => "browser",
             ToolFamily::Mcp => "mcp",
+            ToolFamily::Orquestra => "orquestra",
         }
     }
 

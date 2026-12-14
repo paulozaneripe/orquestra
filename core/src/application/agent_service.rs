@@ -161,9 +161,21 @@ impl AgentService {
     }
 
     pub fn create(&self, draft: AgentDraft) -> Result<Vec<AgentProfile>, AppError> {
+        self.create_agent(draft)?;
+        Ok(self.list())
+    }
+
+    /// Confere o rascunho de um agente personalizado sem gravar: o mesmo que `create` exige. Devolve o rascunho normalizado.
+    pub fn validate_new_agent(&self, draft: AgentDraft) -> Result<AgentDraft, AppError> {
         let mut draft = draft.normalized().map_err(AppError::RuleViolated)?;
         draft.models = canonical_models(&self.catalog, &draft.models);
         self.validate_model_choice(AgentRole::Custom, draft.model_source, &draft.models)?;
+        Ok(draft)
+    }
+
+    /// Cria um agente personalizado e devolve o perfil dele (com o LLM global aplicado).
+    pub fn create_agent(&self, draft: AgentDraft) -> Result<AgentProfile, AppError> {
+        let draft = self.validate_new_agent(draft)?;
         let agent = AgentProfile {
             id: format!("{CUSTOM_AGENT_ID_PREFIX}{}", uuid::Uuid::new_v4()),
             name: draft.name,
@@ -184,12 +196,13 @@ impl AgentService {
             is_built_in: false,
             is_orchestrated: AgentRole::Custom.is_orchestrated(),
         };
+        let agent_id = agent.id.clone();
         self.update_state(|state| {
             state.model_sources.insert(agent.id.clone(), draft.model_source);
             state.custom.push(agent);
             Ok(())
         })?;
-        Ok(self.list())
+        self.find(&agent_id).ok_or_else(|| agent_not_found(&agent_id))
     }
 
     /// Edita um agente personalizado (dados e LLM).
@@ -293,6 +306,12 @@ impl AgentService {
     }
 
     pub fn create_queue(&self, draft: QueueDraft) -> Result<Vec<OrchestrationQueue>, AppError> {
+        self.create_queue_returning(draft)?;
+        Ok(self.list_queues())
+    }
+
+    /// Cria uma fila personalizada e devolve a fila criada.
+    pub fn create_queue_returning(&self, draft: QueueDraft) -> Result<OrchestrationQueue, AppError> {
         let draft = self.validated_queue(draft)?;
         let queue = OrchestrationQueue {
             id: new_queue_id(),
@@ -302,10 +321,10 @@ impl AgentService {
             flow: draft.flow,
         };
         self.update_state(|state| {
-            state.queues.push(queue);
+            state.queues.push(queue.clone());
             Ok(())
         })?;
-        Ok(self.list_queues())
+        Ok(queue)
     }
 
     pub fn update_queue(&self, queue_id: &str, draft: QueueDraft) -> Result<Vec<OrchestrationQueue>, AppError> {
@@ -357,7 +376,8 @@ impl AgentService {
         agent_ids.iter().map(|id| self.find(id).ok_or_else(|| agent_not_found(id))).collect()
     }
 
-    fn validated_queue(&self, draft: QueueDraft) -> Result<QueueDraft, AppError> {
+    /// Confere uma fila sem gravar: o mesmo que `create_queue` exige. Devolve o rascunho normalizado.
+    pub fn validated_queue(&self, draft: QueueDraft) -> Result<QueueDraft, AppError> {
         let draft = draft.normalized().map_err(AppError::RuleViolated)?;
         let agents = self.queue_agents(&draft.agent_ids)?;
         validate_sequence(&agents).map_err(AppError::RuleViolated)?;

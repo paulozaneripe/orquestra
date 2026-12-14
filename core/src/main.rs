@@ -28,6 +28,7 @@ use adapters::outbound::tools::mcp_servers::McpServerConnector;
 use adapters::outbound::tools::youtrack_tracker::YoutrackIssueTracker;
 use adapters::outbound::tools::youtrack::YoutrackTools;
 use application::agent_service::AgentService;
+use application::app_tools::AppTools;
 use application::agents_md_service::AgentsMdService;
 use application::attachment_service::AttachmentService;
 use application::catalog_service::CatalogService;
@@ -121,6 +122,7 @@ async fn main() {
     let tools = Arc::new(
         ToolHub::new(vec![Arc::new(GitlabTools::new()), Arc::new(YoutrackTools::new())], setup.clone(), events.clone())
             .with_custom_servers(mcp_servers.clone())
+            .with_app_tools(Arc::new(AppTools::new(agents.clone(), mcp_servers.clone(), events.clone())))
             .with_call_log(repository.clone()),
     );
     // Sem o servidor de ferramentas o chat continua, só com texto.

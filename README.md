@@ -124,6 +124,12 @@ flowchart TD
 - Crie agentes com nome, descrição, instruções (system prompt), ícone e cor.
 - Monte filas arrastando os agentes, com as paradas (aprovação do plano e publicação) entre eles, numa linha do tempo. O
   núcleo valida a ordem (Planejador e Desenvolvedor vêm antes de Testador e Revisor).
+- **Ou descreva no chat livre:** o **+** das filas e o aviso no **Criar fila** abrem o chat livre com o pedido começado.
+  O Assistente consulta os agentes e as filas, cria os agentes que faltam e monta a fila, e também cadastra servidores
+  MCP em **Integrações MCP**. As criações seguem o modo de permissão da conversa (*Ignorar permissões* cria direto, *Só
+  planejar* recusa), e o cartão de aprovação mostra tudo o que vai ser criado (instruções, ordem dos agentes, comando do
+  servidor). O LLM nunca recebe tokens: um servidor que precisa de um
+  entra desligado, e você informa o valor e liga o servidor na tela. Essas ferramentas só existem no chat livre.
 - **LLM global:** um LLM e esforço padrão para todos os agentes. Cada agente usa o global ou um específico; no Revisor, o
   global é o primeiro juiz e dá para somar juízes extras. Na conversa, **LLMs dos agentes** troca o de cada um ali mesmo.
 - **Instruções adicionais** nos agentes padrão, somadas às instruções de cada um, que continuam valendo. Todo agente pode
@@ -347,7 +353,8 @@ As versões seguintes chegam sozinhas pela atualização automática.
 - **E2E:** o Playwright abre o app (Electron + núcleo) com uma pasta de dados própria por teste e o provedor de demonstração,
   sem gastar tokens nem tocar no GitLab e no YouTrack. Cobrem a primeira abertura, o chat livre reaberto depois de fechar o
   app, a busca, a fila Padrão até a aprovação e a reprovação até o limite, as duas no painel Acompanhar execuções, o
-  idioma (Windows em inglês e a troca gravada) e os atalhos de teclado.
+  idioma (Windows em inglês e a troca gravada), os atalhos de teclado, os servidores MCP personalizados e os caminhos
+  do **+** das filas e do **Criar fila** para o chat livre.
 - **CI:** o GitHub Actions roda os testes do núcleo e, com o binário dele, o build e os testes E2E, a cada push na `main` e
   em pull requests, no Windows.
 
