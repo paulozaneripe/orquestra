@@ -39,6 +39,8 @@ export const app = {
     },
     check: 'Procurar atualizações',
     restart: 'Reiniciar e atualizar',
+    /** No botão do cabeçalho da configuração inicial, com o texto completo na dica. */
+    downloadingShort: (percent: number) => `Baixando ${percent}%`,
     readyTitle: (version: string) => `Orquestra ${version} pronto`,
     readyMessage: 'Reinicie para usar a versão nova, ou ela entra quando você fechar o app.',
     later: 'Depois',

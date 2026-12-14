@@ -40,6 +40,8 @@ export const app: typeof Source = {
     },
     check: 'Check for updates',
     restart: 'Restart and update',
+    /** On the button in the setup header, with the full text in the tooltip. */
+    downloadingShort: (percent: number) => `Downloading ${percent}%`,
     readyTitle: (version: string) => `Orquestra ${version} ready`,
     readyMessage: 'Restart to use the new version, or it takes effect when you close the app.',
     later: 'Later',

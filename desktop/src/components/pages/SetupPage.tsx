@@ -8,6 +8,8 @@ import { useRepositoryStore } from '../../stores/useRepositoryStore';
 import { isSetupStepDone, SETUP_STEPS, useSetupStore } from '../../stores/useSetupStore';
 import { Logo } from '../atoms/Logo';
 import { LanguageSelect } from '../molecules/LanguageSelect';
+import { ThemeQuickPicker } from '../molecules/ThemeQuickPicker';
+import { UpdateButton } from '../molecules/UpdateButton';
 import { GitProfileForm } from '../organisms/GitProfileForm';
 import { IntegrationConnections } from '../organisms/IntegrationConnections';
 import { ProviderConnections } from '../organisms/ProviderConnections';
@@ -174,10 +176,14 @@ export function SetupPage() {
         <Text size="sm" c="dimmed" ml="sm">
           {setup.header}
         </Text>
-        {/* O idioma vem antes do passo 1: quem tem o Windows em outro idioma escolhe aqui. */}
-        <Box className={`${classes.language} no-drag`}>
-          <LanguageSelect />
-        </Box>
+        {/* Atualização, tema e idioma vêm antes do passo 1: quem tem o Windows em outro idioma escolhe aqui. */}
+        <Group className={`${classes.actions} no-drag`} gap="xs" wrap="nowrap">
+          <UpdateButton />
+          <Box className={classes.language}>
+            <LanguageSelect />
+          </Box>
+          <ThemeQuickPicker showsAppearanceLink={false} />
+        </Group>
       </Box>
       <Box className={classes.body}>
         <Box className={classes.content}>

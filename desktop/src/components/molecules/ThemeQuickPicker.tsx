@@ -9,11 +9,16 @@ import { findTheme, THEMES } from '../../theme/themes';
 import { ThemeSwatch } from '../atoms/ThemeSwatch';
 import classes from './ThemeQuickPicker.module.css';
 
+interface ThemeQuickPickerProps {
+  /** Mostra o atalho para a aba Aparência (na configuração inicial não há Configurações para abrir). */
+  showsAppearanceLink?: boolean;
+}
+
 /**
  * Menu de tema do cabeçalho: só as miniaturas, em grade. O rodapé diz o nome do tema sob o mouse (sem mouse, o do tema
  * atual) e leva à aba Aparência das Configurações, que mostra as mesmas miniaturas em tamanho maior.
  */
-export function ThemeQuickPicker() {
+export function ThemeQuickPicker({ showsAppearanceLink = true }: ThemeQuickPickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [hoveredThemeId, setHoveredThemeId] = useState<string | null>(null);
   const themeId = useSettingsStore((s) => s.themeId);
@@ -72,10 +77,12 @@ export function ThemeQuickPicker() {
           <Text size="sm" truncate="end" data-testid="theme-menu-label">
             {findTheme(hoveredThemeId ?? themeId).label(m)}
           </Text>
-          <UnstyledButton className={classes.settingsLink} onClick={openAppearance} data-testid="theme-menu-appearance">
-            <IconSettings size={14} />
-            {m.settings.appearance.openAppearance}
-          </UnstyledButton>
+          {showsAppearanceLink && (
+            <UnstyledButton className={classes.settingsLink} onClick={openAppearance} data-testid="theme-menu-appearance">
+              <IconSettings size={14} />
+              {m.settings.appearance.openAppearance}
+            </UnstyledButton>
+          )}
         </Group>
       </Popover.Dropdown>
     </Popover>

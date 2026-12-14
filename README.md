@@ -224,6 +224,8 @@ flowchart TD
   4. **GitLab e YouTrack:** tokens validados nas APIs e guardados no Gerenciador de Credenciais do Windows.
   5. **Pelo menos um LLM** conectado pela CLI.
 
+  No cabeçalho da configuração já dá para procurar e instalar uma versão nova, trocar o idioma e trocar o tema.
+
 ### 🌐 Idioma, atalhos e atualizações
 
 | Troca de idioma no cabeçalho | Lista de atalhos (`Ctrl+/`) |
