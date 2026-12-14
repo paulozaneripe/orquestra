@@ -203,7 +203,8 @@ flowchart TD
     vermelho falhou). Se a branch da tarefa está atrás da branch alvo, o cartão diz quantos commits e **Pedir
     sincronização** leva o pedido ao chat, para o Publicador (com volta); com mais de um MR atrasado, um botão pede todos.
   - **Alterações:** o diff da cópia (ou da branch), arquivo após arquivo, com a árvore de arquivos, os selos "sem
-    commit" e "novo" e a comparação entre commits.
+    commit" e "novo" e a comparação entre commits. A comparação é com a versão mais nova da branch alvo, buscada no GitLab
+    ao ler a aba (no máximo a cada 30 segundos): depois do merge do MR, sobra só o que ainda não foi commitado.
   - **Tarefa:** a ficha da tarefa do YouTrack (campos com as cores do YouTrack, descrição e comentários), com a seta que
     desce até o fim e o pedido de revisão por IA dos MRs enviados. O comentário com o resultado da revisão ("Dev IA — Code
     Review Concluído") tem o botão **Levar ao chat**: ele anexa o review ao chat como imagem, com a formatação, e põe o

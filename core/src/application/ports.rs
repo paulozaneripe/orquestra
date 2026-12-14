@@ -493,6 +493,9 @@ pub trait RepositoryWorkspace: Send + Sync {
     async fn open_work_copy(&self, request: WorkCopyRequest<'_>) -> Result<(), String>;
     /// Remove a cópia, a menos que ela tenha alterações sem commit; a branch fica no repositório.
     async fn close_work_copy(&self, repository: &str, folder: &Path, env: &[(String, String)]) -> Result<WorkCopyClose, String>;
+    /// Traz do remote a versão mais nova da branch base: só a referência `origin/<base>` muda (a branch da tarefa, a cópia e
+    /// os arquivos ficam como estão).
+    async fn fetch_base(&self, folder: &Path, base_branch: &str, env: &[(String, String)]) -> Result<(), String>;
     /// Arquivos alterados em relação ao ponto onde a branch saiu da base (`None` = a principal do remote).
     async fn changes(&self, folder: &Path, base_branch: Option<&str>, target: ChangesTarget<'_>, range: DiffRange<'_>) -> Result<Vec<ChangedFile>, String>;
     /// Se a branch existe no repositório local.

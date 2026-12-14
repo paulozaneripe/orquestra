@@ -23,6 +23,8 @@ const QUICK_TIMEOUT: Duration = Duration::from_secs(15);
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(180);
 /// Clonar baixa o histórico inteiro do projeto.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(900);
+/// Buscar só a branch base, ao ler as alterações: a aba espera por ela, então uma rede lenta não segura a leitura por muito tempo.
+const BASE_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 /// Diff e status de uma cópia com muitos arquivos alterados.
 const DIFF_TIMEOUT: Duration = Duration::from_secs(60);
 /// Esperas entre as tentativas do fetch: o SSH do GitLab às vezes recusa uma conexão e aceita a seguinte (11/12, cópia
@@ -259,6 +261,11 @@ impl RepositoryWorkspace for GitRepositoryWorkspace {
         Ok(WorkCopyClose::Removed)
     }
 
+    async fn fetch_base(&self, folder: &Path, base_branch: &str, env: &[(String, String)]) -> Result<(), String> {
+        let refspec = format!("+refs/heads/{base_branch}:refs/remotes/origin/{base_branch}");
+        git(folder, &["fetch", "--no-tags", "origin", refspec.as_str()], env, BASE_FETCH_TIMEOUT).await.map(|_| ())
+    }
+
     async fn changes(&self, folder: &Path, base_branch: Option<&str>, target: ChangesTarget<'_>, range: DiffRange<'_>) -> Result<Vec<ChangedFile>, String> {
         let since = match range.from {
             Some(commit) => commit.to_string(),
@@ -486,6 +493,37 @@ mod tests {
         assert!(folder.join("package.json").is_file() || folder.read_dir().unwrap().count() > 1);
         assert_eq!(GitRepositoryWorkspace.close_work_copy(&repository, &folder, &env).await, Ok(WorkCopyClose::Removed));
         git(Path::new(&repository), &["branch", "-D", "orquestra/teste-copia"], &[], QUICK_TIMEOUT).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn after_fetching_the_base_a_merged_branch_shows_only_what_is_not_committed() {
+        let base = std::env::temp_dir().join(format!("orquestra-mergeado-{}", uuid::Uuid::new_v4()));
+        let repository = sample_repository(&base).await;
+        let workspace = GitRepositoryWorkspace;
+        let profile = identity("Orquestra", "agente@x.com");
+        let folder = base.join(WORK_COPIES_FOLDER).join("app-1");
+        let repository = repository.to_str().unwrap();
+        let request = WorkCopyRequest { repository, folder: &folder, branch: "feature/CLOUD-1", base_branch: Some("main"), env: &profile };
+        workspace.open_work_copy(request).await.unwrap();
+        std::fs::write(folder.join("leia.md"), "oi\ntchau\n").unwrap();
+        git(&folder, &["commit", "-am", "tchau"], &profile, QUICK_TIMEOUT).await.unwrap();
+        git(&folder, &["push", "origin", "feature/CLOUD-1"], &profile, QUICK_TIMEOUT).await.unwrap();
+
+        // O MR é mergeado no remote, por outra pasta; na cópia fica uma alteração que ninguém commitou.
+        let other = base.join("outra");
+        git(&base, &["clone", base.join("remoto.git").to_str().unwrap(), other.to_str().unwrap()], &profile, QUICK_TIMEOUT).await.unwrap();
+        git(&other, &["merge", "--no-ff", "-m", "Merge do MR", "origin/feature/CLOUD-1"], &profile, QUICK_TIMEOUT).await.unwrap();
+        git(&other, &["push", "origin", "main"], &profile, QUICK_TIMEOUT).await.unwrap();
+        std::fs::write(folder.join("novo.txt"), "a\n").unwrap();
+
+        let paths = |files: Vec<ChangedFile>| files.into_iter().map(|f| f.path).collect::<Vec<_>>();
+        let before = workspace.changes(&folder, Some("main"), ChangesTarget::WorkingTree, DiffRange::default()).await.unwrap();
+        assert_eq!(paths(before), ["leia.md", "novo.txt"], "com a base da última busca, a branch inteira");
+        workspace.fetch_base(&folder, "main", &profile).await.unwrap();
+        let after = workspace.changes(&folder, Some("main"), ChangesTarget::WorkingTree, DiffRange::default()).await.unwrap();
+        assert_eq!(paths(after), ["novo.txt"], "com a base nova, só o que falta commitar");
+        assert!(workspace.commits(&folder, Some("main"), ChangesTarget::WorkingTree).await.unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[tokio::test]

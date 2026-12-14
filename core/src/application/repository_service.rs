@@ -2,8 +2,9 @@
 //! ligado ao projeto do GitLab pelo remote), a cópia isolada de cada execução da fila e o ambiente git dos agentes
 //! (o perfil do Orquestra, aplicado só aos comandos deles).
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tokio::sync::Mutex;
@@ -49,16 +50,22 @@ pub struct RepositoryOverview {
     pub repositories: Vec<LocalRepository>,
 }
 
+/// Intervalo mínimo entre duas buscas da mesma branch base ao ler as alterações: a leitura automática, enquanto os agentes
+/// trabalham, e cliques seguidos em Atualizar não vão ao GitLab a cada poucos segundos.
+const BASE_FETCH_INTERVAL: Duration = Duration::from_secs(30);
+
 pub struct RepositoryService {
     settings: Arc<dyn GitSettings>,
     workspace: Arc<dyn RepositoryWorkspace>,
     /// Última varredura: a lista não muda sozinha, só quando o usuário troca as pastas ou pede para procurar de novo.
     overview: Mutex<Option<RepositoryOverview>>,
+    /// Última busca de cada branch base, por pasta (`refresh_base`).
+    base_fetched_at: Mutex<HashMap<(PathBuf, String), Instant>>,
 }
 
 impl RepositoryService {
     pub fn new(settings: Arc<dyn GitSettings>, workspace: Arc<dyn RepositoryWorkspace>) -> Self {
-        Self { settings, workspace, overview: Mutex::default() }
+        Self { settings, workspace, overview: Mutex::default(), base_fetched_at: Mutex::default() }
     }
 
     /// Pastas raiz e repositórios; varre na primeira vez.
@@ -201,6 +208,9 @@ impl RepositoryService {
                 Err(reason) => changes.error = Some(reason.to_string()),
                 Ok((source, folder, target)) => {
                     changes.source = source;
+                    if let Some(base) = base {
+                        self.refresh_base(folder, base).await;
+                    }
                     // Sem a lista de commits, o diff ainda sai (base até a versão atual).
                     changes.commits = self.workspace.commits(folder, base, target).await.unwrap_or_default();
                     changes.range = ranges.get(&repository.project).map(|range| range.checked_against(&changes.commits)).unwrap_or_default();
@@ -214,6 +224,21 @@ impl RepositoryService {
             all.push(changes);
         }
         all
+    }
+
+    /// Traz a versão mais nova da branch base antes de comparar. Sem isso, o diff e os commits seguem a base da última busca:
+    /// depois do merge do MR, a aba continuaria mostrando a branch inteira. Uma falha (sem rede, sem acesso) não impede a
+    /// leitura, que compara com a base que já está no repositório; a próxima tentativa espera o mesmo intervalo.
+    async fn refresh_base(&self, folder: &Path, base: &str) {
+        let key = (folder.to_path_buf(), base.to_string());
+        {
+            let mut fetched_at = self.base_fetched_at.lock().await;
+            if fetched_at.get(&key).is_some_and(|at| at.elapsed() < BASE_FETCH_INTERVAL) {
+                return;
+            }
+            fetched_at.insert(key, Instant::now());
+        }
+        let _ = self.workspace.fetch_base(folder, base, &self.agent_git_env()).await;
     }
 
     /// Fecha a cópia no fim da execução: sai se não tiver nada sem commit; a branch fica.
@@ -288,6 +313,7 @@ pub(crate) mod tests {
     pub(crate) struct FakeWorkspace {
         pub opened: StdMutex<Vec<(String, PathBuf, String)>>,
         pub cloned: StdMutex<Vec<(String, PathBuf)>>,
+        pub fetched_bases: StdMutex<Vec<(PathBuf, String)>>,
     }
     #[async_trait]
     impl RepositoryWorkspace for FakeWorkspace {
@@ -328,6 +354,10 @@ pub(crate) mod tests {
         }
         async fn close_work_copy(&self, _: &str, _: &Path, _: &[(String, String)]) -> Result<WorkCopyClose, String> {
             Ok(WorkCopyClose::KeptWithChanges)
+        }
+        async fn fetch_base(&self, folder: &Path, base_branch: &str, _: &[(String, String)]) -> Result<(), String> {
+            self.fetched_bases.lock().unwrap().push((folder.to_path_buf(), base_branch.into()));
+            Ok(())
         }
         async fn changes(&self, folder: &Path, _: Option<&str>, target: ChangesTarget<'_>, range: DiffRange<'_>) -> Result<Vec<ChangedFile>, String> {
             let mut file = untracked_file(folder.display().to_string(), Some(b"x"));
@@ -431,6 +461,35 @@ pub(crate) mod tests {
         let ranges = HashMap::from([("cloud/caixa".to_string(), only(None, "fffffff9"))]);
         let found = service.changes(&[repository(WorkCopyState::KeptWithChanges, Some(&copy))], &ranges).await;
         assert_eq!(found[0].range, ChangesRange::default(), "commit de fora da branch volta ao padrão");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn changes_fetch_the_latest_base_at_most_once_per_interval() {
+        let workspace = Arc::new(FakeWorkspace::default());
+        let service = RepositoryService::new(Arc::new(Settings::default()), workspace.clone());
+        let dir = std::env::temp_dir().join(format!("orquestra-base-{}", uuid::Uuid::new_v4()));
+        let copy = dir.join(".orquestra").join("caixa-1");
+        std::fs::create_dir_all(&copy).unwrap();
+        let repository = |base: Option<&str>| RunRepository {
+            project: "cloud/caixa".into(),
+            branch: "feature/CLOUD-1".into(),
+            base_branch: base.map(str::to_string),
+            local_path: None,
+            needs_clone: false,
+            work_copy: Some(copy.display().to_string()),
+            copy_state: WorkCopyState::Open,
+        };
+        service.changes(&[repository(Some("develop"))], &HashMap::new()).await;
+        service.changes(&[repository(Some("develop")), repository(None)], &HashMap::new()).await;
+        assert_eq!(
+            *workspace.fetched_bases.lock().unwrap(),
+            [(copy.clone(), "develop".to_string())],
+            "a segunda leitura logo depois usa a busca da primeira; sem base declarada, nada a buscar"
+        );
+        service.base_fetched_at.lock().await.values_mut().for_each(|at| *at -= BASE_FETCH_INTERVAL);
+        service.changes(&[repository(Some("develop"))], &HashMap::new()).await;
+        assert_eq!(workspace.fetched_bases.lock().unwrap().len(), 2, "passado o intervalo, busca de novo");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
