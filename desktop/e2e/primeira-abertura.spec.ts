@@ -20,4 +20,8 @@ test('a primeira abertura pede a configuração inicial antes do chat', async ({
   // E a procura de atualização: fora do app instalado ela não existe, e o botão fica desligado.
   await expect(page.getByTestId('setup-update-check')).toBeDisabled();
   await expect(page.getByTestId('setup-update-check')).toHaveAttribute('data-state', 'disabled');
+  // Da mesma altura do seletor de idioma, ao lado dele.
+  const updateBox = await page.getByTestId('setup-update-check').boundingBox();
+  const languageBox = await page.getByTestId('language-select').boundingBox();
+  expect(updateBox?.height).toBe(languageBox?.height);
 });

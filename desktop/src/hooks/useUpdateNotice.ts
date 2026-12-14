@@ -1,7 +1,9 @@
 import { notifications } from '@mantine/notifications';
 import { createElement, useEffect, useRef } from 'react';
 
+import { SETUP_UPDATE_NOTICE_POSITION } from '../config/updates';
 import { messages } from '../i18n';
+import { selectShowSetup, useSetupStore } from '../stores/useSetupStore';
 import { useUpdateStore } from '../stores/useUpdateStore';
 import { UpdateReadyNotice } from '../components/molecules/UpdateReadyNotice';
 
@@ -23,6 +25,8 @@ export function useUpdateNotice() {
       message: createElement(UpdateReadyNotice, { onLater: () => notifications.hide(NOTICE_ID) }),
       autoClose: false,
       withCloseButton: true,
+      // Na configuração inicial, no canto dos avisos de atualização dela.
+      position: selectShowSetup(useSetupStore.getState()) ? SETUP_UPDATE_NOTICE_POSITION : undefined,
     });
   }, [status]);
 }

@@ -2,7 +2,7 @@ import { Button, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconDownload, IconRefresh } from '@tabler/icons-react';
 
-import { canCheckForUpdates, updateStatusText } from '../../config/updates';
+import { canCheckForUpdates, SETUP_UPDATE_NOTICE_POSITION, updateStatusText } from '../../config/updates';
 import { useMessages } from '../../i18n';
 import { useUpdateStore } from '../../stores/useUpdateStore';
 import { notifyError } from '../../utils/notify';
@@ -21,21 +21,25 @@ export function UpdateButton() {
     try {
       await check();
     } catch (error) {
-      notifyError(updates.check, error);
+      notifyError(updates.check, error, SETUP_UPDATE_NOTICE_POSITION);
       return;
     }
     const checked = useUpdateStore.getState().status;
     if (checked.state === 'upToDate' || checked.state === 'error')
-      notifications.show({ color: checked.state === 'error' ? 'yellow' : 'green', message: updateStatusText(checked, updates) });
+      notifications.show({
+        color: checked.state === 'error' ? 'yellow' : 'green',
+        message: updateStatusText(checked, updates),
+        position: SETUP_UPDATE_NOTICE_POSITION,
+      });
   };
 
   if (status.state === 'downloaded')
     return (
       <Tooltip label={updateStatusText(status, updates)} multiline maw={280} withinPortal>
         <Button
-          size="xs"
-          leftSection={<IconDownload size={14} />}
-          onClick={() => install().catch((error) => notifyError(updates.restart, error))}
+          size="sm"
+          leftSection={<IconDownload size={16} />}
+          onClick={() => install().catch((error) => notifyError(updates.restart, error, SETUP_UPDATE_NOTICE_POSITION))}
           data-testid="setup-update-install"
         >
           {updates.restart}
@@ -49,9 +53,9 @@ export function UpdateButton() {
       {/* O span deixa a dica aparecer com o botão desligado (fora do app instalado, a atualização não existe). */}
       <span>
         <Button
-          size="xs"
+          size="sm"
           variant="default"
-          leftSection={<IconRefresh size={14} />}
+          leftSection={<IconRefresh size={16} />}
           loading={status.state === 'checking'}
           disabled={!canCheckForUpdates(status) && status.state !== 'checking'}
           onClick={() => void checkNow()}

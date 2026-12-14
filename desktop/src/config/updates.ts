@@ -1,3 +1,5 @@
+import type { NotificationData } from '@mantine/notifications';
+
 import type { UpdateStatus } from '../core/updateClient';
 import type { Messages } from '../i18n';
 
@@ -20,6 +22,12 @@ export function updateStatusText(status: UpdateStatus, updates: Messages['app'][
       return updates.problems[status.problem];
   }
 }
+
+/**
+ * Canto dos avisos de atualização na configuração inicial: embaixo, longe do botão e do idioma no cabeçalho. Nas demais
+ * telas, eles ficam no canto padrão dos avisos.
+ */
+export const SETUP_UPDATE_NOTICE_POSITION: NotificationData['position'] = 'bottom-right';
 
 /** Dá para procurar de novo: não está procurando, baixando nem com a versão pronta. */
 export const canCheckForUpdates = (status: UpdateStatus) =>
