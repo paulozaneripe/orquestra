@@ -10,9 +10,10 @@ export interface CredentialGuide {
   helpUrl: (baseUrl: string) => string | null;
 }
 
-/** Página de criação do token de cada integração (os textos ficam em `settings.integrations.guides`). */
+/** Página de criação do token de cada integração (os textos ficam em `settings.integrations.guides`). No GitLab, o
+ * caminho `/-/profile` é o das versões que ainda não têm `/-/user_settings`; as novas redirecionam dele. */
 const HELP_URLS: Record<IntegrationKind, CredentialGuide['helpUrl']> = {
-  gitlab: (baseUrl) => (baseUrl ? `${baseUrl}/-/user_settings/personal_access_tokens` : null),
+  gitlab: (baseUrl) => (baseUrl ? `${baseUrl}/-/profile/personal_access_tokens` : null),
   youtrack: (baseUrl) => (baseUrl ? `${baseUrl}/users/me?tab=account-security` : null),
 };
 
