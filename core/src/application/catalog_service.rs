@@ -100,6 +100,7 @@ mod tests {
                 vendor: String::new(),
                 status: ProviderStatus::Ready,
                 status_detail: None,
+                account: None,
                 requires_account: false,
                 models: self.1.clone(),
             }

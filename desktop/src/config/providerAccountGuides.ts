@@ -33,5 +33,10 @@ export function providerAccountGuide(providerId: string, m: Messages): ProviderA
   return { ...guide, account: m.settings.providers.accounts[guide.account] };
 }
 
+/** Nome do plano como as próprias empresas o escrevem: a CLI informa em minúsculas ("max", "plus"). */
+export function providerPlanName(plan: string): string {
+  return plan.charAt(0).toUpperCase() + plan.slice(1);
+}
+
 /** Provedores que usam a conta do usuário numa CLI oficial (a demonstração local fica de fora das contas e do AGENTS.md). */
 export const usesUserAccount = (provider: ProviderInfo) => provider.requiresAccount;

@@ -376,6 +376,7 @@ mod tests {
                 vendor: "Teste".into(),
                 status: if ready { ProviderStatus::Ready } else { ProviderStatus::NeedsConfiguration },
                 status_detail: (!ready).then(|| "Faça login (comando cli login).".into()),
+                account: None,
                 requires_account: true,
                 models: vec![ModelInfo::new("m", "Modelo Teste")],
             }

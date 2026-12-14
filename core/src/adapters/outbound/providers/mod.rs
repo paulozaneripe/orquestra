@@ -18,7 +18,7 @@ pub fn all_providers(data_dir: &Path, with_demo: bool) -> Vec<Arc<dyn LlmProvide
     let demo: Option<Arc<dyn LlmProvider>> = with_demo.then(|| Arc::new(demo::DemoProvider) as Arc<dyn LlmProvider>);
     demo.into_iter()
         .chain([
-            Arc::new(claude_code::ClaudeCodeProvider::new()) as Arc<dyn LlmProvider>,
+            Arc::new(claude_code::ClaudeCodeProvider::new(data_dir)) as Arc<dyn LlmProvider>,
             Arc::new(codex::CodexProvider::new(data_dir)),
         ])
         .collect()

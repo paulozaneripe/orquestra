@@ -1,6 +1,9 @@
 //! Claude pela CLI do Claude Code, logada com a assinatura do claude.ai do usuário (sem chave de API nem créditos).
 //! Cada resposta roda `claude -p` em modo de streaming JSON: o pedido entra pelo stdin e os trechos do texto chegam
 //! nos mesmos eventos da Messages API (`stream_event`).
+//!
+//! O Claude Code roda com uma pasta própria do Orquestra (`CLAUDE_CONFIG_DIR`) e por isso com um login próprio,
+//! separado do Claude Code do terminal: trocar a conta num não derruba o outro.
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -15,7 +18,7 @@ use crate::application::ports::{
 use crate::domain::attachment::AttachmentKind;
 use crate::domain::effort::Effort;
 use crate::domain::locale::{locale, tr, Locale};
-use crate::domain::provider::{first_model_in_families, ModelInfo, ProviderInfo};
+use crate::domain::provider::{first_model_in_families, ModelInfo, ProviderAccount, ProviderInfo};
 use crate::domain::tools::command_summary;
 
 /// Id persistido em conversas e agentes desde a versão com a API da Anthropic: não renomear.
@@ -34,6 +37,10 @@ const DEFAULT_EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max
 /// Sem o CLAUDE.md e a memória automática do usuário: o agente recebe só as instruções do Orquestra. (O `--safe-mode`,
 /// que também isola, desliga os servidores MCP do `--mcp-config`.)
 const ISOLATION_ENV: [(&str, &str); 2] = [("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"), ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")];
+/// Pasta do Claude Code dentro da pasta de dados do Orquestra (`CLAUDE_CONFIG_DIR`): o login e a configuração só do
+/// Orquestra, separados do Claude Code do terminal. Trocar a conta aqui não mexe na de lá, e o agente não vê as
+/// configurações pessoais do usuário.
+const CONFIG_FOLDER: &str = "claude";
 /// Para títulos e tarefas curtas: Haiku, o mais leve.
 const UTILITY_FAMILIES: &[&str] = &["Claude Haiku"];
 
@@ -46,15 +53,25 @@ static CLAUDE_CODE: CliProgram = CliProgram {
 
 pub struct ClaudeCodeProvider {
     state: CliProviderState,
+    /// `CLAUDE_CONFIG_DIR` das chamadas.
+    config_dir: PathBuf,
 }
 
 impl ClaudeCodeProvider {
-    pub fn new() -> Self {
+    pub fn new(data_dir: &Path) -> Self {
         let models = MODELS
             .iter()
             .map(|(id, name)| ModelInfo::from_display_name(id, name).with_limits(Some(CONTEXT_WINDOW), Effort::list(&DEFAULT_EFFORT_LEVELS)))
             .collect();
-        Self { state: CliProviderState::new(&CLAUDE_CODE, PROVIDER_ID, "Claude", "Anthropic", models) }
+        let config_dir = data_dir.join(CONFIG_FOLDER);
+        if let Err(error) = std::fs::create_dir_all(&config_dir) {
+            eprintln!("[orquestra-core] pasta do Claude Code não criada ({}): {error}", config_dir.display());
+        }
+        Self { state: CliProviderState::new(&CLAUDE_CODE, PROVIDER_ID, "Claude", "Anthropic", models), config_dir }
+    }
+
+    fn env(&self) -> [(&'static str, &OsStr); 1] {
+        [("CLAUDE_CONFIG_DIR", self.config_dir.as_os_str())]
     }
 }
 
@@ -79,9 +96,9 @@ impl LlmProvider for ClaudeCodeProvider {
 
     /// Confere o login e lê os níveis de esforço da versão instalada (uma CLI nova pode trazer níveis novos).
     async fn refresh(&self) -> Result<(), String> {
-        let account = self.state.verify(check_login).await;
+        let account = self.state.verify(|program| check_login(program, self.env())).await;
         let Some(program) = account.program else { return Ok(()) };
-        let help = cli::run_quick(&program, &["--help"], &[]).await?;
+        let help = cli::run_quick(&program, &["--help"], &self.env()).await?;
         let levels = parse_effort_levels(&help.stdout)
             .ok_or_else(|| match locale() {
                 Locale::PtBr => format!("A ajuda do {} não trouxe os níveis de esforço; ficam os conhecidos.", CLAUDE_CODE.name),
@@ -91,10 +108,11 @@ impl LlmProvider for ClaudeCodeProvider {
         Ok(())
     }
 
-    /// Login com a assinatura do claude.ai: é o mesmo login do Claude Code no terminal.
+    /// Login com a assinatura do claude.ai na pasta do Orquestra (abre o navegador). Com uma conta já logada, troca por
+    /// outra; se o login for cancelado, a atual continua.
     async fn sign_in(&self, cancel: &CancelSignal) -> Result<SignIn, String> {
         let program = self.state.installed_program()?;
-        cli::sign_in(&CLAUDE_CODE, &program, &["auth", "login", "--claudeai"], &[], cancel).await
+        cli::sign_in(&CLAUDE_CODE, &program, &["auth", "login", "--claudeai"], &self.env(), cancel).await
     }
 
     async fn stream_chat(&self, request: ChatRequest, sink: &dyn TokenSink, cancel: &CancelSignal) -> Result<ChatOutcome, String> {
@@ -114,6 +132,7 @@ impl LlmProvider for ClaudeCodeProvider {
         input.push(b'\n');
         let timeout = (TOOL_CALL_TIMEOUT_SECS * 1000).to_string();
         let mut env: Vec<(&str, &OsStr)> = ISOLATION_ENV.iter().map(|(name, value)| (*name, OsStr::new(*value))).collect();
+        env.extend(self.env());
         if let Some(tools) = &request.tools {
             env.extend([(TOOL_TOKEN_ENV, OsStr::new(&tools.token)), ("MCP_TOOL_TIMEOUT", OsStr::new(&timeout))]);
         }
@@ -126,9 +145,9 @@ impl LlmProvider for ClaudeCodeProvider {
     }
 }
 
-/// `claude auth status` responde em JSON; `loggedIn` diz se há conta.
-async fn check_login(program: std::path::PathBuf) -> CliAccount {
-    let output = match cli::run_quick(&program, &["auth", "status"], &[]).await {
+/// `claude auth status` responde em JSON: `loggedIn` diz se há conta, e com ela vêm o e-mail e o plano.
+async fn check_login(program: PathBuf, env: [(&'static str, &OsStr); 1]) -> CliAccount {
+    let output = match cli::run_quick(&program, &["auth", "status"], &env).await {
         Ok(output) => output,
         Err(error) => return CliAccount::check_failed(program, error),
     };
@@ -136,12 +155,21 @@ async fn check_login(program: std::path::PathBuf) -> CliAccount {
     if status["loggedIn"].as_bool() != Some(true) {
         return CliAccount::needs_sign_in(program, sign_in_hint);
     }
-    CliAccount::ready(program)
+    CliAccount::ready_as(program, account_of(&status))
+}
+
+/// Quem está logado, pelo `claude auth status`.
+fn account_of(status: &Value) -> ProviderAccount {
+    let text = |key: &str| status[key].as_str().map(str::trim).filter(|value| !value.is_empty()).map(str::to_string);
+    ProviderAccount { email: text("email"), plan: text("subscriptionType") }
 }
 
 /// Aviso de login do Claude Code, no idioma em uso.
 fn sign_in_hint() -> &'static str {
-    tr("Entre com a sua conta do claude.ai.", "Sign in with your claude.ai account.")
+    tr(
+        "Entre com a sua conta do claude.ai. O Orquestra usa um login próprio do Claude Code, separado do terminal.",
+        "Sign in with your claude.ai account. Orquestra uses its own Claude Code sign-in, separate from the terminal.",
+    )
 }
 
 /// Os níveis da opção `--effort` no `claude --help`, na ordem da CLI. A explicação da opção pode quebrar linha:
@@ -475,7 +503,7 @@ mod tests {
 
     #[test]
     fn models_start_with_the_known_levels_of_the_cli() {
-        for model in ClaudeCodeProvider::new().state.models() {
+        for model in ClaudeCodeProvider::new(&std::env::temp_dir().join("orquestra-testes")).state.models() {
             assert_eq!(model.effort_levels, Effort::list(&DEFAULT_EFFORT_LEVELS), "{}: o ultra é só do Codex", model.id);
         }
     }
@@ -547,6 +575,13 @@ mod tests {
         );
         // 40 da primeira volta, mais a estimativa do texto em andamento (16 caracteres, 4 tokens).
         assert_eq!(sink.tokens.lock().unwrap().last(), Some(&44));
+    }
+
+    #[test]
+    fn reads_who_is_signed_in_from_the_auth_status() {
+        let status = json!({ "loggedIn": true, "email": "ana@exemplo.com", "subscriptionType": "max", "orgName": "Ana" });
+        assert_eq!(account_of(&status), ProviderAccount { email: Some("ana@exemplo.com".into()), plan: Some("max".into()) });
+        assert_eq!(account_of(&json!({ "loggedIn": true, "email": " " })), ProviderAccount::default());
     }
 
     #[test]
@@ -739,6 +774,6 @@ mod tests {
 
     #[test]
     fn haiku_is_the_utility_model() {
-        assert_eq!(ClaudeCodeProvider::new().utility_model("claude-opus-5-5").as_deref(), Some("claude-haiku-5-5"));
+        assert_eq!(ClaudeCodeProvider::new(&std::env::temp_dir().join("orquestra-testes")).utility_model("claude-opus-5-5").as_deref(), Some("claude-haiku-5-5"));
     }
 }

@@ -62,6 +62,10 @@ export const settings: typeof Source = {
       signInWaiting:
         'Finish signing in on the browser that opened. This screen continues on its own when you are done; if you closed the browser, click Cancel.',
       signIn: 'Sign in',
+      signedInAs: (email: string) => `Signed in as ${email}`,
+      switchAccount: 'Switch account',
+      switchWaiting:
+        'Sign in with the other account on the browser that opened. This screen continues on its own when you are done; if you cancel, the current account stays.',
       connected: 'Connected',
       needsAttention: 'Needs attention',
     },

@@ -722,6 +722,7 @@ mod tests {
                 vendor: "Teste".into(),
                 status: crate::domain::provider::ProviderStatus::NeedsConfiguration,
                 status_detail: Some("Faça login (comando cli login).".into()),
+                account: None,
                 requires_account: true,
                 models: vec![crate::domain::provider::ModelInfo::new("m", "M")],
             }
@@ -759,6 +760,7 @@ mod tests {
                 vendor: "Teste".into(),
                 status: if logged_out { crate::domain::provider::ProviderStatus::NeedsConfiguration } else { crate::domain::provider::ProviderStatus::Ready },
                 status_detail: None,
+                account: None,
                 requires_account: true,
                 models: vec![crate::domain::provider::ModelInfo::new("m", "M")],
             }
@@ -810,6 +812,7 @@ mod tests {
                 vendor: "Teste".into(),
                 status: crate::domain::provider::ProviderStatus::Ready,
                 status_detail: None,
+                account: None,
                 requires_account: false,
                 models: vec![crate::domain::provider::ModelInfo::new("grande", "Grande")],
             }
@@ -969,6 +972,7 @@ mod tests {
                 vendor: "Orquestra".into(),
                 status: crate::domain::provider::ProviderStatus::Ready,
                 status_detail: None,
+                account: None,
                 requires_account: false,
                 models: ["aprova", "reprova", "muda", "falha", "espera", "planeja", "confere", "bloqueia", "decide", "resolve", "pronto"]
                     .iter().map(|id| ModelInfo::new(id, id)).collect(),

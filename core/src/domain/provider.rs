@@ -83,6 +83,14 @@ pub fn first_model_in_families(models: &[ModelInfo], family_prefixes: &[&str]) -
     })
 }
 
+/// Conta logada numa CLI: quem é e o plano da assinatura (como a CLI o chama, ex.: "max", "plus"), quando ela informa.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderAccount {
+    pub email: Option<String>,
+    pub plan: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderInfo {
@@ -91,8 +99,10 @@ pub struct ProviderInfo {
     pub name: String,
     pub vendor: String,
     pub status: ProviderStatus,
-    /// A conta quando está pronta ("Assinatura Claude Max") ou o que falta para ficar (instalar a CLI, fazer login).
+    /// O que falta para a conta ficar pronta (instalar a CLI, fazer login); pronta, nada.
     pub status_detail: Option<String>,
+    /// Conta logada, com a conta pronta e quando a CLI informa quem é.
+    pub account: Option<ProviderAccount>,
     /// Usa a conta do usuário numa CLI oficial. Provedores internos, como a demonstração, não usam e por isso não
     /// aparecem na configuração de provedores.
     pub requires_account: bool,

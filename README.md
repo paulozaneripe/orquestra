@@ -63,7 +63,8 @@ flowchart TD
 ```
 
 - **Sem chave de API:** os modelos rodam pelas **CLIs oficiais** (Claude Code e Codex CLI), com a **assinatura** que
-  você já tem do Claude ou do ChatGPT.
+  você já tem do Claude ou do ChatGPT. Cada CLI tem um login só do Orquestra, separado do terminal: nas configurações
+  aparece a conta conectada (e-mail e plano) e dá para trocar de conta sem mexer no login de lá.
 - **Vários LLMs juntos:** um agente pode usar Claude e outro GPT. No painel de juízes, até 5 modelos diferentes
   avaliam a mesma entrega e **debatem entre si**.
 - **Feito para o dia a dia de desenvolvimento:** os agentes leem a tarefa no YouTrack, alteram o código numa cópia
@@ -308,8 +309,9 @@ Toda chamada ao núcleo passa por um único ponto, `desktop/src/core/coreClient.
    no Menu Iniciar.
 3. O instalador não tem assinatura digital, então o Windows pode mostrar **"O Windows protegeu o computador"**: clique
    em **Mais informações** e depois em **Executar assim mesmo**.
-4. Na primeira abertura, a configuração inicial pede o Git, as integrações e pelo menos um LLM. Para os LLMs, deixe
-   logada a CLI do [Claude Code](https://docs.anthropic.com/en/docs/claude-code) ou do [Codex](https://github.com/openai/codex).
+4. Na primeira abertura, a configuração inicial pede o Git, as integrações e pelo menos um LLM. Para os LLMs, instale
+   a CLI do [Claude Code](https://docs.anthropic.com/en/docs/claude-code) ou do [Codex](https://github.com/openai/codex)
+   e clique em **Entrar**: o login abre no navegador e fica só no Orquestra.
 
 As versões seguintes chegam sozinhas pela atualização automática.
 

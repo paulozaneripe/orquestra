@@ -1,8 +1,8 @@
 import { Anchor, Badge, Button, Group, List, Paper, Stack, Text } from '@mantine/core';
-import { IconAlertTriangle, IconCircleCheck, IconLogin, IconX } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowsExchange, IconCircleCheck, IconLogin, IconUserCircle, IconX } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 
-import type { ProviderAccountGuide } from '../../config/providerAccountGuides';
+import { providerPlanName, type ProviderAccountGuide } from '../../config/providerAccountGuides';
 import type { ConnectionCheck, ProviderInfo } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { errorMessage } from '../../utils/errors';
@@ -18,14 +18,16 @@ interface ProviderAccountCardProps {
   guide: ProviderAccountGuide | undefined;
   /** Testa a conexão no núcleo: CLI logada e um pedido real e curto ao modelo. */
   onTest: () => Promise<ConnectionCheck>;
-  /** Abre o login da CLI no navegador, espera a pessoa entrar e testa (`null` = cancelado). */
+  /** Abre o login da CLI no navegador, espera a pessoa entrar e testa (`null` = cancelado). Com a conta pronta, troca de
+   * conta: o login novo substitui o atual só quando termina. */
   onSignIn: () => Promise<ConnectionCheck | null>;
   /** Encerra o login aberto (a pessoa fechou o navegador ou desistiu). */
   onCancelSignIn: () => Promise<void>;
   children?: ReactNode;
 }
 
-/** Cartão de um provedor que roda pela CLI oficial: como instalar e entrar, quando falta, e o teste de conexão. */
+/** Cartão de um provedor que roda pela CLI oficial: a conta logada, como instalar e entrar quando falta, trocar de conta e
+ * o teste de conexão. */
 export function ProviderAccountCard({
   provider,
   icon,
@@ -101,25 +103,27 @@ export function ProviderAccountCard({
         </Stack>
       )}
 
+      {isReady && provider.account && <SignedInAccount email={provider.account.email} plan={provider.account.plan} />}
+
       {runningAction === 'sign-in' && (
         <Text size="xs" c="dimmed" mt="xs">
-          {t.signInWaiting}
+          {isReady ? t.switchWaiting : t.signInWaiting}
         </Text>
       )}
 
       <Stack gap="xs" mt="sm">
         <Group gap="xs">
-          {!isReady && (
-            <Button
-              size="xs"
-              leftSection={<IconLogin size={14} />}
-              loading={runningAction === 'sign-in'}
-              disabled={runningAction === 'test'}
-              onClick={() => run('sign-in')}
-            >
-              {t.signIn}
-            </Button>
-          )}
+          <Button
+            size="xs"
+            variant={isReady ? 'default' : 'filled'}
+            leftSection={isReady ? <IconArrowsExchange size={14} /> : <IconLogin size={14} />}
+            loading={runningAction === 'sign-in'}
+            disabled={runningAction === 'test'}
+            onClick={() => run('sign-in')}
+            data-testid={`provider-sign-in-${provider.id}`}
+          >
+            {isReady ? t.switchAccount : t.signIn}
+          </Button>
           {runningAction === 'sign-in' && (
             <Button size="xs" variant="default" leftSection={<IconX size={14} />} onClick={() => cancelSignIn()}>
               {m.common.actions.cancel}
@@ -140,6 +144,21 @@ export function ProviderAccountCard({
       </Stack>
       {children}
     </Paper>
+  );
+}
+
+/** Quem está logado e o plano, o que a CLI informar. */
+function SignedInAccount({ email, plan }: { email: string | null; plan: string | null }) {
+  const t = useMessages().settings.providers.card;
+  const parts = [email && t.signedInAs(email), plan && providerPlanName(plan)].filter(Boolean);
+  if (parts.length === 0) return null;
+  return (
+    <Group gap={6} mt="sm" wrap="nowrap" data-testid="provider-account">
+      <IconUserCircle size={16} color="var(--o-text-dimmed)" />
+      <Text size="sm" truncate="end">
+        {parts.join(' · ')}
+      </Text>
+    </Group>
   );
 }
 

@@ -40,6 +40,7 @@ impl LlmProvider for DemoProvider {
             vendor: "Orquestra".into(),
             status: ProviderStatus::Ready,
             status_detail: None,
+            account: None,
             requires_account: false,
             models: vec![ModelInfo::new("demo-echo", tr("Eco (local)", "Echo (local)"))
                 .with_limits(Some(DEMO_CONTEXT_WINDOW), Effort::list(&DEMO_EFFORT_LEVELS))],

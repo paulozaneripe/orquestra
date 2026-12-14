@@ -54,13 +54,21 @@ export interface ModelInfo {
   effortLevels: Effort[];
 }
 
+/** Quem está logado numa CLI e o plano, como a CLI o chama ("max", "plus"). */
+export interface ProviderAccount {
+  email: string | null;
+  plan: string | null;
+}
+
 export interface ProviderInfo {
   id: string;
   name: string;
   vendor: string;
   status: ProviderStatus;
-  /** A conta quando está pronta ("Assinatura Claude Max") ou o que falta (instalar a CLI, fazer login). */
+  /** O que falta para a conta ficar pronta (instalar a CLI, fazer login); pronta, nulo. */
   statusDetail: string | null;
+  /** Conta logada, com a conta pronta e quando a CLI informa quem é. */
+  account: ProviderAccount | null;
   /** Usa a conta do usuário numa CLI oficial; provedores internos (demonstração) não aparecem nas configurações. */
   requiresAccount: boolean;
   models: ModelInfo[];

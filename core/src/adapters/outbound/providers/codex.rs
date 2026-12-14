@@ -9,6 +9,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
 use serde_json::Value;
 
 use super::cli::{self, CliAccount, CliProgram, CliProviderState, PromptPart, RunEnd, RunFolder};
@@ -19,7 +21,7 @@ use crate::application::ports::{
 use crate::domain::attachment::AttachmentKind;
 use crate::domain::effort::Effort;
 use crate::domain::locale::{locale, tr, Locale};
-use crate::domain::provider::{first_model_in_families, ModelInfo, ProviderInfo};
+use crate::domain::provider::{first_model_in_families, ModelInfo, ProviderAccount, ProviderInfo};
 use crate::domain::tools::command_summary;
 
 /// Id persistido em conversas e agentes desde a versão com a API da OpenAI: não renomear.
@@ -50,6 +52,8 @@ edit goes through the Orquestra rule and may wait for the user's approval. If an
 For GitLab and YouTrack, use the tools of the orquestra server when the request needs them.";
 /// Pasta do Codex dentro da pasta de dados do Orquestra.
 const CODEX_HOME_FOLDER: &str = "codex";
+/// Login do Codex dentro da pasta dele.
+const AUTH_FILE: &str = "auth.json";
 
 static CODEX: CliProgram = CliProgram {
     name: "Codex",
@@ -99,7 +103,7 @@ impl LlmProvider for CodexProvider {
     }
 
     async fn refresh(&self) -> Result<(), String> {
-        let account = self.state.verify(|program| check_login(program, self.env())).await;
+        let account = self.state.verify(|program| check_login(program, self.env(), &self.home)).await;
         let Some(program) = account.program.filter(|_| account.status.is_usable()) else { return Ok(()) };
         let output = cli::run_quick(&program, &["debug", "models"], &self.env()).await?;
         let models = parse_models(&output.stdout).ok_or_else(|| match locale() {
@@ -129,25 +133,39 @@ impl LlmProvider for CodexProvider {
         reader.finish(end)
     }
 
-    /// Login com a conta do ChatGPT na pasta do Orquestra (abre o navegador).
+    /// Login com a conta do ChatGPT na pasta do Orquestra (abre o navegador). Com uma conta já logada, troca por outra;
+    /// se o login for cancelado, a atual continua.
     async fn sign_in(&self, cancel: &CancelSignal) -> Result<SignIn, String> {
         let program = self.state.installed_program()?;
         cli::sign_in(&CODEX, &program, &["login"], &self.env(), cancel).await
     }
 }
 
-/// `codex login status` diz como a CLI está logada ("Logged in using ChatGPT").
-async fn check_login(program: PathBuf, env: [(&'static str, &OsStr); 1]) -> CliAccount {
+/// `codex login status` diz como a CLI está logada ("Logged in using ChatGPT"); quem é vem do `auth.json`.
+async fn check_login(program: PathBuf, env: [(&'static str, &OsStr); 1], home: &Path) -> CliAccount {
     let output = match cli::run_quick(&program, &["login", "status"], &env).await {
         Ok(output) => output,
         Err(error) => return CliAccount::check_failed(program, error),
     };
     let text = format!("{}\n{}", output.stdout, output.stderr);
-    if output.success && text.contains("Logged in") {
-        CliAccount::ready(program)
-    } else {
-        CliAccount::needs_sign_in(program, sign_in_hint)
+    if !output.success || !text.contains("Logged in") {
+        return CliAccount::needs_sign_in(program, sign_in_hint);
     }
+    let auth = std::fs::read_to_string(home.join(AUTH_FILE)).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    CliAccount::ready_as(program, auth.as_ref().map(account_of).unwrap_or_default())
+}
+
+/// Quem está logado: o `codex login status` não diz, mas o token de identidade do login com o ChatGPT (`id_token`, um
+/// JWT no `auth.json`) traz o e-mail e o plano. Só lê; nada no arquivo muda.
+fn account_of(auth: &Value) -> ProviderAccount {
+    let claims = auth["tokens"]["id_token"]
+        .as_str()
+        .and_then(|token| token.split('.').nth(1))
+        .and_then(|payload| URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .unwrap_or(Value::Null);
+    let text = |value: &Value| value.as_str().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+    ProviderAccount { email: text(&claims["email"]), plan: text(&claims["https://api.openai.com/auth"]["chatgpt_plan_type"]) }
 }
 
 /// Aviso de login do Codex, no idioma em uso.
@@ -420,6 +438,15 @@ mod tests {
     }
 
     /// Linhas reais do codex-cli 0.159.
+    #[test]
+    fn reads_who_is_signed_in_from_the_identity_token() {
+        let claims = serde_json::json!({ "email": "ana@exemplo.com", "https://api.openai.com/auth": { "chatgpt_plan_type": "plus" } });
+        let token = format!("cabecalho.{}.assinatura", URL_SAFE_NO_PAD.encode(claims.to_string()));
+        let account = account_of(&serde_json::json!({ "auth_mode": "chatgpt", "tokens": { "id_token": token } }));
+        assert_eq!(account, ProviderAccount { email: Some("ana@exemplo.com".into()), plan: Some("plus".into()) });
+        assert_eq!(account_of(&serde_json::json!({ "OPENAI_API_KEY": "sk" })), ProviderAccount::default(), "login por chave não tem token");
+    }
+
     #[test]
     fn names_the_command_and_the_edited_file_of_the_items() {
         let command = item_activity(&serde_json::json!({ "type": "command_execution", "command": "cargo test" }));

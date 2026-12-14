@@ -62,6 +62,10 @@ export const settings = {
       signInWaiting:
         'Conclua o login no navegador que abriu. Esta tela continua sozinha quando você terminar; se fechou o navegador, clique em Cancelar.',
       signIn: 'Entrar',
+      signedInAs: (email: string) => `Conectado como ${email}`,
+      switchAccount: 'Trocar conta',
+      switchWaiting:
+        'Entre com a outra conta no navegador que abriu. Esta tela continua sozinha quando você terminar; se cancelar, a conta atual continua.',
       connected: 'Conectado',
       needsAttention: 'Precisa de atenção',
     },

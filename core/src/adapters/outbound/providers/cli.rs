@@ -13,7 +13,7 @@ use tokio::process::Command;
 use crate::application::ports::{AgentWorkspace, Binary, CancelSignal, ContentBlock, PromptMessage, SignIn, HOOK_SUBCOMMAND};
 use crate::domain::conversation::Role;
 use crate::domain::locale::{locale, tr, Locale};
-use crate::domain::provider::{ModelInfo, ProviderInfo, ProviderStatus};
+use crate::domain::provider::{ModelInfo, ProviderAccount, ProviderInfo, ProviderStatus};
 
 /// Comandos curtos (situação do login, lista de modelos): passou disso, a CLI travou.
 const QUICK_COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
@@ -137,25 +137,34 @@ pub struct CliAccount {
     pub status: ProviderStatus,
     /// O que falta quando a conta não está pronta (instalar, fazer login); pronta, nada.
     pub issue: Option<AccountIssue>,
+    /// Quem está logado, quando a CLI informa.
+    pub identity: Option<ProviderAccount>,
 }
 
 impl CliAccount {
     pub fn ready(program: PathBuf) -> Self {
-        Self { program: Some(program), status: ProviderStatus::Ready, issue: None }
+        Self { program: Some(program), status: ProviderStatus::Ready, issue: None, identity: None }
+    }
+
+    /// Pronta, com quem está logado (o que a CLI não informar fica de fora).
+    pub fn ready_as(program: PathBuf, identity: ProviderAccount) -> Self {
+        let known = identity.email.is_some() || identity.plan.is_some();
+        Self { identity: known.then_some(identity), ..Self::ready(program) }
     }
 
     /// Instalado, falta entrar com a conta; `hint` escreve o aviso no idioma em uso.
     pub fn needs_sign_in(program: PathBuf, hint: fn() -> &'static str) -> Self {
-        Self { program: Some(program), status: ProviderStatus::NeedsConfiguration, issue: Some(AccountIssue::SignIn(hint)) }
+        Self { program: Some(program), status: ProviderStatus::NeedsConfiguration, issue: Some(AccountIssue::SignIn(hint)), identity: None }
     }
 
     /// A verificação do login falhou com esta mensagem.
     pub fn check_failed(program: PathBuf, message: impl Into<String>) -> Self {
-        Self { program: Some(program), status: ProviderStatus::NeedsConfiguration, issue: Some(AccountIssue::CheckFailed(message.into())) }
+        let issue = Some(AccountIssue::CheckFailed(message.into()));
+        Self { program: Some(program), status: ProviderStatus::NeedsConfiguration, issue, identity: None }
     }
 
     fn not_installed() -> Self {
-        Self { program: None, status: ProviderStatus::NeedsConfiguration, issue: Some(AccountIssue::NotInstalled) }
+        Self { program: None, status: ProviderStatus::NeedsConfiguration, issue: Some(AccountIssue::NotInstalled), identity: None }
     }
 }
 
@@ -192,6 +201,7 @@ impl CliProviderState {
             vendor: self.vendor.into(),
             status: account.status,
             status_detail: account.issue.map(|issue| issue.describe(self.cli)),
+            account: account.identity.filter(|_| account.status == ProviderStatus::Ready),
             requires_account: true,
             models: self.models.read().unwrap().clone(),
         }
