@@ -1,0 +1,60 @@
+.cascade {
+  display: flex;
+  align-items: stretch;
+}
+
+.column {
+  width: 250px;
+  /* Quem abre o menu pode encurtá-lo (ex.: abaixo do compositor, com o esforço embaixo). */
+  max-height: var(--cascade-max-height, 440px);
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.submenu {
+  border-left: 1px solid var(--o-border);
+}
+
+.providerHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 2px;
+}
+
+.submenuHeader {
+  padding: 8px 10px 2px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--o-text);
+
+  &:hover:not(:disabled),
+  &[data-active] {
+    background: var(--o-surface-hover);
+  }
+
+  /* Família de provedor não conectado: abre para mostrar os modelos, mas aparece apagada como eles. */
+  &:disabled,
+  &[data-unavailable] {
+    opacity: 0.45;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

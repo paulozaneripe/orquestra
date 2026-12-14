@@ -1,0 +1,126 @@
+.markdown {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--o-text);
+  overflow-wrap: anywhere;
+
+  & > :first-child {
+    margin-top: 0;
+  }
+
+  & > :last-child {
+    margin-bottom: 0;
+  }
+
+  & p {
+    margin: 0 0 12px;
+  }
+
+  & blockquote {
+    margin: 0 0 12px;
+    padding: 2px 14px;
+    border-left: 3px solid var(--o-border);
+    color: var(--o-text-dimmed);
+  }
+
+  & code {
+    font-family: var(--mantine-font-family-monospace);
+    font-size: 13px;
+    background: var(--o-surface-hover);
+    padding: 2px 5px;
+    border-radius: 5px;
+  }
+
+  /* Só <pre> solto: os blocos com moldura (código, diagramas) têm estilo próprio em RichBlock.module.css. */
+  & > pre {
+    margin: 0 0 14px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--o-code-bg);
+    border: 1px solid var(--o-border);
+    overflow-x: auto;
+  }
+
+  & > pre code {
+    background: none;
+    padding: 0;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  & .tableWrap {
+    margin: 0 0 14px;
+    overflow-x: auto;
+  }
+
+  /* Compacta e sem espremer: as colunas não quebram no meio das palavras (o `anywhere` do texto não vale aqui); se não
+     couber, a tabela rola na horizontal. */
+  & table {
+    border-collapse: collapse;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: normal;
+  }
+
+  & img {
+    max-width: 100%;
+    border-radius: 10px;
+  }
+
+  & :global(.katex-display) {
+    margin: 0 0 14px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  & th,
+  & td {
+    border: 1px solid var(--o-border);
+    padding: 4px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  & th {
+    background: var(--o-surface-hover);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  & td code {
+    font-size: 12px;
+  }
+
+  /* Recolhível (ex.: a lista de arquivos de um relatório): o resumo clicável e o conteúdo logo abaixo. */
+  & details {
+    margin: 0 0 12px;
+  }
+
+  & td details {
+    margin: 0;
+  }
+
+  & summary {
+    cursor: pointer;
+    color: var(--o-text-dimmed);
+    font-weight: 500;
+
+    &:hover {
+      color: var(--o-text);
+    }
+  }
+
+  & details[open] > summary {
+    margin-bottom: 4px;
+  }
+
+  & a {
+    color: var(--o-accent);
+  }
+
+  & ul,
+  & ol {
+    padding-left: 22px;
+    margin: 0 0 12px;
+  }
+}

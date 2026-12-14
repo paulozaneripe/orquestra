@@ -1,0 +1,17 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--o-text-dimmed);
+  white-space: nowrap;
+
+  &:hover,
+  &[aria-expanded='true'] {
+    background: var(--o-surface-hover);
+    color: var(--o-text);
+  }
+}

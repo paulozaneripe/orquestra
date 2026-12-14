@@ -1,0 +1,85 @@
+import type { richContent as Source } from '../pt-BR/richContent';
+
+export const richContent: typeof Source = {
+  blocks: {
+    viewDrawing: 'View drawing',
+    viewCode: 'View code',
+    copyCode: 'Copy code',
+    downloadSvg: 'Download SVG',
+    renderError: (error: string) => `Could not draw it: ${error}`,
+    plainTextLanguage: 'text',
+  },
+  chart: {
+    label: 'Chart',
+    fileName: 'chart.svg',
+    notAnObject: 'The chart must be a JSON object of options.',
+  },
+  diagram: {
+    mermaidLabel: 'Diagram · Mermaid',
+    mermaidFileName: 'mermaid-diagram.svg',
+    graphvizLabel: 'Graph · Graphviz',
+    graphvizFileName: 'graphviz-graph.svg',
+    invalidDot: 'Invalid DOT.',
+  },
+  repositories: {
+    label: 'Task repositories',
+    invalidJson: 'The repositories block is not valid JSON.',
+    fromBase: (base: string) => `from ${base}`,
+  },
+  question: {
+    label: 'Question',
+    preparing: 'Preparing question…',
+    titleSingle: 'Question from the model',
+    titleMultiple: 'The model wants your input',
+    answered: 'Answered',
+    closed: 'Closed',
+    answerPlaceholder: 'Write your answer',
+    chooseOption: 'Choose an option',
+    otherLabel: 'Other',
+    otherDescription: 'Answer in your own words',
+    unanswered: 'No answer on this card.',
+    submit: 'Answer',
+    errors: {
+      notAnObject: 'Each question must be an object.',
+      missingQuestion: 'Question without the "question" field.',
+      empty: 'No questions in the block.',
+    },
+  },
+  snippet: {
+    characters: (count: string, max: string) => `${count} / ${max} characters`,
+    write: 'Write',
+  },
+  models: {
+    chooseModel: 'Choose a model',
+    effort: 'Effort',
+    noEffort: 'This model has no effort setting.',
+    notConnected: 'not connected',
+    hoverFamily: 'Hover over a family to see its versions.',
+    summary: (models: number, families: number) =>
+      `${models === 1 ? '1 model' : `${models} models`} in ${families === 1 ? '1 family' : `${families} families`}`,
+    showModels: 'Show models',
+    hideModels: 'Hide models',
+  },
+  effortLevels: {
+    none: 'None',
+    minimal: 'Minimal',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+    xhigh: 'Extra high',
+    max: 'Max',
+    ultra: 'Ultra',
+  },
+  permissionModes: {
+    menuLabel: 'Permission mode · all agents in the chat',
+    ariaLabel: (mode: string) => `Permission mode: ${mode}`,
+    ask: { label: 'Always ask', description: 'Queries run right away; every action that changes something waits for your approval.' },
+    acceptEdits: { label: 'Accept edits', description: 'Files are edited right away; everything else asks for approval.' },
+    plan: { label: 'Plan only', description: 'Agents query, analyze and plan, without changing anything.' },
+    bypassPermissions: {
+      label: 'Bypass permissions',
+      description: 'Everything runs right away, except publishing to GitLab and YouTrack.',
+      descriptionWithoutPublishingApproval: 'Everything runs right away, including publishing to GitLab and YouTrack.',
+    },
+  },
+};

@@ -1,0 +1,51 @@
+/* Cápsula flutuante à direita da conversa, centrada na altura da janela inteira (não só da área abaixo do cabeçalho). */
+.rail {
+  position: fixed;
+  top: 50%;
+  right: 12px;
+  z-index: 3;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  border: 1px solid var(--o-border);
+  background: var(--o-surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+}
+
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  color: var(--o-text-dimmed);
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+
+  /* A vista ativa mantém o azul no hover. */
+  &:hover:not(:disabled):not([data-active]) {
+    background: var(--o-surface-hover);
+    color: var(--o-text);
+  }
+
+  &[data-active] {
+    background: var(--o-accent);
+    color: var(--mantine-color-white);
+  }
+
+  /* Desabilitado não recebe o mouse: o tooltip com o motivo fica no invólucro. */
+  &:disabled {
+    opacity: 0.35;
+    pointer-events: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--o-accent);
+    outline-offset: 1px;
+  }
+}

@@ -1,0 +1,70 @@
+# Testes a cada push na main e em pull requests: o núcleo Rust primeiro e, com o binário dele, o desktop (formato, tipos,
+# build e os testes E2E do app de verdade, com o provedor de demonstração). Windows, que é onde o Orquestra roda.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Um push novo cancela a verificação do anterior na mesma branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Núcleo (cargo test)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      # O build de desenvolvimento divide as dependências compiladas com os testes; o binário vai para os testes E2E.
+      - run: cargo build --locked
+      - run: cargo test --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orquestra-core
+          path: core/target/debug/orquestra-core.exe
+          retention-days: 1
+
+  desktop:
+    name: Desktop (formato, tipos, build e E2E)
+    needs: core
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      # Node 22 LTS: com o Node 26 a extração do binário do Electron no npm ci sai incompleta.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      # Formato do código (opções em .prettierrc.json).
+      - run: npm run format:check
+      - uses: actions/download-artifact@v8
+        with:
+          name: orquestra-core
+          path: desktop/resources/core
+      # tsc (tela, Electron e E2E), Vite e o processo principal do Electron.
+      - run: npm run build
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-falhas
+          path: |
+            desktop/playwright-report
+            desktop/test-results
+          retention-days: 7

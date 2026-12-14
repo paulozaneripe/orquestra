@@ -1,0 +1,45 @@
+import { expect, launchOrquestra, sendMessage, skipSetup, test } from './app';
+
+test('o chat livre responde e a conversa continua lá depois de reabrir o app', async ({ orquestra: { app, page }, dataDir }) => {
+  await skipSetup(page);
+  await sendMessage(page, 'Olá, Eco: responda este teste');
+
+  // O Eco cita a mensagem na resposta; a conversa entra na barra lateral.
+  const messages = page.getByTestId('message-list');
+  await expect(messages.locator('blockquote', { hasText: 'Olá, Eco: responda este teste' })).toBeVisible();
+  await expect(page.getByTestId('conversation-item')).toHaveCount(1);
+  // Fechar no meio da resposta a marca como interrompida: o teste espera ela terminar.
+  await expect(page.getByLabel('Respondendo')).toHaveCount(0);
+  const title = (await page.getByTestId('chat-title').textContent()) ?? '';
+  expect(title).not.toBe('Sem título');
+  await app.close();
+
+  const reopened = await launchOrquestra(dataDir);
+  try {
+    await skipSetup(reopened.page);
+    const conversation = reopened.page.getByTestId('conversation-item');
+    await expect(conversation).toHaveCount(1);
+    await conversation.getByRole('button', { name: title }).click();
+    await expect(reopened.page.getByTestId('chat-title')).toHaveText(title);
+    await expect(reopened.page.getByTestId('message-list').locator('blockquote', { hasText: 'responda este teste' })).toBeVisible();
+  } finally {
+    await reopened.app.close();
+  }
+});
+
+test('a busca acha a conversa pelo texto e abre ela', async ({ orquestra: { page } }) => {
+  await skipSetup(page);
+  await sendMessage(page, 'Primeira conversa sobre jabuticabas');
+  await expect(page.getByLabel('Respondendo')).toHaveCount(0);
+  await page.getByTestId('new-chat').click();
+  await sendMessage(page, 'Segunda conversa sobre outra fruta');
+  await expect(page.getByLabel('Respondendo')).toHaveCount(0);
+  await expect(page.getByTestId('conversation-item')).toHaveCount(2);
+
+  await page.getByTestId('open-search').click();
+  await page.getByTestId('conversation-search-input').fill('jabuticabas');
+  const results = page.getByTestId('conversation-search-results').getByRole('button');
+  await expect(results).toHaveCount(1);
+  await results.click();
+  await expect(page.getByTestId('chat-title')).toContainText('jabuticabas');
+});

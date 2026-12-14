@@ -1,0 +1,86 @@
+import { Group, Popover, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import { useState } from 'react';
+
+import { useMessages } from '../../i18n';
+import { useSetupStore } from '../../stores/useSetupStore';
+import { notifyError } from '../../utils/notify';
+import { AVATAR_COLORS, DEFAULT_AVATAR_COLOR } from '../../utils/userProfile';
+import { SignedCommitIcon } from '../atoms/SignedCommitIcon';
+import { UserAvatar } from '../atoms/UserAvatar';
+import { ColorSwatchPicker } from './ColorSwatchPicker';
+
+/** Rodapé da barra lateral: o avatar (clique troca a cor), o nome, o usuário do git e o selo de commit assinado. O estado do
+ * núcleo fica no topo da conversa. */
+export function UserIdentity() {
+  const m = useMessages();
+  const user = useSetupStore((s) => s.status?.user ?? null);
+  const git = useSetupStore((s) => s.status?.git ?? null);
+  const saveUserProfile = useSetupStore((s) => s.saveUserProfile);
+  const [isPickerOpen, setPickerOpen] = useState(false);
+  const name = user?.name ?? m.chat.user.you;
+  const avatarColor = user?.avatarColor ?? DEFAULT_AVATAR_COLOR;
+
+  const changeColor = async (color: string) => {
+    if (!user) return;
+    try {
+      await saveUserProfile(user.name, color);
+    } catch (e) {
+      notifyError(m.chat.user.avatarColorFailed, e);
+    }
+  };
+
+  return (
+    <Group gap={10} wrap="nowrap" style={{ minWidth: 0 }}>
+      <Popover
+        opened={isPickerOpen}
+        onChange={setPickerOpen}
+        position="top-start"
+        shadow="md"
+        withArrow
+        arrowPosition="center"
+        disabled={!user}
+      >
+        <Popover.Target>
+          <UnstyledButton
+            onClick={() => setPickerOpen((open) => !open)}
+            aria-label={m.chat.user.changeAvatarColor}
+            style={{ borderRadius: '50%', cursor: user ? 'pointer' : 'default' }}
+            data-testid="user-avatar"
+          >
+            <UserAvatar name={name} color={avatarColor} size={32} />
+          </UnstyledButton>
+        </Popover.Target>
+        <Popover.Dropdown p="sm" data-testid="user-avatar-colors">
+          <Stack gap={8}>
+            <Text size="xs" fw={600} c="dimmed">
+              {m.chat.user.avatarColor}
+            </Text>
+            {/* Seis cores por linha. */}
+            <div style={{ maxWidth: 184 }}>
+              <ColorSwatchPicker colors={AVATAR_COLORS} value={avatarColor} onChange={(color) => void changeColor(color)} size={24} />
+            </div>
+          </Stack>
+        </Popover.Dropdown>
+      </Popover>
+      <div style={{ minWidth: 0 }}>
+        <Group gap={6} wrap="nowrap">
+          <Text size="sm" fw={500} truncate="end" data-testid="user-name">
+            {name}
+          </Text>
+          {git?.signing && (
+            <Tooltip label={m.chat.user.signedCommits} openDelay={300}>
+              <span style={{ display: 'inline-flex' }} data-testid="user-signed-commits">
+                <SignedCommitIcon size={16} />
+              </span>
+            </Tooltip>
+          )}
+        </Group>
+        {git && (
+          <Text size="xs" c="dimmed" truncate="end" data-testid="user-git-name">
+            @{git.userName}
+          </Text>
+        )}
+      </div>
+    </Group>
+  );
+}

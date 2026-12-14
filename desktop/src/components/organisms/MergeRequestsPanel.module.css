@@ -1,0 +1,58 @@
+.card {
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--o-border);
+  background: var(--o-surface);
+}
+
+.link {
+  display: flex;
+  color: var(--o-text-dimmed);
+
+  &:hover {
+    color: var(--o-text);
+  }
+}
+
+.branches {
+  min-width: 0;
+}
+
+.branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dimmed {
+  flex-shrink: 0;
+  color: var(--o-text-dimmed);
+}
+
+/* Última pipeline: cabeçalho (id, origem, estado) e o trilho de estágios com a versão do snapshot ao lado. */
+.pipeline {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--o-border);
+}
+
+.pipelineStatus {
+  flex-shrink: 0;
+}
+
+/* Sem espaço, a versão desce para baixo do trilho. */
+.stagesRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-top: 6px;
+}
+
+.version {
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
+}

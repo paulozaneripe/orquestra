@@ -1,0 +1,18 @@
+/* A linha de baixo separa a faixa do título (e dos botões da janela) do chat; a barra lateral fica sem ela. */
+.header {
+  height: 52px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--o-border);
+}
+
+/* O título encolhe (com reticências) antes das ações da direita. */
+.titleArea {
+  min-width: 0;
+  flex: 1;
+}
+
+/* Espaço reservado para os botões nativos da janela (titleBarOverlay no Windows). */
+.actions {
+  margin-right: 140px;
+}

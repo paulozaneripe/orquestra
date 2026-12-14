@@ -1,0 +1,97 @@
+.input input {
+  font-size: 15px;
+}
+
+.results {
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0 -8px;
+  padding: 0 8px;
+}
+
+.sectionLabel {
+  padding: 10px 12px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--o-text-dimmed);
+}
+
+.result {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  color: var(--o-text);
+
+  &[data-active] {
+    background: var(--o-surface-hover);
+  }
+}
+
+.resultHeader {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.resultTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resultDate {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--o-text-dimmed);
+}
+
+/* Até duas linhas do trecho, com os termos encontrados destacados na cor de destaque. */
+.snippet {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--o-text-dimmed);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+
+  & mark {
+    padding: 0 2px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--o-accent) 24%, transparent);
+    color: var(--o-text);
+  }
+}
+
+.empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--o-text-dimmed);
+}
+
+.footer {
+  display: flex;
+  gap: 14px;
+  padding-top: 10px;
+  margin-top: 6px;
+  border-top: 1px solid var(--o-border);
+  font-size: 12px;
+  color: var(--o-text-dimmed);
+
+  & kbd {
+    padding: 0 5px;
+    border: 1px solid var(--o-border);
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 11px;
+  }
+}

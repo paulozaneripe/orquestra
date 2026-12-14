@@ -1,0 +1,40 @@
+.option {
+  padding: 3px;
+  border-radius: 9px;
+
+  &:hover {
+    background: var(--o-surface-hover);
+  }
+
+  /* O tema atual ganha o anel da cor de destaque (que já é a dele). */
+  &[data-selected] {
+    box-shadow: 0 0 0 2px var(--o-accent);
+  }
+}
+
+.footer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--o-border);
+}
+
+.settingsLink {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1;
+  color: var(--o-text-dimmed);
+
+  /* Centrado pela caixa, o miolo da palavra (quase toda em minúsculas) fica abaixo do centro da engrenagem. */
+  & svg {
+    display: block;
+    flex-shrink: 0;
+    transform: translateY(1px);
+  }
+
+  &:hover {
+    color: var(--o-text);
+  }
+}

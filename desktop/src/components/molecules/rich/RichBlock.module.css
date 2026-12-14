@@ -1,0 +1,72 @@
+.frame {
+  margin: 0 0 14px;
+  border: 1px solid var(--o-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border-bottom: 1px solid var(--o-border);
+  background: var(--o-surface-hover);
+  color: var(--o-text-dimmed);
+}
+
+.headerLabel {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.body {
+  padding: 14px;
+  overflow-x: auto;
+}
+
+.visual {
+  display: flex;
+  justify-content: center;
+
+  & svg {
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+.code {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--o-code-bg);
+  overflow-x: auto;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+/* Saída do Shiki: mantém as cores do token e usa o fundo do tema do app. */
+.highlighted {
+  & pre {
+    margin: 0;
+    padding: 12px 14px;
+    background: var(--o-code-bg) !important;
+    overflow-x: auto;
+  }
+
+  & code {
+    background: none !important;
+    padding: 0 !important;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+}
+
+.error {
+  padding: 8px 14px;
+  font-size: 12px;
+  color: var(--mantine-color-yellow-5);
+  border-top: 1px solid var(--o-border);
+}

@@ -1,0 +1,40 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--o-main-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Regiões que arrastam a janela (barra de título personalizada). */
+.drag {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.drag button,
+.drag input,
+.drag a,
+.drag [role='button'],
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--o-border);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

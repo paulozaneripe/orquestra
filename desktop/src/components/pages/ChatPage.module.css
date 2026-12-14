@@ -1,0 +1,70 @@
+/* Área da conversa abaixo do cabeçalho: o chat e, por cima dele, a aba escolhida na barra vertical. */
+.body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-right: var(--o-body-inset-right, 0px);
+  padding-left: var(--o-body-inset-left, 0px);
+
+  /* Debaixo do painel Acompanhar execuções: escondida sem sair do layout (a rolagem fica onde estava). */
+  &[data-covered] {
+    visibility: hidden;
+  }
+
+  /* Espaço para a barra vertical não cobrir a conversa nem a rolagem dela. As abas (MRs, Alterações, Tarefa) usam os
+     mesmos recuos: a barra de rolagem delas fica no mesmo lugar da do chat, antes da barra das abas. */
+  &[data-rail] {
+    --o-body-inset-right: 68px;
+  }
+
+  /* E para a coluna da fila, à esquerda. */
+  &[data-queue-rail] {
+    --o-body-inset-left: 64px;
+  }
+}
+
+.chat {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+
+  /* Escondido sem sair do layout: a rolagem das mensagens fica onde estava. */
+  &[data-hidden] {
+    visibility: hidden;
+  }
+}
+
+/* Campo de mensagem flutuando sobre o fim da conversa: ela continua visível nos cantos e atrás da faixa de ações. */
+.composerDock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.composerColumn {
+  pointer-events: auto;
+}
+
+/* Fundo sólido só da metade do campo para baixo (controles e aviso), para o texto atrás não atrapalhar a leitura. Fica na
+   camada mais baixa do campo flutuante (z-index -1 no contexto dele), abaixo do campo, dos controles e do aviso. */
+.composerSlot {
+  position: relative;
+
+  &::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    top: 50%;
+    left: -24px;
+    right: -24px;
+    bottom: -100vh;
+    background: var(--o-main-bg);
+  }
+}

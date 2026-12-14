@@ -1,0 +1,91 @@
+.chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 220px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 14px;
+  border: 1px solid var(--o-border);
+  background: var(--o-main-bg);
+
+  &[data-status='error'] {
+    border-color: var(--mantine-color-red-7);
+  }
+}
+
+.media {
+  position: relative;
+  flex: none;
+}
+
+.thumbButton {
+  display: block;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 10px;
+  cursor: zoom-in;
+}
+
+.thumb,
+.icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  object-fit: cover;
+  display: block;
+}
+
+.icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Arquivo comum na cor de destaque do tema (com o texto no contraste dela); PDF e imagem têm cor própria. */
+  color: var(--mantine-primary-color-contrast);
+  background: var(--mantine-primary-color-filled);
+
+  &[data-kind='pdf'] {
+    color: white;
+    background: var(--mantine-color-red-7);
+  }
+
+  &[data-kind='image'] {
+    color: white;
+    background: var(--mantine-color-teal-7);
+  }
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 55%);
+  color: white;
+
+  &[data-error] {
+    background: rgb(160 20 20 / 75%);
+  }
+}
+
+.name {
+  color: var(--o-text);
+}
+
+/* O X aparece no canto, como nos apps de chat; sempre visível com o teclado. */
+.remove {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  border: 2px solid var(--o-surface);
+
+  .chip:hover &,
+  &:focus-visible {
+    opacity: 1;
+  }
+}

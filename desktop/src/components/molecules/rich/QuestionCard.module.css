@@ -1,0 +1,106 @@
+.card {
+  margin: 0 0 14px;
+  border: 1px solid var(--o-border);
+  border-radius: 14px;
+  background: var(--o-surface);
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--o-border);
+  background: color-mix(in srgb, var(--o-accent) 14%, var(--o-surface));
+  color: var(--o-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.headerIcon {
+  color: var(--o-accent);
+}
+
+.body {
+  padding: 16px;
+}
+
+.question {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--o-text);
+  margin-bottom: 10px;
+}
+
+.option {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--o-border);
+  border-radius: 10px;
+  background: var(--o-main-bg);
+  color: var(--o-text);
+  transition: border-color 120ms ease, background-color 120ms ease;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--o-accent) 55%, var(--o-border));
+  }
+
+  &[data-checked] {
+    border-color: var(--o-accent);
+    background: color-mix(in srgb, var(--o-accent) 12%, var(--o-main-bg));
+  }
+}
+
+.optionLabel {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--o-text);
+}
+
+.optionDescription {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--o-text-dimmed);
+}
+
+.answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--o-accent) 45%, var(--o-border));
+  background: color-mix(in srgb, var(--o-accent) 12%, var(--o-main-bg));
+  color: var(--o-text);
+  font-size: 14px;
+}
+
+.answerIcon {
+  color: var(--o-accent);
+  flex-shrink: 0;
+}
+
+.unanswered {
+  font-size: 13px;
+  color: var(--o-text-dimmed);
+  font-style: italic;
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 16px 16px;
+}
+
+.preparing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  color: var(--o-text-dimmed);
+  font-size: 13px;
+}

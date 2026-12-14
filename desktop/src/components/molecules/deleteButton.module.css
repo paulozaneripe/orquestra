@@ -1,0 +1,15 @@
+/* Antes de confirmar: contorno e texto vermelhos, fundo só no hover. As cores vêm do vermelho cheio porque as variantes
+   claras do Mantine saem quase brancas com o tom base do tema. */
+.idle {
+  color: var(--mantine-color-red-filled);
+  border-color: color-mix(in srgb, var(--mantine-color-red-filled) 55%, transparent);
+  background: transparent;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+
+  &:hover {
+    background: var(--mantine-color-red-light);
+    border-color: var(--mantine-color-red-filled);
+  }
+}

@@ -1,0 +1,117 @@
+import { Alert, Badge, Box, Group, Text } from '@mantine/core';
+import { IconAlertTriangle } from '@tabler/icons-react';
+import { memo, useMemo } from 'react';
+
+import { stepLabel, VERDICT_COLOR, verdictLabel } from '../../config/orchestration';
+import type { Message } from '../../core/types';
+import { useMessages } from '../../i18n';
+import { selectIsActiveStreaming, useChatStore } from '../../stores/useChatStore';
+import { findModelName, useCoreStore } from '../../stores/useCoreStore';
+import { AgentIcon } from '../atoms/AgentIcon';
+import { ProviderIcon } from '../atoms/ProviderIcon';
+import { MarkdownContent } from '../molecules/MarkdownContent';
+import { MessageAttachments } from '../molecules/MessageAttachments';
+import { MessageActions } from '../molecules/MessageActions';
+import { ToolCallList } from '../molecules/ToolCallList';
+import { RichBlockContext } from '../molecules/rich/RichBlockContext';
+import { WorkingStatusLine } from '../molecules/WorkingStatusLine';
+import classes from './MessageItem.module.css';
+
+function UserMessage({ message }: { message: Message }) {
+  return (
+    <Box className={classes.userRow}>
+      {message.attachments.length > 0 && <MessageAttachments attachments={message.attachments} />}
+      {message.content && <Box className={classes.userBubble}>{message.content}</Box>}
+    </Box>
+  );
+}
+
+/** Quem respondeu: no chat de fila o agente (com a etapa, o modelo e o veredito); no chat livre o modelo. */
+function AuthorLine({ message }: { message: Message }) {
+  const m = useMessages();
+  const providers = useCoreStore((s) => s.providers);
+  const agent = useCoreStore((s) => s.agents.find((a) => a.id === message.agentId));
+  const modelName = message.model ? findModelName(providers, message.providerId, message.model) : null;
+  if (!message.agentId) {
+    return (
+      <Group gap={8} mb={6}>
+        <ProviderIcon providerId={message.providerId} size={28} />
+        <Text size="xs" c="dimmed">
+          {modelName}
+        </Text>
+      </Group>
+    );
+  }
+  return (
+    <Group gap={8} mb={6} wrap="nowrap" data-testid="message-agent">
+      {agent ? <AgentIcon appearance={agent.appearance} size={28} /> : <ProviderIcon providerId={message.providerId} size={28} />}
+      <Text size="sm" fw={600} c="var(--o-text)">
+        {agent?.name ?? m.chat.message.removedAgent}
+      </Text>
+      <Text size="xs" c="dimmed" truncate="end">
+        {[message.step && stepLabel(message.step), modelName].filter(Boolean).join(' · ')}
+      </Text>
+      {message.verdict && (
+        <Badge size="sm" variant="light" color={VERDICT_COLOR[message.verdict]} data-testid="message-verdict">
+          {verdictLabel(message.verdict)}
+        </Badge>
+      )}
+    </Group>
+  );
+}
+
+function AssistantMessage({ message, isLatest }: { message: Message; isLatest: boolean }) {
+  const m = useMessages();
+  const sendMessage = useChatStore((s) => s.sendMessage);
+  // Na fila, os juízes terminam fora de ordem: a última mensagem pode estar completa com a execução ainda andando.
+  const isConversationBusy = useChatStore(selectIsActiveStreaming);
+  const isStreaming = message.status === 'streaming';
+  const richBlocks = useMemo(
+    () => ({
+      isStreaming,
+      canAnswer: isLatest && message.status === 'complete' && !isConversationBusy,
+      onAnswer: (content: string) => void sendMessage(content),
+    }),
+    [isStreaming, isLatest, message.status, isConversationBusy, sendMessage],
+  );
+
+  return (
+    <Box className={classes.assistantRow}>
+      <AuthorLine message={message} />
+      <ToolCallList messageId={message.id} />
+      {message.content && (
+        <Box className={isStreaming ? classes.streaming : undefined}>
+          <RichBlockContext.Provider value={richBlocks}>
+            <MarkdownContent content={message.content} />
+          </RichBlockContext.Provider>
+        </Box>
+      )}
+      {isStreaming && <WorkingStatusLine messageId={message.id} startedAt={message.createdAt} />}
+      {message.status === 'cancelled' && (
+        <Text size="xs" c="dimmed" mt={6}>
+          {m.chat.message.cancelled}
+        </Text>
+      )}
+      {message.isTruncated && (
+        <Text size="xs" c="yellow" mt={6}>
+          {m.chat.message.truncated}
+        </Text>
+      )}
+      {message.status === 'error' && (
+        <Alert mt={8} color="red" variant="light" icon={<IconAlertTriangle size={18} />} title={m.chat.message.failed}>
+          {message.errorMessage ?? m.chat.message.unknownError}
+        </Alert>
+      )}
+      {!isStreaming && message.content && (
+        <Box className={classes.actions}>
+          <MessageActions content={message.content} />
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+/** isLatest: última mensagem da conversa (só nela uma pergunta do modelo pode ser respondida). */
+export const MessageItem = memo(function MessageItem({ message, isLatest }: { message: Message; isLatest: boolean }) {
+  return message.role === 'user' ? <UserMessage message={message} /> : <AssistantMessage message={message} isLatest={isLatest} />;
+});

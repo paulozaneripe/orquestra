@@ -1,0 +1,31 @@
+/* Centrada na área rolável, por cima do conteúdo (sem transform: o clique do Mantine usa o transform para afundar). */
+.pill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  width: fit-content;
+  margin-inline: auto;
+  box-shadow: var(--o-floating-shadow);
+}
+
+/* Os pontos de trabalhando, que dão lugar à seta ao passar o mouse. */
+.dots {
+  display: inline-flex;
+}
+
+/* A seta só aparece ao passar o mouse (ou com o foco do teclado), no lugar dos pontos. */
+.arrow {
+  display: none;
+}
+
+.pill[data-working]:hover,
+.pill[data-working]:focus-visible {
+  .dots {
+    display: none;
+  }
+
+  .arrow {
+    display: block;
+  }
+}

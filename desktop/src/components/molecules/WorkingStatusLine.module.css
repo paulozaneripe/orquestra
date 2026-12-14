@@ -1,0 +1,28 @@
+/* Uma linha só, à esquerda, como o fim da resposta: a atividade encurta com reticências se faltar espaço. */
+.line {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  margin-top: 10px;
+}
+
+.text {
+  display: flex;
+  min-width: 0;
+}
+
+/* Tempo e tokens: o espaço depois do último ponto também conta (pre). */
+.meta {
+  flex: none;
+  color: var(--o-text-dimmed);
+  white-space: pre;
+}
+
+.activity {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mantine-color-dimmed);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

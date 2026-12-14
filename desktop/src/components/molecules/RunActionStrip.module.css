@@ -1,0 +1,52 @@
+/* Faixa fina acima do campo de mensagem, com a decisão pendente da execução. */
+.strip {
+  margin-bottom: 8px;
+  padding: 5px 6px 5px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--o-border);
+  background: var(--o-surface);
+
+  &[data-kind='plan'],
+  &[data-kind='blocker'] {
+    border-color: var(--mantine-color-yellow-filled);
+  }
+
+  &[data-kind='failure'] {
+    border-color: var(--mantine-color-red-filled);
+  }
+}
+
+.icon {
+  flex-shrink: 0;
+  color: var(--o-text-dimmed);
+}
+
+.text {
+  min-width: 0;
+  color: var(--o-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Branch da tarefa: clique abre a edição da branch e da base. */
+.branch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  color: var(--o-text-dimmed);
+  background: var(--o-surface-hover);
+
+  &:hover {
+    color: var(--o-text);
+  }
+
+  &[data-invalid] {
+    color: var(--mantine-color-red-filled);
+  }
+}

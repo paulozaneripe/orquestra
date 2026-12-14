@@ -1,0 +1,19 @@
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  color: var(--o-text);
+  transition: background-color 120ms ease;
+
+  &:hover {
+    background: var(--o-surface-hover);
+  }
+
+  &[data-active] {
+    background: var(--o-surface-hover);
+  }
+}

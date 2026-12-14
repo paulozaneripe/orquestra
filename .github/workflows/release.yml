@@ -1,0 +1,45 @@
+# Publica uma versão nova a cada tag v* (ex.: v0.2.0): compila o núcleo em release, gera o instalador e o publica nas
+# Releases do GitHub com o latest.yml, que é o que o app instalado lê para se atualizar sozinho.
+# A versão da tag precisa ser a mesma do desktop/package.json.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Instalador do Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - name: Confere a versão da tag
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "A tag $GITHUB_REF_NAME não bate com a versão $version do desktop/package.json" >&2
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      # Node 22 LTS: com o Node 26 a extração do binário do Electron no npm ci sai incompleta.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run core:build
+      - run: npm run build
+      - run: npm run release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

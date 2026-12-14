@@ -1,0 +1,9 @@
+.wrapper {
+  flex: 1;
+  padding: 0 24px 12vh;
+}
+
+.composer {
+  width: 100%;
+  max-width: 780px;
+}

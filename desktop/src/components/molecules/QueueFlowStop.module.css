@@ -1,0 +1,41 @@
+.title {
+  margin-bottom: 4px;
+  color: var(--o-text);
+}
+
+.info {
+  color: var(--o-text-dimmed);
+  cursor: help;
+}
+
+.options {
+  padding: 3px;
+  border: 1px solid var(--o-border);
+  border-radius: 999px;
+  background: var(--o-main-bg);
+}
+
+/* Marcada: o mesmo preenchimento das abas em pílula (Provedores), com o texto em contraste automático do tema. */
+.indicator {
+  border-radius: 999px;
+  background: var(--mantine-primary-color-filled);
+  box-shadow: none;
+}
+
+.label {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-weight: 500;
+  color: var(--o-text-dimmed);
+  transition: color 120ms ease;
+
+  &:hover:not([data-active]) {
+    color: var(--o-text);
+  }
+
+  &[data-active],
+  &[data-active]:hover {
+    color: var(--mantine-primary-color-contrast);
+    font-weight: 600;
+  }
+}

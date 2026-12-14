@@ -1,0 +1,79 @@
+/* Coluna da fila à esquerda da conversa, centrada na altura da janela (o pai é a área principal, da altura toda). */
+.rail {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  z-index: 3;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Volta ao Desenvolvedor, por cima da coluna e no cabeçalho do painel. */
+.round {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  background: var(--mantine-color-orange-light);
+  color: var(--mantine-color-orange-light-color);
+}
+
+/* Fila longa rola dentro da coluna. */
+.agents {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-height: calc(100vh - 220px);
+  padding: 3px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.track {
+  flex-shrink: 0;
+  width: 1.5px;
+  height: 10px;
+  background: var(--o-text-dimmed);
+  opacity: 0.3;
+
+  &[data-reached] {
+    opacity: 0.8;
+  }
+}
+
+/* O estado é a borda fina do círculo. */
+.expand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1px solid var(--o-border);
+  background: var(--o-surface);
+  color: var(--o-text-dimmed);
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+
+  &:hover,
+  &[data-open] {
+    background: var(--o-surface-hover);
+    color: var(--o-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--o-accent);
+    outline-offset: 1px;
+  }
+}
+
+.panel {
+  background: var(--o-surface);
+  border-color: var(--o-border);
+}

@@ -1,0 +1,184 @@
+/* A árvore dos arquivos à esquerda e o diff à direita; recolhida (ou em janela estreita), só o diff. */
+.layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: start;
+  transition:
+    grid-template-columns 180ms ease,
+    column-gap 180ms ease;
+
+  &[data-tree-collapsed] {
+    grid-template-columns: 0 minmax(0, 1fr);
+    column-gap: 0;
+
+    & > nav {
+      visibility: hidden;
+    }
+  }
+
+  @media (max-width: 1100px) {
+    &,
+    &[data-tree-collapsed] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    & > nav {
+      display: none;
+    }
+  }
+}
+
+/* Barra do diff: o intervalo comparado em cima; embaixo, a árvore, o total e expandir/recolher os arquivos. */
+.toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--o-border);
+  border-radius: 10px;
+  background: var(--o-surface);
+}
+
+.toolbarDivided {
+  padding-top: 6px;
+  border-top: 1px solid var(--o-border);
+}
+
+/* Em janela estreita a árvore não aparece: o botão de recolher também sai. */
+.treeToggle {
+  @media (max-width: 1100px) {
+    display: none;
+  }
+}
+
+.file {
+  border-radius: 12px;
+  border: 1px solid var(--o-border);
+  background: var(--o-surface);
+  overflow: hidden;
+}
+
+/* Cabeçalho fixo no topo enquanto o diff do arquivo rola. */
+.fileHeader {
+  position: sticky;
+  top: -20px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  background: var(--o-surface);
+  color: var(--o-text);
+
+  &:hover {
+    background: var(--o-surface-hover);
+  }
+}
+
+.file[data-open] .fileHeader {
+  border-bottom: 1px solid var(--o-border);
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--o-text-dimmed);
+  transition: transform 120ms ease;
+}
+
+.file[data-open] .chevron {
+  transform: rotate(90deg);
+}
+
+.path {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12.5px;
+}
+
+.folder {
+  color: var(--o-text-dimmed);
+}
+
+.additions {
+  color: var(--mantine-color-green-6);
+}
+
+.deletions {
+  color: var(--mantine-color-red-6);
+}
+
+.diff {
+  overflow-x: auto;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.table {
+  min-width: 100%;
+  border-collapse: collapse;
+}
+
+.number {
+  width: 1%;
+  min-width: 40px;
+  padding: 0 8px;
+  text-align: right;
+  color: var(--o-text-dimmed);
+  opacity: 0.7;
+  user-select: none;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.code {
+  padding: 0 12px 0 4px;
+  white-space: pre;
+}
+
+.marker {
+  display: inline-block;
+  width: 14px;
+  color: var(--o-text-dimmed);
+  user-select: none;
+}
+
+.line[data-kind='added'] {
+  background: color-mix(in srgb, var(--mantine-color-green-6) 14%, transparent);
+}
+
+.line[data-kind='added'] .marker {
+  color: var(--mantine-color-green-6);
+}
+
+.line[data-kind='removed'] {
+  background: color-mix(in srgb, var(--mantine-color-red-6) 14%, transparent);
+}
+
+.line[data-kind='removed'] .marker {
+  color: var(--mantine-color-red-6);
+}
+
+.line[data-kind='hunk'] {
+  background: color-mix(in srgb, var(--o-accent) 9%, transparent);
+  color: var(--o-text-dimmed);
+}
+
+.line[data-kind='note'] {
+  color: var(--o-text-dimmed);
+  font-style: italic;
+}
+
+.notice {
+  padding: 10px 14px;
+  color: var(--o-text-dimmed);
+  font-size: 13px;
+}

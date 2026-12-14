@@ -1,0 +1,59 @@
+/* Agente de uma execução: a borda diz como ele está (coluna da fila e painel Acompanhar execuções). */
+.circle {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--circle-size);
+  height: var(--circle-size);
+  border-radius: 50%;
+  border: 1.5px solid var(--o-border);
+  background: var(--o-surface);
+  color: var(--o-text);
+
+  &[data-state='succeeded'] {
+    border-color: var(--mantine-color-green-filled);
+  }
+
+  &[data-state='rejected'],
+  &[data-state='failed'] {
+    border-color: var(--mantine-color-red-filled);
+    background: color-mix(in srgb, var(--mantine-color-red-filled) 12%, var(--o-surface));
+  }
+
+  &[data-state='waiting'] {
+    border-color: var(--mantine-color-yellow-filled);
+  }
+
+  &[data-state='blocked'] {
+    border-color: var(--mantine-color-orange-filled);
+  }
+
+  &[data-state='stopped'] {
+    border-style: dashed;
+    border-color: var(--o-text-dimmed);
+  }
+
+  &[data-state='pending'] {
+    opacity: 0.45;
+  }
+
+  /* Atuando: um arco azul gira sobre a borda. */
+  &[data-state='active']::after {
+    content: '';
+    position: absolute;
+    inset: -1.5px;
+    border-radius: 50%;
+    border: 1.5px solid transparent;
+    border-top-color: var(--o-accent);
+    border-right-color: var(--o-accent);
+    animation: run-agent-circle-spin 0.9s linear infinite;
+  }
+}
+
+@keyframes run-agent-circle-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

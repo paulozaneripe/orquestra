@@ -1,0 +1,58 @@
+.item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  border-radius: 10px;
+  padding-right: 6px;
+  color: var(--o-text);
+  transition: background-color 120ms ease;
+
+  &:hover,
+  &[data-active] {
+    background: var(--o-surface-hover);
+  }
+
+  &:hover .edit {
+    opacity: 1;
+  }
+}
+
+.select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 10px;
+  color: inherit;
+}
+
+.icon {
+  flex-shrink: 0;
+  color: var(--o-text-dimmed);
+}
+
+/* Cores dos selos dos agentes, sobrepostas, na ordem de atuação. */
+.dots {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--o-sidebar-bg);
+  box-sizing: content-box;
+
+  & + & {
+    margin-left: -4px;
+  }
+}
+
+/* O lápis fica sempre visível, discreto até o hover. */
+.edit {
+  opacity: 0.45;
+  transition: opacity 120ms ease;
+}

@@ -1,0 +1,178 @@
+import { ActionIcon, Badge, Box, Group, Menu, Textarea, Tooltip } from '@mantine/core';
+import { IconArrowUp, IconPaperclip, IconPlayerStopFilled, IconPlug, IconPlus } from '@tabler/icons-react';
+import { useEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+
+import type { DraftAttachment } from '../../hooks/useAttachmentDraft';
+import { useMessages } from '../../i18n';
+import { useCoreStore } from '../../stores/useCoreStore';
+import { AttachmentChip } from '../molecules/AttachmentChip';
+import { ChatContextChip } from '../molecules/ChatContextChip';
+import classes from './Composer.module.css';
+
+interface ComposerProps {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  onStop: () => void;
+  isStreaming: boolean;
+  autoFocus?: boolean;
+  attachments: DraftAttachment[];
+  /** Algum anexo subindo ou recusado: o envio espera. */
+  isAttachmentBlocked: boolean;
+  onAddFiles: (files: File[]) => void;
+  onRemoveAttachment: (localId: string) => void;
+  /** Motivo de a conversa estar travada (ex.: agente da fila sem LLM): a entrada fica desabilitada e mostra o motivo. */
+  lockedReason?: string | null;
+  /** Texto de apoio no lugar do padrão (ex.: plano esperando aprovação). */
+  placeholder?: string;
+  /** Escolha extra ao lado da indicação do chat (ex.: para qual agente vai a mensagem depois de uma falha). */
+  recipient?: ReactNode;
+}
+
+/** Compositor de mensagens: Enter envia, Shift+Enter quebra linha. Arquivos entram pelo menu, colando ou arrastando. */
+export function Composer({
+  value,
+  onChange,
+  onSubmit,
+  onStop,
+  isStreaming,
+  autoFocus,
+  attachments,
+  isAttachmentBlocked,
+  onAddFiles,
+  onRemoveAttachment,
+  lockedReason = null,
+  placeholder,
+  recipient,
+}: ComposerProps) {
+  const m = useMessages();
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const isCoreOnline = useCoreStore((s) => s.status === 'online');
+  const isLocked = lockedReason !== null;
+  const canWrite = isCoreOnline && !isLocked;
+
+  const hasContent = value.trim().length > 0 || attachments.length > 0;
+  const canSubmit = canWrite && hasContent && !isAttachmentBlocked && !isStreaming;
+
+  useEffect(() => {
+    if (autoFocus && !isLocked) textareaRef.current?.focus();
+  }, [autoFocus, isLocked]);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    const isPlainEnter = event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing;
+    if (!isPlainEnter) return;
+    event.preventDefault();
+    if (canSubmit) onSubmit();
+  };
+
+  // Imagem copiada (print, navegador) ou arquivo copiado no Explorer: vira anexo; texto colado segue normal.
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(event.clipboardData.files);
+    if (files.length === 0) return;
+    event.preventDefault();
+    onAddFiles(files);
+  };
+
+  return (
+    <Box className={classes.composer} data-locked={isLocked || undefined}>
+      {attachments.length > 0 && (
+        <Box className={classes.attachments} data-testid="composer-attachments">
+          {attachments.map((attachment) => (
+            <AttachmentChip key={attachment.localId} attachment={attachment} onRemove={() => onRemoveAttachment(attachment.localId)} />
+          ))}
+        </Box>
+      )}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        hidden
+        data-testid="attachment-input"
+        onChange={(event) => {
+          onAddFiles(Array.from(event.currentTarget.files ?? []));
+          event.currentTarget.value = '';
+        }}
+      />
+      <Textarea
+        ref={textareaRef}
+        variant="unstyled"
+        autosize
+        minRows={1}
+        maxRows={10}
+        placeholder={lockedReason ?? (isCoreOnline ? (placeholder ?? m.chat.composer.placeholder) : m.chat.composer.waitingCore)}
+        disabled={isLocked}
+        title={lockedReason ?? undefined}
+        data-testid="composer-input"
+        value={value}
+        onChange={(e) => onChange(e.currentTarget.value)}
+        onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
+        classNames={{ input: classes.input }}
+        aria-label={m.chat.composer.message}
+      />
+      <Group justify="space-between" mt={6} wrap="nowrap">
+        <Group gap={6} wrap="nowrap">
+          <Menu position="top-start" shadow="lg" withinPortal>
+            <Menu.Target>
+              <ActionIcon variant="subtle" color="gray" radius="xl" size={34} aria-label={m.common.actions.add} data-testid="composer-add">
+                <IconPlus size={20} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item
+                leftSection={<IconPaperclip size={16} />}
+                disabled={!canWrite}
+                onClick={() => fileInputRef.current?.click()}
+                data-testid="attach-files"
+              >
+                {m.chat.composer.attachFiles}
+              </Menu.Item>
+              <Menu.Item
+                disabled
+                leftSection={<IconPlug size={16} />}
+                rightSection={
+                  <Badge size="xs" variant="light">
+                    {m.chat.composer.phase3}
+                  </Badge>
+                }
+              >
+                {m.chat.composer.mcpTools}
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+          <ChatContextChip />
+          {recipient}
+        </Group>
+        {isStreaming ? (
+          <Tooltip label={m.chat.composer.stopResponse} withArrow>
+            <ActionIcon
+              radius="xl"
+              size={36}
+              variant="filled"
+              color="dark"
+              className={classes.sendButton}
+              onClick={onStop}
+              aria-label={m.chat.composer.stopResponse}
+            >
+              <IconPlayerStopFilled size={16} />
+            </ActionIcon>
+          </Tooltip>
+        ) : (
+          <ActionIcon
+            radius="xl"
+            size={36}
+            variant="filled"
+            className={classes.sendButton}
+            disabled={!canSubmit}
+            onClick={onSubmit}
+            aria-label={m.chat.composer.sendMessage}
+            data-testid="send-button"
+          >
+            <IconArrowUp size={20} stroke={2.4} />
+          </ActionIcon>
+        )}
+      </Group>
+    </Box>
+  );
+}

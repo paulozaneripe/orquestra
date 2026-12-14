@@ -1,0 +1,272 @@
+//! Aba Tarefa pela API REST do YouTrack: a tarefa com os campos preenchidos, a descrição e os comentários, e o comentário
+//! que o usuário pede pelo botão da aba (`/dev-ia-review`).
+use std::time::Duration;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Local, TimeZone, Utc};
+use reqwest::{Client, StatusCode};
+use serde_json::Value;
+
+use super::http_client;
+use crate::application::ports::{IntegrationAccess, IssueTracker};
+use crate::domain::issue::{issue_field_kind, FieldColor, IssueComment, IssueDetails, IssueField, IssueUser};
+use crate::domain::locale::{locale, tr, Locale};
+
+const TIMEOUT: Duration = Duration::from_secs(20);
+/// Só o que a aba mostra.
+const ISSUE_FIELDS: &str = "idReadable,summary,description,created,updated,reporter(login,fullName),tags(name),\
+customFields(name,$type,value(name,login,fullName,presentation,text,color(background,foreground)),projectCustomField(field(fieldType(id)))),\
+comments(text,created,deleted,author(login,fullName))";
+
+pub struct YoutrackIssueTracker {
+    client: Client,
+}
+
+impl YoutrackIssueTracker {
+    pub fn new() -> Self {
+        Self { client: http_client(TIMEOUT) }
+    }
+}
+
+#[async_trait]
+impl IssueTracker for YoutrackIssueTracker {
+    async fn issue(&self, access: &IntegrationAccess, key: &str) -> Result<Option<IssueDetails>, String> {
+        let base_url = access.base_url.trim_end_matches('/');
+        let response = self
+            .client
+            .get(format!("{base_url}/api/issues/{key}"))
+            .query(&[("fields", ISSUE_FIELDS)])
+            .bearer_auth(&access.token)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(unreachable_youtrack)?;
+        match response.status() {
+            StatusCode::NOT_FOUND => return Ok(None),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                return Err(tr(
+                    "O YouTrack recusou o token: reconecte-o em Configurações > Integrações.",
+                    "YouTrack rejected the token: reconnect it in Settings > Integrations.",
+                )
+                .into());
+            }
+            status if !status.is_success() => {
+                return Err(match locale() {
+                    Locale::PtBr => format!("O YouTrack respondeu {status} ao buscar a tarefa {key}."),
+                    Locale::En => format!("YouTrack responded {status} when fetching the task {key}."),
+                });
+            }
+            _ => {}
+        }
+        let body: Value = response
+            .json()
+            .await
+            .map_err(|_| {
+                tr("O YouTrack respondeu algo que não é uma tarefa.", "YouTrack responded with something that is not a task.").to_string()
+            })?;
+        Ok(parse_issue(&body, base_url))
+    }
+
+    async fn add_comment(&self, access: &IntegrationAccess, key: &str, text: &str) -> Result<(), String> {
+        let base_url = access.base_url.trim_end_matches('/');
+        let response = self
+            .client
+            .post(format!("{base_url}/api/issues/{key}/comments"))
+            .query(&[("fields", "id")])
+            .bearer_auth(&access.token)
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({ "text": text }))
+            .send()
+            .await
+            .map_err(unreachable_youtrack)?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(tr(
+                "O YouTrack recusou o comentário: o token não pode comentar nesta tarefa.",
+                "YouTrack rejected the comment: the token cannot comment on this task.",
+            )
+            .into()),
+            status if !status.is_success() => Err(match locale() {
+                Locale::PtBr => format!("O YouTrack respondeu {status} ao comentar na tarefa {key}."),
+                Locale::En => format!("YouTrack responded {status} when commenting on the task {key}."),
+            }),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn unreachable_youtrack(error: reqwest::Error) -> String {
+    match locale() {
+        Locale::PtBr => format!("Não foi possível falar com o YouTrack ({error})"),
+        Locale::En => format!("Could not reach YouTrack ({error})"),
+    }
+}
+
+/// Monta a tarefa a partir da resposta da API. Campos vazios ficam de fora.
+fn parse_issue(issue: &Value, base_url: &str) -> Option<IssueDetails> {
+    let key = issue.get("idReadable")?.as_str()?.to_string();
+    let fields = issue.get("customFields").and_then(Value::as_array).into_iter().flatten().filter_map(parse_field).collect();
+    let comments = issue
+        .get("comments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|comment| !comment.get("deleted").and_then(Value::as_bool).unwrap_or(false))
+        .map(|comment| IssueComment {
+            author: comment.get("author").and_then(parse_user),
+            text: without_html_comments(&text_of(comment, "text").unwrap_or_default()),
+            created_at: timestamp(comment.get("created")),
+        })
+        .collect();
+    let tags = issue.get("tags").and_then(Value::as_array).into_iter().flatten().filter_map(|tag| text_of(tag, "name")).collect();
+    Some(IssueDetails {
+        url: format!("{base_url}/issue/{key}"),
+        key,
+        summary: text_of(issue, "summary").unwrap_or_default(),
+        description: text_of(issue, "description").map(|description| without_html_comments(&description)).filter(|description| !description.is_empty()),
+        reporter: issue.get("reporter").and_then(parse_user),
+        created_at: timestamp(issue.get("created")),
+        updated_at: timestamp(issue.get("updated")),
+        fields,
+        tags,
+        comments,
+    })
+}
+
+fn parse_field(field: &Value) -> Option<IssueField> {
+    let name = text_of(field, "name")?;
+    let youtrack_type = field.get("$type").and_then(Value::as_str).unwrap_or_default();
+    // Data e data com hora chegam como número: só o tipo do campo no projeto diz qual é qual.
+    let field_type = field.pointer("/projectCustomField/field/fieldType/id").and_then(Value::as_str).unwrap_or_default();
+    let value = field.get("value")?;
+    let (text, color) = match value {
+        Value::Array(values) => {
+            let names: Vec<String> = values.iter().filter_map(value_text).collect();
+            (names.join(", "), None)
+        }
+        Value::Number(number) if field_type == "date and time" => (date_time_text(number.as_i64()?)?, None),
+        Value::Number(number) if field_type == "date" || youtrack_type == "DateIssueCustomField" => (date_text(number.as_i64()?)?, None),
+        Value::Number(number) => (number.to_string(), None),
+        Value::String(text) => (text.clone(), None),
+        Value::Object(_) => (value_text(value)?, value.get("color").and_then(parse_color)),
+        _ => return None,
+    };
+    if text.trim().is_empty() {
+        return None;
+    }
+    Some(IssueField { kind: issue_field_kind(&name, youtrack_type), name, value: text, color })
+}
+
+/// Texto de um valor de campo: nome do item, nome da pessoa, período ou texto.
+fn value_text(value: &Value) -> Option<String> {
+    ["name", "fullName", "presentation", "text", "login"].iter().find_map(|key| text_of(value, key))
+}
+
+fn parse_color(color: &Value) -> Option<FieldColor> {
+    Some(FieldColor { background: text_of(color, "background")?, foreground: text_of(color, "foreground")? })
+}
+
+fn parse_user(user: &Value) -> Option<IssueUser> {
+    let login = text_of(user, "login")?;
+    let name = text_of(user, "fullName").unwrap_or_else(|| login.clone());
+    Some(IssueUser { login, name })
+}
+
+/// O YouTrack esconde os comentários HTML (`<!-- marcador -->`) do Markdown; a aba, que não interpreta HTML, também.
+fn without_html_comments(markdown: &str) -> String {
+    let mut text = String::with_capacity(markdown.len());
+    let mut rest = markdown;
+    while let Some(start) = rest.find("<!--") {
+        text.push_str(&rest[..start]);
+        match rest[start..].find("-->") {
+            Some(end) => rest = &rest[start + end + 3..],
+            None => {
+                rest = "";
+                break;
+            }
+        }
+    }
+    text.push_str(rest);
+    text.trim().to_string()
+}
+
+fn text_of(value: &Value, key: &str) -> Option<String> {
+    value.get(key)?.as_str().map(str::to_string).filter(|text| !text.is_empty())
+}
+
+/// O YouTrack manda datas em milissegundos desde 1970.
+fn timestamp(value: Option<&Value>) -> Option<DateTime<Utc>> {
+    Utc.timestamp_millis_opt(value?.as_i64()?).single()
+}
+
+/// Campo de data como dia/mês/ano (o YouTrack guarda o meio-dia UTC do dia escolhido); em inglês, mês/dia/ano.
+fn date_text(millis: i64) -> Option<String> {
+    Some(Utc.timestamp_millis_opt(millis).single()?.format(tr("%d/%m/%Y", "%m/%d/%Y")).to_string())
+}
+
+/// Campo de data com hora, no fuso da máquina (o núcleo roda no computador de quem usa).
+fn date_time_text(millis: i64) -> Option<String> {
+    Some(Local.timestamp_millis_opt(millis).single()?.format(tr("%d/%m/%Y %H:%M", "%m/%d/%Y %I:%M %p")).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::domain::issue::IssueFieldKind;
+
+    #[test]
+    fn reads_the_filled_fields_comments_and_link() {
+        let body = json!({
+            "idReadable": "CLOUD-1",
+            "summary": "Validar CPF",
+            "description": "Ver **regras**",
+            "created": 1_762_776_000_000_i64,
+            "reporter": { "login": "ana", "fullName": "Ana Lima" },
+            "tags": [{ "name": "frontend" }],
+            "customFields": [
+                { "name": "State", "$type": "StateIssueCustomField",
+                  "value": { "name": "Em andamento", "color": { "background": "#C0E3C8", "foreground": "#1a5b2c" } } },
+                { "name": "Assignee", "$type": "SingleUserIssueCustomField", "value": { "name": "Bruno Costa", "login": "bruno" } },
+                { "name": "Data de Início", "$type": "DateIssueCustomField", "value": 1_762_776_000_000_i64 },
+                { "name": "Data SLA", "$type": "SimpleIssueCustomField", "value": 1_762_776_000_000_i64,
+                  "projectCustomField": { "field": { "fieldType": { "id": "date and time" } } } },
+                { "name": "Estimation", "$type": "PeriodIssueCustomField", "value": { "presentation": "2d" } },
+                { "name": "% de IA", "$type": "SimpleIssueCustomField", "value": 15 },
+                { "name": "Sprint", "$type": "MultiVersionIssueCustomField", "value": [] },
+                { "name": "Movidesk", "$type": "SimpleIssueCustomField", "value": null }
+            ],
+            "comments": [
+                { "text": "Também no CNPJ?\n<!-- dev-ia-worker -->", "created": 1_762_776_000_000_i64, "deleted": false, "author": { "login": "maria" } },
+                { "text": "apagado", "deleted": true }
+            ]
+        });
+        let issue = parse_issue(&body, "https://youtrack.x.com").unwrap();
+        assert_eq!(issue.url, "https://youtrack.x.com/issue/CLOUD-1");
+        let fields: Vec<(&str, &str, IssueFieldKind)> = issue.fields.iter().map(|f| (f.name.as_str(), f.value.as_str(), f.kind)).collect();
+        assert_eq!(
+            fields,
+            vec![
+                ("State", "Em andamento", IssueFieldKind::State),
+                ("Assignee", "Bruno Costa", IssueFieldKind::Assignee),
+                ("Data de Início", "10/11/2025", IssueFieldKind::Other),
+                ("Data SLA", date_time_text(1_762_776_000_000).unwrap().as_str(), IssueFieldKind::Other),
+                ("Estimation", "2d", IssueFieldKind::Other),
+                ("% de IA", "15", IssueFieldKind::Other),
+            ],
+            "vazios ficam de fora"
+        );
+        assert_eq!(issue.fields[0].color.as_ref().map(|c| c.foreground.as_str()), Some("#1a5b2c"));
+        assert_eq!(issue.comments.len(), 1, "comentário apagado não aparece");
+        assert_eq!(issue.comments[0].text, "Também no CNPJ?", "o marcador HTML some, como no YouTrack");
+        assert_eq!(issue.comments[0].author.as_ref().map(|a| a.name.as_str()), Some("maria"), "sem nome completo, o login");
+        assert_eq!(issue.tags, ["frontend"]);
+    }
+
+    #[test]
+    fn dates_follow_the_language() {
+        use crate::domain::locale::with_locale;
+        assert_eq!(date_text(1_762_776_000_000).as_deref(), Some("10/11/2025"));
+        assert_eq!(with_locale(Locale::En, || date_text(1_762_776_000_000)).as_deref(), Some("11/10/2025"));
+    }
+}

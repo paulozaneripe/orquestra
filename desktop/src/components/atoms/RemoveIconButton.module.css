@@ -1,0 +1,10 @@
+.remove {
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+
+  &:hover {
+    background: var(--mantine-color-red-light);
+    color: var(--mantine-color-red-filled);
+  }
+}

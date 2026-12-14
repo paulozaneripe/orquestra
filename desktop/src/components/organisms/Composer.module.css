@@ -1,0 +1,49 @@
+.composer {
+  width: 100%;
+  padding: 10px 10px 10px 16px;
+  border-radius: var(--o-composer-radius);
+  background: var(--o-surface);
+  border: 1px solid var(--o-border);
+  box-shadow: var(--o-composer-shadow);
+}
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 4px 0 8px;
+}
+
+/* Travado: a entrada não aceita texto e o motivo (placeholder) aparece em amarelo, como no resumo dos LLMs da fila. */
+.composer[data-locked] .input {
+  cursor: not-allowed;
+  background: transparent;
+  opacity: 1;
+
+  &::placeholder {
+    color: var(--mantine-color-yellow-filled);
+  }
+}
+
+.input {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--o-text);
+  padding: 6px 4px 0 !important;
+
+  &::placeholder {
+    color: var(--o-text-dimmed);
+  }
+}
+
+.sendButton {
+  background: var(--o-text);
+  color: var(--o-main-bg);
+
+  &:disabled,
+  &[data-disabled] {
+    background: var(--o-surface-hover);
+    color: var(--o-text-dimmed);
+    opacity: 0.8;
+  }
+}

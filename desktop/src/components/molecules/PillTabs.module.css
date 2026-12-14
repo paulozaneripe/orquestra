@@ -1,0 +1,32 @@
+/* Barra de abas em pílula, centralizada; a aba ativa usa o mesmo preenchimento do menu lateral das configurações (pills). */
+.list {
+  display: flex;
+  width: fit-content;
+  gap: 2px;
+  padding: 4px;
+  margin: 0 auto 14px;
+  border: 1px solid var(--o-border);
+  border-radius: 999px;
+  background: var(--o-main-bg);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.12);
+}
+
+.tab {
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 14px;
+  transition: background 120ms ease, color 120ms ease;
+
+  &:not([data-active]) {
+    color: var(--o-text-dimmed);
+  }
+
+  &:hover:not([data-active]) {
+    color: var(--o-text);
+    background: var(--o-surface);
+  }
+
+  &[data-active] {
+    font-weight: 600;
+  }
+}

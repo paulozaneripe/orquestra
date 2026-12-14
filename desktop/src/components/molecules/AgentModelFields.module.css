@@ -1,0 +1,21 @@
+/* Campos compactos (resumo dos LLMs da fila): mais baixos, letra menor que o tamanho xs do Mantine e o nome do modelo
+   numa linha só, cortado com reticências quando não cabe. */
+.compactInput {
+  height: 26px;
+  min-height: 26px;
+  line-height: 24px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* LLM global como primeiro juiz: travado no campo, mais apagado que os juízes que dá para tirar. */
+.fixedPill {
+  opacity: 0.75;
+}
+
+.fixedPillIcon {
+  margin-right: 4px;
+  vertical-align: -1px;
+}

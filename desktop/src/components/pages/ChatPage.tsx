@@ -1,0 +1,301 @@
+import { Box, Text } from '@mantine/core';
+import { useElementSize } from '@mantine/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+
+import { CHANGES_POLL_MS } from '../../config/changes';
+import { CONVERSATION_VIEW_EMPTY, type ConversationView } from '../../config/conversationRail';
+import { afterRecipientFor, messageRecipients, recipientAgentIds } from '../../config/orchestration';
+import type { DevIaReviewChatDraft } from '../../config/task';
+import type { AfterRecipient, AgentProfile, RunStatus } from '../../core/types';
+import { useAttachmentDraft } from '../../hooks/useAttachmentDraft';
+import { useConversationMergeRequests } from '../../hooks/useConversationMergeRequests';
+import { useConversationResource } from '../../hooks/useConversationResource';
+import { resolveQueueAgents, splitAtPublisher, useCurrentQueue } from '../../hooks/useCurrentQueue';
+import { useFileDrop } from '../../hooks/useFileDrop';
+import { useMessages, type Messages } from '../../i18n';
+import {
+  selectActiveMessages,
+  selectActiveOlderMessages,
+  selectActiveRun,
+  selectIsActiveStreaming,
+  useChatStore,
+} from '../../stores/useChatStore';
+import { useChangesStore } from '../../stores/useChangesStore';
+import { useCoreStore } from '../../stores/useCoreStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
+import { useTaskStore } from '../../stores/useTaskStore';
+import { useUiStore } from '../../stores/useUiStore';
+import { changesUnavailableReason, taskUnavailableReason } from '../../utils/conversationRail';
+import { uncommittedCount } from '../../utils/diff';
+import { conversationPipelineSignal } from '../../utils/mergeRequests';
+import { notifyError } from '../../utils/notify';
+import { failedAgentId } from '../../utils/runProgress';
+import { ConversationRail } from '../molecules/ConversationRail';
+import { FileDropOverlay } from '../molecules/FileDropOverlay';
+import { QueueRail } from '../molecules/QueueRail';
+import { ResumeRecipientMenu } from '../molecules/ResumeRecipientMenu';
+import { RunActionStrip } from '../molecules/RunActionStrip';
+import { ChangesPanel } from '../organisms/ChangesPanel';
+import { ChatHeader } from '../organisms/ChatHeader';
+import { Composer } from '../organisms/Composer';
+import { ComposerControls } from '../organisms/ComposerControls';
+import { EmptyState } from '../organisms/EmptyState';
+import { MergeRequestsPanel } from '../organisms/MergeRequestsPanel';
+import { MessageList } from '../organisms/MessageList';
+import { AgentEditorModal } from '../organisms/AgentEditorModal';
+import { AgentsMdEditorModal } from '../organisms/AgentsMdEditorModal';
+import { ConversationSearchModal } from '../organisms/ConversationSearchModal';
+import { McpServerEditorModal } from '../organisms/McpServerEditorModal';
+import { QueueEditorModal } from '../organisms/QueueEditorModal';
+import { RunOverviewPanel } from '../organisms/RunOverviewPanel';
+import { SettingsModal } from '../organisms/SettingsModal';
+import { Sidebar } from '../organisms/Sidebar';
+import { TaskPanel } from '../organisms/TaskPanel';
+import { AppLayout } from '../templates/AppLayout';
+import classes from './ChatPage.module.css';
+
+/** O que o campo de mensagem sugere enquanto a execução espera o usuário (ou depois de uma falha, a quem vai a mensagem). */
+function composerPlaceholder(
+  status: RunStatus | undefined,
+  recipient: AgentProfile | undefined,
+  after: AfterRecipient,
+  texts: Messages['chat']['page']['placeholder'],
+): string | undefined {
+  if (status === 'awaitingPlanApproval') return texts.planApproval;
+  if (status === 'awaitingBlockerAnswer') return texts.blockerAnswer;
+  if (recipient && after === 'returnToPrevious') return texts.recipientReturns(recipient.name);
+  if (recipient) return texts.recipientFollows(recipient.name);
+  return undefined;
+}
+
+export function ChatPage() {
+  const m = useMessages();
+  const [draft, setDraft] = useState('');
+  // Altura do campo flutuante (cresce com a faixa de ações, os anexos e o texto): a conversa reserva esse espaço no fim.
+  const { ref: composerDockRef, height: composerDockHeight } = useElementSize<HTMLDivElement>();
+  // Do fim do campo de mensagem ao fim da janela (controles e aviso embaixo dele): onde a barra de rolagem do chat termina.
+  const composerSlotRef = useRef<HTMLDivElement>(null);
+  const [inputBottomInset, setInputBottomInset] = useState(0);
+  useLayoutEffect(() => {
+    const dock = composerDockRef.current as HTMLDivElement | null;
+    const slot = composerSlotRef.current;
+    if (dock && slot) setInputBottomInset(Math.round(dock.getBoundingClientRect().bottom - slot.getBoundingClientRect().bottom));
+  }, [composerDockHeight, composerDockRef]);
+  const messages = useChatStore(selectActiveMessages);
+  const isStreaming = useChatStore(selectIsActiveStreaming);
+  const activeConversationId = useChatStore((s) => s.activeConversationId);
+  const olderMessages = useChatStore(selectActiveOlderMessages);
+  const lastError = useChatStore((s) => s.lastError);
+  const { sendMessage, cancelActive, approvePlan, discardPlan, dismissBlocker, resumeRun, deliver, loadOlderMessages, clearError } =
+    useChatStore.getState();
+  const run = useChatStore(selectActiveRun);
+  const agents = useCoreStore((s) => s.agents);
+  // O painel Acompanhar execuções cobre a conversa, que fica montada por baixo (rolagem e rascunho intactos).
+  const isRunOverviewOpen = useUiStore((s) => s.mainView === 'runOverview');
+  const isSidebarOpen = useSettingsStore((s) => s.isSidebarOpen);
+  const sidebarWidth = useSettingsStore((s) => s.sidebarWidth);
+  const setSidebarWidth = useSettingsStore((s) => s.setSidebarWidth);
+  const isCoreOnline = useCoreStore((s) => s.status === 'online');
+  const attachments = useAttachmentDraft();
+  const { queue, lockedReason } = useCurrentQueue();
+  // Fila e agentes vêm das lojas (mesma referência entre renderizações): a lista só muda quando eles mudam.
+  const publishAgentIds = useMemo(
+    () => (queue ? splitAtPublisher(resolveQueueAgents(queue, agents)).publicationAgents.map((agent) => agent.id) : []),
+    [queue, agents],
+  );
+  const isDecidingRun = useChatStore((s) => s.decidingRunConversationId !== null);
+  // Com a execução parada: quem pode receber a mensagem (seguindo a fila ou com volta) e quem falhou (a mensagem vai para
+  // ele, salvo outra escolha). Sem escolha nem falha, a mensagem é um pedido novo.
+  const recipients = useMemo(() => (run ? messageRecipients(run, agents) : []), [run, agents]);
+  const failedAgent = run ? failedAgentId(run, messages, recipientAgentIds(run, agents, 'followQueue')) : null;
+  const [recipientChoice, setRecipientChoice] = useState<{ runId: string; agentId: string | null; after: AfterRecipient } | null>(null);
+  const choice = run && recipientChoice?.runId === run.id ? recipientChoice : null;
+  const recipientEntry = recipients.find((entry) => entry.agentId === (choice ? choice.agentId : failedAgent));
+  const recipient = recipientEntry && agents.find((agent) => agent.id === recipientEntry.agentId);
+  // Uma falha durante uma mensagem com volta continua voltando.
+  const chosenAfter = choice?.after ?? (run?.returnPoint ? 'returnToPrevious' : 'followQueue');
+  const after: AfterRecipient = recipientEntry ? afterRecipientFor(recipientEntry, chosenAfter) : 'followQueue';
+  const isDraggingFiles = useFileDrop(attachments.addFiles, isCoreOnline && lockedReason === null);
+  // A vista escolhida vale para a conversa em que foi escolhida; outra conversa abre no chat.
+  const [viewChoice, setViewChoice] = useState<{ conversationId: string | null; view: ConversationView }>({
+    conversationId: null,
+    view: 'chat',
+  });
+  // Barra só em conversa de fila com contexto: o plano já declarou os repositórios.
+  const railConversationId = run && run.repositories.length > 0 ? activeConversationId : null;
+  const view = railConversationId && viewChoice.conversationId === railConversationId ? viewChoice.view : 'chat';
+  const mergeRequests = useConversationMergeRequests(railConversationId, run, view === 'mergeRequests');
+  const openMergeRequests = mergeRequests.result?.mergeRequests ?? [];
+  const isRunRunning = run?.status === 'running';
+  // O diff muda a cada agente (e, com a aba aberta, enquanto eles trabalham); a tarefa, quando a execução muda de situação.
+  const changes = useConversationResource(useChangesStore, railConversationId, {
+    refreshKey: run ? `${run.id}:${run.status}:${run.nextIndex}` : null,
+    isPanelOpen: view === 'changes',
+    pollMs: isRunRunning ? CHANGES_POLL_MS : null,
+  });
+  const task = useConversationResource(useTaskStore, railConversationId, {
+    refreshKey: run ? `${run.id}:${run.status}` : null,
+    isPanelOpen: view === 'task',
+    pollMs: null,
+  });
+
+  // Recusas do núcleo (envio, mensagens anteriores) aparecem como aviso.
+  useEffect(() => {
+    if (!lastError) return;
+    notifyError(m.chat.page.actionFailed, lastError);
+    clearError();
+  }, [lastError, clearError, m]);
+
+  // Vindo de uma aba (ex.: o code review da tarefa): o texto entra no campo, abaixo do que já estava escrito, e a imagem como
+  // anexo, sem enviar; o chat volta à frente com o cursor no fim do campo, para o usuário revisar e enviar.
+  const draftToChat = ({ text, image }: DevIaReviewChatDraft) => {
+    if (image) attachments.addFiles([image]);
+    setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+    setViewChoice({ conversationId: railConversationId, view: 'chat' });
+    requestAnimationFrame(() => {
+      const textarea = composerSlotRef.current?.querySelector('textarea');
+      if (!textarea) return;
+      textarea.focus();
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      textarea.scrollTop = textarea.scrollHeight;
+    });
+  };
+
+  // O texto sai do compositor na hora; se o núcleo recusar, volta (e os anexos ficam até o envio dar certo).
+  const submit = async () => {
+    const content = draft;
+    const sent = attachments.readyAttachments;
+    setDraft('');
+    const isSent = await sendMessage(content, sent, recipient?.id, recipient && after);
+    if (!isSent) {
+      setDraft((current) => current || content);
+      return;
+    }
+    attachments.markSent(sent);
+    // A escolha vale para esta mensagem: a próxima, com a execução parada de novo, volta a ser um pedido novo.
+    setRecipientChoice(null);
+  };
+
+  const hasMessages = messages.length > 0;
+  const composer = (
+    <>
+      {run && (
+        <RunActionStrip
+          run={run}
+          agents={agents}
+          isDecidingRun={isDecidingRun}
+          onApprovePlan={(choices) => void approvePlan(choices)}
+          onDiscardPlan={() => void discardPlan()}
+          onDeliver={() => void deliver()}
+          onDismissBlocker={() => void dismissBlocker()}
+          failedAgentId={failedAgent}
+          onResume={() => void resumeRun()}
+        />
+      )}
+      <div ref={composerSlotRef} className={hasMessages ? classes.composerSlot : undefined}>
+        <Composer
+          key={activeConversationId ?? 'new'}
+          value={draft}
+          onChange={setDraft}
+          onSubmit={() => void submit()}
+          onStop={() => void cancelActive()}
+          isStreaming={isStreaming}
+          autoFocus
+          attachments={attachments.items}
+          isAttachmentBlocked={attachments.isBlocked}
+          onAddFiles={attachments.addFiles}
+          onRemoveAttachment={attachments.remove}
+          lockedReason={lockedReason}
+          placeholder={composerPlaceholder(run?.status, recipient, after, m.chat.page.placeholder)}
+          recipient={
+            run &&
+            recipients.length > 0 && (
+              <ResumeRecipientMenu
+                recipients={recipients}
+                agents={agents}
+                recipientId={recipient?.id ?? null}
+                after={after}
+                onChange={(agentId, nextAfter) => setRecipientChoice({ runId: run.id, agentId, after: nextAfter })}
+              />
+            )
+          }
+        />
+      </div>
+      <ComposerControls />
+    </>
+  );
+
+  return (
+    <AppLayout sidebar={<Sidebar />} isSidebarOpen={isSidebarOpen} sidebarWidth={sidebarWidth} onSidebarResize={setSidebarWidth}>
+      <ChatHeader />
+      {isRunOverviewOpen && <RunOverviewPanel />}
+      {hasMessages && run && !isRunOverviewOpen && (
+        <QueueRail run={run} agents={agents} messages={messages} queueName={queue?.name ?? null} publishAgentIds={publishAgentIds} />
+      )}
+      {hasMessages ? (
+        <Box
+          className={classes.body}
+          data-rail={railConversationId ? true : undefined}
+          data-queue-rail={run ? true : undefined}
+          data-covered={isRunOverviewOpen || undefined}
+          {...(isRunOverviewOpen && { inert: '' })}
+        >
+          {/* Fora do chat, ele continua montado (rolagem, fila e rascunho intactos), só escondido. */}
+          {/* `inert` sem tipo no React 18: vai como atributo, e o chat escondido não recebe foco nem teclado. */}
+          <Box className={classes.chat} data-hidden={view !== 'chat' || undefined} {...(view !== 'chat' && { inert: '' })}>
+            <MessageList
+              key={activeConversationId ?? 'new'}
+              messages={messages}
+              hasOlderMessages={olderMessages.hasOlder}
+              isLoadingOlder={olderMessages.isLoading}
+              onLoadOlder={() => activeConversationId && void loadOlderMessages(activeConversationId)}
+              bottomInset={composerDockHeight}
+              scrollbarBottomInset={inputBottomInset}
+              isResponding={isStreaming}
+            />
+            <div ref={composerDockRef as RefObject<HTMLDivElement>} className={classes.composerDock}>
+              <Box px={24} pb={10} maw={828} w="100%" mx="auto" className={classes.composerColumn}>
+                {composer}
+                <Text size="xs" c="dimmed" ta="center" mt={8}>
+                  {m.chat.page.disclaimer}
+                </Text>
+              </Box>
+            </div>
+          </Box>
+          {railConversationId && view === 'mergeRequests' && (
+            <MergeRequestsPanel conversationId={railConversationId} entry={mergeRequests} />
+          )}
+          {railConversationId && view === 'changes' && (
+            <ChangesPanel conversationId={railConversationId} entry={changes} isRunning={isRunRunning} />
+          )}
+          {railConversationId && view === 'task' && (
+            <TaskPanel conversationId={railConversationId} entry={task} onDraftToChat={draftToChat} />
+          )}
+          {railConversationId && (
+            <ConversationRail
+              view={view}
+              onChange={(chosen) => setViewChoice({ conversationId: railConversationId, view: chosen })}
+              unavailable={{
+                mergeRequests: openMergeRequests.length > 0 ? undefined : (mergeRequests.error ?? CONVERSATION_VIEW_EMPTY.mergeRequests),
+                changes: changesUnavailableReason(changes),
+                task: taskUnavailableReason(task),
+              }}
+              pipelineSignal={conversationPipelineSignal(openMergeRequests)}
+              pendingChanges={uncommittedCount(changes.result ?? [])}
+            />
+          )}
+        </Box>
+      ) : (
+        !isRunOverviewOpen && <EmptyState composer={composer} />
+      )}
+      <SettingsModal />
+      <QueueEditorModal />
+      {/* Por último: o editor de agente abre por cima das configurações e do editor de fila. */}
+      <AgentEditorModal />
+      <AgentsMdEditorModal />
+      <McpServerEditorModal />
+      <ConversationSearchModal />
+      {isDraggingFiles && <FileDropOverlay />}
+    </AppLayout>
+  );
+}

@@ -1,0 +1,11 @@
+/* Mesma altura e cantos do botão de tema ao lado (ActionIcon size="lg"). */
+.trigger {
+  height: 34px;
+  padding: 0 8px;
+  border-radius: var(--mantine-radius-default);
+  color: var(--mantine-color-dimmed);
+}
+
+.trigger:hover {
+  background: var(--mantine-color-default-hover);
+}

@@ -1,0 +1,28 @@
+/* Cobre a área da conversa (o chat continua montado por baixo, com a rolagem e o rascunho), com os mesmos recuos do chat
+   para as barras da fila e das abas: a barra de rolagem fica no mesmo lugar da do chat. */
+.panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--o-body-inset-left, 0px);
+  right: var(--o-body-inset-right, 0px);
+  z-index: 2;
+  background: var(--o-main-bg);
+}
+
+/* Só o conteúdo rola: a seta de ir ao fim fica fixa na moldura. */
+.scroller {
+  height: 100%;
+  overflow-y: auto;
+  padding: 20px 24px 24px;
+}
+
+.column {
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+/* O diff precisa de largura (linhas de código não quebram), mais a árvore dos arquivos ao lado. */
+.column[data-wide] {
+  max-width: 1380px;
+}

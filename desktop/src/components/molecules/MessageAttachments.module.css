@@ -1,0 +1,37 @@
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 70%;
+  margin-left: auto;
+}
+
+.imageButton {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+  border-radius: 14px;
+}
+
+.image {
+  display: block;
+  max-width: 240px;
+  max-height: 200px;
+  border-radius: 14px;
+  border: 1px solid var(--o-border);
+  object-fit: cover;
+}
+
+.file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 240px;
+  padding: 8px 12px 8px 8px;
+  border-radius: 14px;
+  border: 1px solid var(--o-border);
+  background: var(--o-surface);
+}

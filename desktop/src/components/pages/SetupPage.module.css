@@ -1,0 +1,35 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--o-main-bg);
+  color: var(--o-text);
+}
+
+.header {
+  height: 52px;
+  padding: 0 16px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--o-border);
+}
+
+/* À direita, antes dos botões nativos da janela (titleBarOverlay no Windows). */
+.language {
+  width: 320px;
+  flex-shrink: 0;
+  margin-left: auto;
+  margin-right: 140px;
+}
+
+.body {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.content {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 28px 32px 40px;
+}

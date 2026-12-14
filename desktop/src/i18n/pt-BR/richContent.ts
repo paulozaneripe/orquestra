@@ -1,0 +1,85 @@
+/** Textos da área "richContent" (ver i18n/index.ts): blocos desenhados nas mensagens, modelos, esforço e permissões. */
+export const richContent = {
+  blocks: {
+    viewDrawing: 'Ver desenho',
+    viewCode: 'Ver código',
+    copyCode: 'Copiar código',
+    downloadSvg: 'Baixar SVG',
+    renderError: (error: string) => `Não deu para desenhar: ${error}`,
+    plainTextLanguage: 'texto',
+  },
+  chart: {
+    label: 'Gráfico',
+    fileName: 'grafico.svg',
+    notAnObject: 'O gráfico precisa ser um objeto JSON de opções.',
+  },
+  diagram: {
+    mermaidLabel: 'Diagrama · Mermaid',
+    mermaidFileName: 'diagrama-mermaid.svg',
+    graphvizLabel: 'Grafo · Graphviz',
+    graphvizFileName: 'grafo-graphviz.svg',
+    invalidDot: 'DOT inválido.',
+  },
+  repositories: {
+    label: 'Repositórios da tarefa',
+    invalidJson: 'O bloco de repositórios não é um JSON válido.',
+    fromBase: (base: string) => `a partir de ${base}`,
+  },
+  question: {
+    label: 'Pergunta',
+    preparing: 'Preparando pergunta…',
+    titleSingle: 'Pergunta do modelo',
+    titleMultiple: 'O modelo quer a sua opinião',
+    answered: 'Respondida',
+    closed: 'Encerrada',
+    answerPlaceholder: 'Escreva a sua resposta',
+    chooseOption: 'Escolha uma opção',
+    otherLabel: 'Outro',
+    otherDescription: 'Responder com as suas palavras',
+    unanswered: 'Sem resposta neste cartão.',
+    submit: 'Responder',
+    errors: {
+      notAnObject: 'Cada pergunta precisa ser um objeto.',
+      missingQuestion: 'Pergunta sem o campo "question".',
+      empty: 'Nenhuma pergunta no bloco.',
+    },
+  },
+  snippet: {
+    characters: (count: string, max: string) => `${count} / ${max} caracteres`,
+    write: 'Escrever',
+  },
+  models: {
+    chooseModel: 'Escolha um modelo',
+    effort: 'Esforço',
+    noEffort: 'Este modelo não tem ajuste de esforço.',
+    notConnected: 'não conectado',
+    hoverFamily: 'Passe o mouse numa família para ver as versões.',
+    summary: (models: number, families: number) =>
+      `${models === 1 ? '1 modelo' : `${models} modelos`} em ${families === 1 ? '1 família' : `${families} famílias`}`,
+    showModels: 'Ver modelos',
+    hideModels: 'Ocultar modelos',
+  },
+  /** Nomes dos níveis de esforço conhecidos; um nível novo de uma CLI aparece com o nome dela. */
+  effortLevels: {
+    none: 'Nenhum',
+    minimal: 'Mínimo',
+    low: 'Baixo',
+    medium: 'Médio',
+    high: 'Alto',
+    xhigh: 'Extra alto',
+    max: 'Máximo',
+    ultra: 'Ultra',
+  } as Record<string, string>,
+  permissionModes: {
+    menuLabel: 'Modo de permissão · todos os agentes do chat',
+    ariaLabel: (mode: string) => `Modo de permissão: ${mode}`,
+    ask: { label: 'Perguntar sempre', description: 'Consultas rodam direto; toda ação que altera algo espera a sua aprovação.' },
+    acceptEdits: { label: 'Aceitar edições', description: 'Arquivos são editados direto; o resto pede aprovação.' },
+    plan: { label: 'Só planejar', description: 'Os agentes consultam, analisam e planejam, sem alterar nada.' },
+    bypassPermissions: {
+      label: 'Ignorar permissões',
+      description: 'Tudo roda direto, menos publicar no GitLab e no YouTrack.',
+      descriptionWithoutPublishingApproval: 'Tudo roda direto, inclusive publicar no GitLab e no YouTrack.',
+    },
+  },
+};

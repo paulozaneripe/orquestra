@@ -1,0 +1,10 @@
+.body {
+  display: flex;
+  justify-content: center;
+}
+
+.image {
+  max-width: 85vw;
+  max-height: 78vh;
+  border-radius: 8px;
+}

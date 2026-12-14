@@ -1,0 +1,86 @@
+/* Trilho de estágios como no GitLab: círculos ligados por uma linha, o nome embaixo. */
+.trail {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  scrollbar-width: thin;
+}
+
+.node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  flex-shrink: 0;
+
+  &:hover .circle,
+  &:focus-visible .circle {
+    transform: scale(1.1);
+  }
+}
+
+/* Altura fixa: o trilho passa pelo meio de todos os círculos, inclusive o do snapshot, que é maior. */
+.slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+}
+
+.circle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1.5px solid var(--stage-color);
+  color: var(--stage-color);
+  background: color-mix(in srgb, var(--stage-color) 14%, transparent);
+  transition: transform 120ms ease;
+
+  &[data-status='manual'],
+  &[data-status='created'] {
+    border-style: dashed;
+    background: transparent;
+  }
+
+  &[data-status='running'] svg {
+    animation: spin 1s linear infinite;
+  }
+
+  /* O snapshot é o que o usuário mais procura: maior e com anel. */
+  &[data-snapshot] {
+    width: 32px;
+    height: 32px;
+    outline: 2px solid color-mix(in srgb, var(--o-accent) 55%, transparent);
+    outline-offset: 2px;
+  }
+}
+
+.connector {
+  flex-shrink: 0;
+  width: 16px;
+  height: 2px;
+  margin-top: 20px;
+  border-radius: 1px;
+  background: var(--o-border);
+}
+
+.name {
+  max-width: 76px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--o-text-dimmed);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

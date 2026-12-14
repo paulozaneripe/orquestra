@@ -1,0 +1,28 @@
+.bar {
+  min-width: 0;
+}
+
+/* Cabe o hash e boa parte da mensagem; o resto é cortado com reticências. */
+.select {
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 360px;
+}
+
+.option {
+  min-width: 0;
+  width: 100%;
+}
+
+.check {
+  display: flex;
+  flex-shrink: 0;
+  width: 14px;
+  padding-top: 3px;
+}
+
+.hash {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
+  color: var(--o-text-dimmed);
+}

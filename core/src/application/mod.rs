@@ -1,0 +1,25 @@
+//! Aplicação: casos de uso e portas (traits) que os adaptadores implementam.
+pub mod agent_service;
+pub mod agents_md_service;
+pub mod attachment_service;
+pub mod catalog_service;
+pub mod changes_service;
+pub mod chat_service;
+pub mod collecting_sink;
+pub mod conversation_title;
+pub mod error;
+pub mod mcp_server_service;
+pub mod events;
+pub mod merge_request_service;
+pub mod ports;
+pub mod preferences_service;
+pub mod orchestration_prompt;
+pub mod prompt_history;
+pub mod provider_connection;
+pub mod repository_service;
+pub mod response_format;
+pub mod run_overview_service;
+pub mod setup_service;
+pub mod system_prompt;
+pub mod task_service;
+pub mod tool_hub;

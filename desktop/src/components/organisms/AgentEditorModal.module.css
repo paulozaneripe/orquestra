@@ -1,0 +1,49 @@
+/* Da altura do campo com rótulo ao lado, alinhada pela base. */
+.preview {
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--o-main-bg);
+  color: var(--o-text);
+}
+
+.previewSmall {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--o-main-bg);
+  color: var(--o-text);
+}
+
+.glyph {
+  height: 36px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--o-text);
+  border: 1px solid var(--o-border);
+  transition: background-color 120ms ease;
+
+  &:hover {
+    background: var(--o-surface-hover);
+  }
+
+  &[data-selected] {
+    color: #ffffff;
+    border-color: transparent;
+  }
+}
+
+/* As instruções do papel, só para leitura: rolam dentro da caixa. */
+.roleInstructions {
+  max-height: 160px;
+  overflow-y: auto;
+  background: var(--o-main-bg);
+}

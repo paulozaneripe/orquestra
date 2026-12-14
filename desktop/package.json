@@ -1,0 +1,122 @@
+{
+  "name": "orquestra-desktop",
+  "productName": "Orquestra",
+  "version": "0.1.0",
+  "description": "Orquestrador desktop de agentes de IA multi-LLM",
+  "private": true,
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "core:build": "node scripts/build-core.mjs",
+    "build:electron": "node scripts/build-electron.mjs",
+    "build:renderer": "tsc --noEmit && vite build",
+    "build": "npm run build:renderer && npm run build:electron",
+    "dev": "node scripts/dev.mjs",
+    "start": "npm run build && electron .",
+    "dist": "node scripts/ensure-app-closed.mjs && npm run core:build && npm run build && electron-builder --win nsis --publish never && node scripts/install-local.mjs",
+    "release": "electron-builder --win nsis --publish always",
+    "icon": "python scripts/generate-icon.py",
+    "format": "prettier --write \"src/**/*.{ts,tsx}\" \"electron/**/*.ts\" \"e2e/**/*.ts\" \"screenshots/**/*.ts\" \"*.config.ts\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx}\" \"electron/**/*.ts\" \"e2e/**/*.ts\" \"screenshots/**/*.ts\" \"*.config.ts\"",
+    "test:e2e": "playwright test",
+    "screenshots": "playwright test --config playwright.screenshots.config.ts"
+  },
+  "devDependencies": {
+    "@lobehub/icons-static-svg": "^1.107.0",
+    "@mantine/core": "7.17.8",
+    "@mantine/hooks": "7.17.8",
+    "@mantine/notifications": "7.17.8",
+    "@playwright/test": "^1.66.0",
+    "@tabler/icons-react": "3.31.0",
+    "@types/node": "18.19.80",
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5",
+    "@vitejs/plugin-react": "4.3.4",
+    "@viz-js/viz": "3.32.0",
+    "dompurify": "3.5.1",
+    "echarts": "6.1.0",
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8",
+    "electron-updater": "6.3.9",
+    "esbuild": "0.24.2",
+    "html-to-image": "^1.11.13",
+    "katex": "0.19.1",
+    "mermaid": "12.4.1",
+    "postcss": "8.5.3",
+    "postcss-preset-mantine": "1.17.0",
+    "postcss-simple-vars": "7.0.1",
+    "prettier": "3.10.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-markdown": "9.0.3",
+    "rehype-katex": "7.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-math": "6.0.0",
+    "shiki": "4.6.1",
+    "simple-icons": "^16.40.0",
+    "typescript": "5.7.3",
+    "vite": "5.4.14",
+    "zustand": "5.0.3"
+  },
+  "build": {
+    "appId": "dev.orquestra.desktop",
+    "productName": "Orquestra",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/core",
+        "to": "core",
+        "filter": [
+          "*.exe"
+        ]
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": true,
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Orquestra",
+      "artifactName": "Orquestra-Setup-${version}.${ext}",
+      "installerLanguages": [
+        "pt_BR",
+        "en_US"
+      ],
+      "multiLanguageInstaller": true,
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "paulozaneripe",
+        "repo": "orquestra",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "allowScripts": {
+    "electron@33.4.11": true,
+    "esbuild@0.24.2": true,
+    "esbuild@0.21.5": true
+  }
+}

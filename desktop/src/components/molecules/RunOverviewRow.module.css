@@ -1,0 +1,40 @@
+/* Uma conversa de fila no painel: texto à esquerda, o trilho dos agentes e o selo da situação à direita. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--o-border);
+  border-radius: 10px;
+  background: var(--o-surface);
+  transition: background-color 120ms ease;
+
+  &:hover {
+    background: var(--o-surface-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--o-accent);
+    outline-offset: 1px;
+  }
+}
+
+.trail {
+  display: flex;
+  align-items: center;
+}
+
+/* O trilho entre dois agentes: apagado até quem ainda não chegou, como na coluna da fila. */
+.track {
+  flex-shrink: 0;
+  width: 8px;
+  height: 1.5px;
+  background: var(--o-text-dimmed);
+  opacity: 0.3;
+
+  &[data-reached] {
+    opacity: 0.8;
+  }
+}

@@ -1,0 +1,44 @@
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--o-sidebar-bg);
+  border-right: 1px solid var(--o-border);
+  color: var(--o-text);
+}
+
+/* Mesma altura da barra de título da área principal; sem a linha de baixo, que é só da área principal. */
+.top {
+  height: 52px;
+  padding: 0 10px 0 16px;
+  flex-shrink: 0;
+}
+
+.scroll {
+  flex: 1;
+  margin-top: 8px;
+}
+
+.sectionHeader {
+  padding: 10px 12px 2px 18px;
+}
+
+.sectionTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--o-text-dimmed);
+}
+
+.sectionLabel {
+  padding: 16px 18px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--o-text-dimmed);
+}
+
+.footer {
+  padding: 10px 10px 12px 14px;
+  border-top: 1px solid var(--o-border);
+  flex-shrink: 0;
+}

@@ -1,0 +1,120 @@
+import type { MantineColor } from '@mantine/core';
+
+import type { AfterRecipient, AgentProfile, Run, RunActivity, RunStatus, StepKind, Verdict, WorkCopyState } from '../core/types';
+import { messages } from '../i18n';
+import type { RunAgentState } from '../utils/runProgress';
+
+/** Nome de cada etapa na tela (o núcleo usa os mesmos nomes no histórico que os agentes leem). */
+export const stepLabel = (step: StepKind) => messages().runs.steps[step];
+
+/** Etapas de juiz: o nome do modelo identifica quem votou. */
+export const isJudgeStep = (step: StepKind | null | undefined) => step === 'judgeReview' || step === 'judgeDebate';
+
+export const verdictLabel = (verdict: Verdict) => messages().runs.verdicts[verdict];
+export const VERDICT_COLOR: Record<Verdict, MantineColor> = { approved: 'green', rejected: 'red' };
+
+/** Cor da situação da execução (o texto vem de `runStatusLabel`). */
+export const RUN_STATUS_COLOR: Record<RunStatus, MantineColor> = {
+  running: 'blue',
+  awaitingPlanApproval: 'yellow',
+  approved: 'green',
+  rejected: 'red',
+  completed: 'gray',
+  cancelled: 'gray',
+  failed: 'red',
+  delivered: 'teal',
+  awaitingBlockerAnswer: 'yellow',
+  blocked: 'orange',
+};
+
+/** Situação da execução em texto curto. */
+export const runStatusLabel = (status: RunStatus) => messages().runs.status[status];
+
+/** Parada esperando o usuário (aprovar o plano ou responder ao bloqueio): a mensagem continua a mesma execução, com os
+ * agentes dela. Mesma regra de `Run::is_waiting_for_user` no núcleo. */
+export const isWaitingForUser = (run: Run | null | undefined) =>
+  run?.status === 'awaitingPlanApproval' || run?.status === 'awaitingBlockerAnswer';
+
+/**
+ * Cabe publicar (commit, push, MR e comentário no YouTrack): depois de uma execução aprovada (ou concluída, sem verificação)
+ * de uma fila com o Publicador e com repositórios, e de novo depois de uma publicação que falhou ou foi cancelada. Mesma regra de `Run::can_deliver` no núcleo, que recusa o resto.
+ */
+export const canDeliver = (run: Run) => {
+  const isFinished =
+    run.kind === 'delivery'
+      ? (run.status === 'failed' || run.status === 'cancelled') && !run.isPublished
+      : run.status === 'approved' || run.status === 'completed';
+  return isFinished && run.publishes && run.repositories.length > 0;
+};
+
+/**
+ * Todos os agentes atuaram com sucesso: a publicação feita (com quem vem depois do Publicador) ou a tarefa terminada sem
+ * nada a publicar. Uma tarefa aprovada com repositórios ainda espera o Publicador.
+ */
+export const isFullyDone = (run: Run) =>
+  run.kind === 'delivery' ? run.status === 'delivered' : (run.status === 'approved' || run.status === 'completed') && !canDeliver(run);
+
+/** Parada sem esperar o usuário (terminou, foi reprovada, cancelada ou falhou). Mesma regra de `Run::is_stopped` no núcleo. */
+export const isStoppedRun = (run: Run) => run.status !== 'running' && !isWaitingForUser(run);
+
+/**
+ * Agentes que podem receber a mensagem com a execução parada. Mesma regra de `can_receive` no núcleo: no pedido, qualquer
+ * um dela, seguindo a fila ou com volta; na publicação por confirmar, só o Publicador, seguindo a fila; confirmada, a
+ * publicação não é refeita: o Publicador só recebe com volta (ex.: tratar as threads do MR), os demais nos dois modos.
+ */
+export function recipientAgentIds(run: Run, agents: AgentProfile[], after: AfterRecipient): string[] {
+  if (!isStoppedRun(run)) return [];
+  if (run.kind === 'task') return run.agentIds;
+  const isPublisher = (id: string) => agents.some((agent) => agent.id === id && agent.role === 'publisher');
+  if (run.isPublished) return after === 'returnToPrevious' ? run.agentIds : run.agentIds.filter((id) => !isPublisher(id));
+  return after === 'followQueue' ? run.agentIds.filter(isPublisher) : [];
+}
+
+/** Quem pode receber a mensagem e em que modos (`recipientAgentIds`), na ordem da execução. */
+export interface MessageRecipient {
+  agentId: string;
+  modes: AfterRecipient[];
+}
+
+const AFTER_RECIPIENT_MODES: AfterRecipient[] = ['followQueue', 'returnToPrevious'];
+
+export function messageRecipients(run: Run, agents: AgentProfile[]): MessageRecipient[] {
+  const allowed = AFTER_RECIPIENT_MODES.map((mode) => ({ mode, agentIds: recipientAgentIds(run, agents, mode) }));
+  return run.agentIds.flatMap((agentId) => {
+    const modes = allowed.filter(({ agentIds }) => agentIds.includes(agentId)).map(({ mode }) => mode);
+    return modes.length > 0 ? [{ agentId, modes }] : [];
+  });
+}
+
+/** O modo escolhido, se o agente o aceita; senão o primeiro que ele aceita (ex.: o Publicador depois da publicação, só com volta). */
+export const afterRecipientFor = (recipient: MessageRecipient, chosen: AfterRecipient): AfterRecipient =>
+  recipient.modes.includes(chosen) ? chosen : recipient.modes[0];
+
+/** Fim com sucesso de todos os agentes: tarefa aprovada (ou concluída, sem verificação) ou publicação feita. */
+export const isSuccessfulRunEnd = (status: RunStatus) => status === 'approved' || status === 'completed' || status === 'delivered';
+
+/** Cor da situação da cópia isolada de cada repositório, no painel da execução (o texto e a dica vêm de `runs.workCopy`). */
+export const WORK_COPY_STATE_COLOR: Record<WorkCopyState, MantineColor> = {
+  pending: 'gray',
+  open: 'blue',
+  removed: 'gray',
+  keptWithChanges: 'orange',
+};
+
+/** Cor do resultado de cada agente no painel da fila (a mesma da borda do círculo na coluna). */
+export const RUN_AGENT_STATE_COLOR: Record<RunAgentState, MantineColor> = {
+  succeeded: 'green',
+  rejected: 'red',
+  failed: 'red',
+  active: 'blue',
+  waiting: 'yellow',
+  blocked: 'orange',
+  stopped: 'dimmed',
+  pending: 'dimmed',
+};
+
+/** Filtros do painel Acompanhar execuções, na ordem da barra (nulo = todas). O núcleo decide a situação (`Run::activity`). */
+export const RUN_ACTIVITY_FILTERS: (RunActivity | null)[] = [null, 'running', 'waitingForUser', 'done', 'stopped'];
+
+/** Nome e descrição de um filtro do painel Acompanhar execuções. */
+export const runActivityFilterText = (activity: RunActivity | null) => messages().runs.activityFilters[activity ?? 'all'];
