@@ -1,10 +1,12 @@
 import { Alert, Anchor, Badge, Button, Group, Paper, PasswordInput, Stack, Text, TextInput } from '@mantine/core';
-import { IconAlertCircle, IconCircleCheck, IconKey } from '@tabler/icons-react';
+import { IconAlertCircle, IconArrowsExchange, IconCircleCheck, IconKey } from '@tabler/icons-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
 import type { CredentialGuide } from '../../config/credentialGuides';
+import type { ConnectionCheck } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { errorMessage } from '../../utils/errors';
+import { ConnectionCheckAlert } from './ConnectionCheckAlert';
 
 interface CredentialConnectCardProps {
   icon: ReactNode;
@@ -15,11 +17,13 @@ interface CredentialConnectCardProps {
   /** Endereço do servidor, apenas para serviços self-hosted. */
   url?: { label: string; placeholder: string; initialValue: string };
   onConnect: (secret: string, url: string) => Promise<void>;
+  /** Confere de novo, no serviço, a credencial já salva. */
+  onTest: () => Promise<ConnectionCheck>;
   testId?: string;
   children?: ReactNode;
 }
 
-/** Cartão que valida uma credencial no serviço antes de guardá-la no cofre do sistema. */
+/** Cartão que valida uma credencial no serviço antes de guardá-la no cofre do sistema, e depois a troca ou testa de novo. */
 export function CredentialConnectCard({
   icon,
   title,
@@ -27,6 +31,7 @@ export function CredentialConnectCard({
   guide,
   url,
   onConnect,
+  onTest,
   testId,
   children,
 }: CredentialConnectCardProps) {
@@ -35,11 +40,30 @@ export function CredentialConnectCard({
   const [secret, setSecret] = useState('');
   const [isConnecting, setIsConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isTesting, setIsTesting] = useState(false);
+  const [check, setCheck] = useState<ConnectionCheck | null>(null);
   const m = useMessages();
   const t = m.settings.integrations;
 
   const helpUrl = guide.helpUrl(urlValue.trim().replace(/\/+$/, ''));
   const canSubmit = secret.trim() !== '' && (!url || urlValue.trim() !== '');
+
+  const test = async () => {
+    setIsTesting(true);
+    setCheck(null);
+    try {
+      setCheck(await onTest());
+    } catch (e) {
+      setCheck({ ok: false, message: errorMessage(e) });
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
+  const startEditing = () => {
+    setCheck(null);
+    setIsEditing(true);
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -78,9 +102,24 @@ export function CredentialConnectCard({
       </Group>
 
       {!isEditing && (
-        <Button variant="subtle" size="compact-xs" mt="xs" onClick={() => setIsEditing(true)}>
-          {t.changeCredential}
-        </Button>
+        <Stack gap="xs" mt="sm">
+          <Group gap="xs">
+            <Button
+              variant="default"
+              size="xs"
+              leftSection={<IconArrowsExchange size={14} />}
+              disabled={isTesting}
+              onClick={startEditing}
+              data-testid={testId && `${testId}-change`}
+            >
+              {t.changeCredential}
+            </Button>
+            <Button variant="default" size="xs" loading={isTesting} onClick={() => test()} data-testid={testId && `${testId}-test`}>
+              {m.settings.connection.test}
+            </Button>
+          </Group>
+          {check && <ConnectionCheckAlert check={check} testId={testId && `${testId}-check`} />}
+        </Stack>
       )}
 
       {isEditing && (

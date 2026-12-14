@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use chrono::Utc;
 use serde::Serialize;
@@ -21,13 +22,14 @@ use crate::domain::setup::{
     GpgSigning, IntegrationConnection, IntegrationKind, ProviderCredential, SetupState, SetupStep, UserProfile, LEGACY_PROVIDER_SECRETS,
 };
 
-/// Resultado do "Testar conexão" de um provedor de LLM, como o teste SSH do GitLab: deu certo ou não, e a frase para a tela.
+/// Resultado do "Testar conexão" de um provedor de LLM ou de uma integração, como o teste SSH do GitLab: deu certo ou não,
+/// e a frase para a tela.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderConnectionCheck {
+pub struct SetupConnectionCheck {
     pub ok: bool,
     pub message: String,
-    /// Configuração depois do teste (o provedor conta como conectado quando o teste passa).
+    /// Configuração depois do teste (o provedor ou a integração conta como conectado quando o teste passa).
     pub setup: SetupStatus,
 }
 
@@ -163,6 +165,34 @@ impl SetupService {
         self.update(|state| state.upsert_integration(connection))
     }
 
+    /// "Testar conexão" de uma integração conectada: o token guardado no cofre é conferido de novo no serviço. Passando, a
+    /// conexão fica com o usuário e a hora do teste (o nome do usuário pode ter mudado no serviço). Como no teste do
+    /// provedor, o resultado vem no `ok`.
+    pub async fn test_integration(&self, kind: IntegrationKind) -> Result<SetupConnectionCheck, AppError> {
+        let failed = |message: String| Ok(SetupConnectionCheck { ok: false, message, setup: self.status() });
+        let service = kind.label();
+        let Some(IntegrationAccess { base_url, token }) = self.integration_access(kind).map_err(AppError::Internal)? else {
+            return failed(match locale() {
+                Locale::PtBr => format!("O {service} não tem credencial salva. Use Trocar credencial para informar o token."),
+                Locale::En => format!("{service} has no saved credential. Use Change credential to enter the token."),
+            });
+        };
+        let started = Instant::now();
+        match self.verifier.verify_integration(kind, &base_url, &token).await {
+            Err(message) => failed(message),
+            Ok(username) => {
+                let elapsed = provider_connection::seconds(started.elapsed());
+                let message = match locale() {
+                    Locale::PtBr => format!("Conexão OK: o {service} respondeu como {username} em {elapsed}."),
+                    Locale::En => format!("Connection OK: {service} replied as {username} in {elapsed}."),
+                };
+                let connection = IntegrationConnection { kind, base_url, username, verified_at: Utc::now() };
+                let setup = self.update(|state| state.upsert_integration(connection))?;
+                Ok(SetupConnectionCheck { ok: true, message, setup })
+            }
+        }
+    }
+
     /// Endereço e token de uma integração conectada (para as ferramentas dos agentes). `None` = não conectada ou sem token
     /// no cofre.
     pub fn integration_access(&self, kind: IntegrationKind) -> Result<Option<IntegrationAccess>, String> {
@@ -172,7 +202,7 @@ impl SetupService {
 
     /// Etapa 5 e "Testar conexão": a CLI oficial instalada e logada e um pedido real e curto ao modelo. Passando, o
     /// provedor conta como conectado. O resultado vem no `ok`, como no teste SSH; erro só de etapa ou provedor inválido.
-    pub async fn test_provider(&self, provider_id: &str) -> Result<ProviderConnectionCheck, AppError> {
+    pub async fn test_provider(&self, provider_id: &str) -> Result<SetupConnectionCheck, AppError> {
         let provider = self.account_provider(provider_id)?;
 
         // Confere a conta de novo: o usuário pode ter acabado de instalar a CLI ou de fazer login. Se só a leitura dos
@@ -186,21 +216,21 @@ impl SetupService {
                 Locale::PtBr => format!("{} não está pronto.", info.name),
                 Locale::En => format!("{} is not ready.", info.name),
             });
-            return Ok(ProviderConnectionCheck { ok: false, message, setup: self.status() });
+            return Ok(SetupConnectionCheck { ok: false, message, setup: self.status() });
         }
         match provider_connection::test_connection(provider.as_ref()).await {
-            Err(message) => Ok(ProviderConnectionCheck { ok: false, message, setup: self.status() }),
+            Err(message) => Ok(SetupConnectionCheck { ok: false, message, setup: self.status() }),
             Ok(message) => {
                 let credential = ProviderCredential { provider_id: provider_id.to_string(), verified_at: Utc::now() };
                 let setup = self.update(|state| state.upsert_provider(credential))?;
-                Ok(ProviderConnectionCheck { ok: true, message, setup })
+                Ok(SetupConnectionCheck { ok: true, message, setup })
             }
         }
     }
 
     /// Etapa 5 pelo app: abre o login da CLI no navegador, espera a pessoa entrar e então testa a conexão.
     /// Cancelado, nada muda (`None`).
-    pub async fn sign_in_provider(&self, provider_id: &str) -> Result<Option<ProviderConnectionCheck>, AppError> {
+    pub async fn sign_in_provider(&self, provider_id: &str) -> Result<Option<SetupConnectionCheck>, AppError> {
         let provider = self.account_provider(provider_id)?;
         let (attempt, cancel) = self.open_sign_in(provider_id);
         let result = provider.sign_in(&cancel).await;
@@ -565,6 +595,25 @@ mod tests {
         h.provider.logged_in.store(true, Ordering::SeqCst);
         let provider = h.service.test_provider("cli").await;
         assert!(matches!(provider, Err(AppError::SetupStepPending(_))), "YouTrack ainda pendente");
+    }
+
+    #[tokio::test]
+    async fn tests_the_saved_integration_token_again() {
+        let h = harness(true);
+        h.service.save_git_profile(git_command(&h, None)).await.unwrap();
+        h.service.finish_repositories_step().unwrap();
+        let check = h.service.test_integration(IntegrationKind::Gitlab).await.unwrap();
+        assert!(!check.ok && check.message.contains("não tem credencial salva"), "{check:?}");
+
+        h.service.connect_integration(IntegrationKind::Gitlab, "gitlab.empresa.com", "valido").await.unwrap();
+        let check = h.service.test_integration(IntegrationKind::Gitlab).await.unwrap();
+        assert!(check.ok && check.message.starts_with("Conexão OK: o GitLab respondeu como ana em "), "{check:?}");
+
+        // O token foi revogado no serviço: o teste falha com a mensagem do serviço e a conexão gravada continua.
+        h.secrets.set("integration:gitlab", "invalido").unwrap();
+        let check = h.service.test_integration(IntegrationKind::Gitlab).await.unwrap();
+        assert!(!check.ok && check.message == "Token recusado (HTTP 401).", "{check:?}");
+        assert_eq!(check.setup.state.integrations.len(), 1);
     }
 
     #[tokio::test]

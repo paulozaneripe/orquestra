@@ -709,7 +709,7 @@ export interface ConnectionCheck {
 export type SshCheck = ConnectionCheck;
 
 /** "Testar conexão" de um provedor de LLM: o resultado e a configuração depois do teste. */
-export interface ProviderConnectionCheck extends ConnectionCheck {
+export interface SetupConnectionCheck extends ConnectionCheck {
   setup: SetupStatus;
 }
 

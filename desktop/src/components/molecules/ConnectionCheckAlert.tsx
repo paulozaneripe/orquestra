@@ -3,7 +3,8 @@ import { IconAlertCircle, IconCircleCheck } from '@tabler/icons-react';
 
 import type { ConnectionCheck } from '../../core/types';
 
-/** Resultado de um "Testar conexão" (SSH do GitLab, provedores de LLM): verde quando deu certo, vermelho com o motivo. */
+/** Resultado de um "Testar conexão" (SSH do GitLab, integrações, provedores de LLM): verde quando deu certo, vermelho com
+ * o motivo. */
 export function ConnectionCheckAlert({ check, testId }: { check: ConnectionCheck; testId?: string }) {
   return (
     <Alert

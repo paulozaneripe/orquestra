@@ -333,6 +333,11 @@ struct ConnectIntegrationParams {
 }
 
 #[derive(Deserialize)]
+struct IntegrationKindParams {
+    kind: IntegrationKind,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ProviderIdParams {
     provider_id: String,
@@ -719,6 +724,10 @@ impl JsonRpcServer {
             "setup.connectIntegration" => {
                 let p: ConnectIntegrationParams = parse(params)?;
                 to_json(self.setup.connect_integration(p.kind, &p.base_url, &p.token).await?)
+            }
+            "setup.testIntegration" => {
+                let p: IntegrationKindParams = parse(params)?;
+                to_json(self.setup.test_integration(p.kind).await?)
             }
             "setup.testProvider" => {
                 let p: ProviderIdParams = parse(params)?;

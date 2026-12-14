@@ -20,6 +20,7 @@ const INTEGRATIONS: IntegrationKind[] = ['gitlab', 'youtrack'];
 export function IntegrationConnections({ withTools = false }: { withTools?: boolean }) {
   const status = useSetupStore((s) => s.status);
   const connectIntegration = useSetupStore((s) => s.connectIntegration);
+  const testIntegration = useSetupStore((s) => s.testIntegration);
   const loadCatalog = useToolStore((s) => s.loadCatalog);
   const gitlabHost = status?.git?.gitlabHost;
   const integrations = status?.integrations;
@@ -46,6 +47,7 @@ export function IntegrationConnections({ withTools = false }: { withTools?: bool
             guide={integrationGuide(kind, m)}
             url={{ label: t.serverUrl, placeholder: t.urlPlaceholders[kind], initialValue: connection?.baseUrl ?? suggestedUrl }}
             onConnect={(token, baseUrl) => connectIntegration(kind, baseUrl, token)}
+            onTest={() => testIntegration(kind)}
           >
             {withTools && <IntegrationTools integration={kind} />}
           </CredentialConnectCard>

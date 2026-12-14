@@ -61,7 +61,8 @@ pub async fn test_connection(provider: &dyn LlmProvider) -> Result<String, Strin
 }
 
 /// "4,2 s" em português, "4.2 s" em inglês.
-fn seconds(elapsed: Duration) -> String {
+/// Duração com uma casa decimal, na vírgula ou no ponto do idioma ("4,2 s").
+pub fn seconds(elapsed: Duration) -> String {
     let formatted = format!("{:.1} s", elapsed.as_secs_f64());
     match locale() {
         Locale::PtBr => formatted.replace('.', ","),

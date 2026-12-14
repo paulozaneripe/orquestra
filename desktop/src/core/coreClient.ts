@@ -31,7 +31,7 @@ import type {
   MessagePage,
   ModelRef,
   OrchestrationQueue,
-  ProviderConnectionCheck,
+  SetupConnectionCheck,
   ProviderInfo,
   QueueDraft,
   QueueFlow,
@@ -182,9 +182,10 @@ export const coreClient = {
   finishRepositoriesStep: () => invoke<SetupStatus>('setup.finishRepositories'),
   connectIntegration: (kind: IntegrationKind, baseUrl: string, token: string) =>
     invoke<SetupStatus>('setup.connectIntegration', { kind, baseUrl, token }),
-  testProvider: (providerId: string) => invoke<ProviderConnectionCheck>('setup.testProvider', { providerId }),
+  testIntegration: (kind: IntegrationKind) => invoke<SetupConnectionCheck>('setup.testIntegration', { kind }),
+  testProvider: (providerId: string) => invoke<SetupConnectionCheck>('setup.testProvider', { providerId }),
   /** `null` = login cancelado (nada mudou). */
-  signInProvider: (providerId: string) => invoke<ProviderConnectionCheck | null>('setup.signInProvider', { providerId }),
+  signInProvider: (providerId: string) => invoke<SetupConnectionCheck | null>('setup.signInProvider', { providerId }),
   cancelSignIn: (providerId: string) => invoke<SetupStatus>('setup.cancelSignIn', { providerId }),
 
   /** Ferramentas que cada integração oferece aos agentes. */

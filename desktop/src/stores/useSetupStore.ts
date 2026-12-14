@@ -19,6 +19,8 @@ interface SetupState {
   finishRepositoriesStep: () => Promise<void>;
   connectIntegration: (kind: IntegrationKind, baseUrl: string, token: string) => Promise<void>;
   /** Testa a conexão do provedor (CLI logada e um pedido real e curto); passando, o LLM conta como conectado. */
+  /** Confere de novo, no serviço, o token salvo da integração. */
+  testIntegration: (kind: IntegrationKind) => Promise<ConnectionCheck>;
   testProvider: (providerId: string) => Promise<ConnectionCheck>;
   /** Abre o login da CLI no navegador, espera a pessoa entrar e testa a conexão (`null` = login cancelado). */
   signInProvider: (providerId: string) => Promise<ConnectionCheck | null>;
@@ -48,6 +50,11 @@ export const useSetupStore = create<SetupState>()((set, get) => ({
   saveGitProfile: async (params) => get().apply(await coreClient.saveGitProfile(params)),
   finishRepositoriesStep: async () => get().apply(await coreClient.finishRepositoriesStep()),
   connectIntegration: async (kind, baseUrl, token) => get().apply(await coreClient.connectIntegration(kind, baseUrl, token)),
+  testIntegration: async (kind) => {
+    const check = await coreClient.testIntegration(kind);
+    get().apply(check.setup);
+    return check;
+  },
   testProvider: async (providerId) => {
     const check = await coreClient.testProvider(providerId);
     get().apply(check.setup);
