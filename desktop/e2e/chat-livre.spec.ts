@@ -90,3 +90,12 @@ test('acompanhando o chat, o fim fica acima do campo mesmo quando a mensagem cre
   await growLastMessage();
   await expect.poll(distanceToEnd).toBeGreaterThan(1000);
 });
+
+test('valores em reais na mesma linha não viram fórmula; fórmula entre $$ continua', async ({ orquestra: { page } }) => {
+  await skipSetup(page);
+  await sendMessage(page, 'Venda 00100045 (R$ 48,52), Venda 00100044 (R$ 48,52) e a área $$\\pi r^2$$');
+  await expect(page.getByLabel('Respondendo')).toHaveCount(0);
+  const reply = page.getByTestId('message-list').locator('blockquote').last();
+  await expect(reply).toContainText('Venda 00100045 (R$ 48,52), Venda 00100044 (R$ 48,52) e a área');
+  await expect(reply.locator('.katex')).toHaveCount(1);
+});

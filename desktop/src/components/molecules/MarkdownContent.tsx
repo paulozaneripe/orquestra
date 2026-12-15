@@ -14,6 +14,12 @@ import { RichCodeBlock } from './rich/RichCodeBlock';
 const INLINE_IMAGE = /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,/i;
 const transformUrl = (url: string) => (INLINE_IMAGE.test(url) ? url : defaultUrlTransform(url));
 
+/**
+ * Fórmula só entre `$$`: com `$` sozinho, dois valores em reais na mesma linha ("R$ 48,52 e R$ 51,48") viravam uma
+ * fórmula, com o texto entre eles em itálico e sem espaços.
+ */
+const MATH_OPTIONS = { singleDollarTextMath: false };
+
 type CodeElement = ReactElement<{ className?: string; children?: ReactNode }>;
 
 /** Bloco ``` vira RichCodeBlock com a linguagem e o texto do código. */
@@ -26,7 +32,7 @@ function FencedBlock({ children }: { children?: ReactNode }) {
 }
 
 /**
- * Renderiza respostas de LLM: Markdown (GFM), fórmulas (KaTeX), código destacado e os blocos desenhados
+ * Renderiza respostas de LLM: Markdown (GFM), fórmulas entre `$$` (KaTeX), código destacado e os blocos desenhados
  * (diagramas, gráficos, perguntas). O HTML não é interpretado, salvo o pouco que os comentários do YouTrack e os relatos
  * usam (`remarkAllowedHtml`): cor em `<span>`, `<details>`/`<summary>`, `<br>` e ênfases.
  */
@@ -34,7 +40,7 @@ export const MarkdownContent = memo(function MarkdownContent({ content }: { cont
   return (
     <div className={classes.markdown}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath, remarkAllowedHtml]}
+        remarkPlugins={[remarkGfm, [remarkMath, MATH_OPTIONS], remarkAllowedHtml]}
         // Modelos escrevem acentos dentro de fórmulas; o KaTeX desenha e não precisa avisar no console.
         rehypePlugins={[[rehypeKatex, { strict: 'ignore' }]]}
         urlTransform={transformUrl}

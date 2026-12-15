@@ -155,7 +155,7 @@ flowchart TD
 |:---:|:---:|
 | <img src="docs/screenshots/formatos-do-chat.png" alt="Formatos do chat"> | <img src="docs/screenshots/anexos.png" alt="Anexos"> |
 
-- Markdown com tabelas, **fórmulas** (KaTeX), **código** com destaque (Shiki), **diagramas** (Mermaid e Graphviz),
+- Markdown com tabelas, **fórmulas** entre `$$` (KaTeX), **código** com destaque (Shiki), **diagramas** (Mermaid e Graphviz),
   **gráficos** (ECharts) e cartões de pergunta que o agente envia para você responder.
 - **Anexos** de imagens, PDFs e arquivos de texto, inclusive arrastando para a janela.
 - **Histórico** em SQLite: busca de texto completo, renomear, excluir e conversas longas carregadas aos poucos.
