@@ -114,11 +114,6 @@ export const panels = {
     loading: 'Lendo as alterações...',
     defaultBase: 'a branch principal',
     comparedWith: (base: string) => `comparada com ${base}`,
-    /** Aviso ao lado da branch quando o diff vem dela no repositório local, e não da cópia da tarefa. */
-    sourceNotes: {
-      branch: 'só o que foi commitado: a cópia já foi fechada',
-      branchBeforeCopy: 'só o que foi commitado: a cópia abre com o plano aprovado',
-    },
     collapseTree: 'Recolher a árvore',
     showTree: 'Mostrar a árvore',
     filesCount: (n: number) => (n === 1 ? '1 arquivo' : `${n} arquivos`),

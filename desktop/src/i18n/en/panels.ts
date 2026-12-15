@@ -111,10 +111,6 @@ export const panels: typeof Source = {
     loading: 'Reading the changes...',
     defaultBase: 'the main branch',
     comparedWith: (base: string) => `compared with ${base}`,
-    sourceNotes: {
-      branch: 'only what was committed: the copy is already closed',
-      branchBeforeCopy: 'only what was committed: the copy opens once the plan is approved',
-    },
     collapseTree: 'Hide the tree',
     showTree: 'Show the tree',
     filesCount: (n: number) => (n === 1 ? '1 file' : `${n} files`),

@@ -9,7 +9,7 @@ import {
 } from '@tabler/icons-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 
-import { changesSourceNote, fileChangeBadge, UNCOMMITTED_BADGE_COLOR } from '../../config/changes';
+import { fileChangeBadge, UNCOMMITTED_BADGE_COLOR } from '../../config/changes';
 import type { ChangedFile, RepositoryChanges } from '../../core/types';
 import { useMessages } from '../../i18n';
 import type { ConversationResourceEntry } from '../../stores/conversationResource';
@@ -118,7 +118,6 @@ function RepositoryDiff({ conversationId, repository, isLoading }: RepositoryDif
   };
   const base = repository.baseBranch ?? m.defaultBase;
   const hasCommits = repository.commits.length > 0;
-  const sourceNote = changesSourceNote(repository.source);
   return (
     <Stack gap="sm">
       <Text size="sm" c="dimmed">
@@ -127,7 +126,6 @@ function RepositoryDiff({ conversationId, repository, isLoading }: RepositoryDif
         </Text>{' '}
         · {repository.branch}
         {!hasCommits && ` ${m.comparedWith(base)}`}
-        {sourceNote && ` (${sourceNote})`}
       </Text>
       {repository.error && (
         <Alert color="orange" icon={<IconAlertCircle size={16} />}>
