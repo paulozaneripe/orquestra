@@ -15,8 +15,8 @@ use crate::domain::changes::{ChangesRange, ChangesSource, RepositoryChanges};
 use crate::domain::locale::tr;
 use crate::application::setup_service::SetupService;
 use crate::domain::repository::{
-    clone_folder, gitlab_project_path, gitlab_ssh_url, normalize_roots, work_copy_folder, LocalRepository, PlannedRepository, RepositoryRoot,
-    RunRepository, WorkCopyState,
+    clone_folder, gitlab_project_path, gitlab_ssh_url, has_git, normalize_roots, work_copy_folder, LocalRepository, PlannedRepository,
+    RepositoryRoot, RunRepository, WorkCopyState,
 };
 use crate::domain::setup::GitProfile;
 
@@ -48,13 +48,6 @@ impl GitSettings for SetupService {
 pub struct RepositoryOverview {
     pub roots: Vec<RepositoryRoot>,
     pub repositories: Vec<LocalRepository>,
-}
-
-/// Pasta com o git dentro (uma cópia tem o arquivo `.git`; um repositório, a pasta). Uma cópia que o git já largou pode
-/// ficar vazia em disco (ex.: um arquivo preso no Windows na remoção): o git rodado nela sai do repositório e só responde
-/// com a ajuda do comando.
-fn is_git_folder(folder: &Path) -> bool {
-    folder.join(".git").exists()
 }
 
 /// Intervalo mínimo entre duas buscas da mesma branch base ao ler as alterações: a leitura automática, enquanto os agentes
@@ -187,7 +180,9 @@ impl RepositoryService {
         let mut all = Vec::with_capacity(repositories.len());
         for repository in repositories {
             let base = repository.base_branch.as_deref();
-            let copy = repository.work_copy.as_deref().map(Path::new).filter(|folder| is_git_folder(folder));
+            // Uma cópia que o git já largou pode ficar em disco (pasta presa no Windows na remoção): rodado nela, o git sai do
+            // repositório e só responde com a ajuda do comando. Sem o `.git`, ela vale como fechada.
+            let copy = repository.work_copy.as_deref().map(Path::new).filter(|folder| has_git(folder));
             let local = repository.local_path.as_deref().map(Path::new).filter(|folder| folder.is_dir());
             let place = match (copy, local) {
                 // Antes de a cópia abrir, a branch de uma execução anterior já mostra o que foi commitado.

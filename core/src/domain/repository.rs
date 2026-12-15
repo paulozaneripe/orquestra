@@ -37,6 +37,11 @@ pub struct RepositoryRoot {
     pub found: bool,
 }
 
+/// Pasta com o git dentro: uma cópia tem o arquivo `.git` (que o git apaga ao remover a cópia); um repositório, a pasta.
+pub fn has_git(folder: &std::path::Path) -> bool {
+    folder.join(".git").exists()
+}
+
 /// O que acontece com a cópia isolada no fim da execução.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkCopyClose {

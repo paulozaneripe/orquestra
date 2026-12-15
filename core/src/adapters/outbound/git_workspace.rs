@@ -12,7 +12,7 @@ use crate::domain::changes::{
     parse_commit_log, parse_unified_diff, uncommitted_paths, untracked_file, untracked_paths, BranchCommit, ChangedFile, COMMIT_LOG_FORMAT, MAX_UNTRACKED_BYTES,
 };
 use crate::domain::locale::{locale, tr, Locale};
-use crate::domain::repository::{WorkCopyClose, WORK_COPIES_FOLDER};
+use crate::domain::repository::{has_git, WorkCopyClose, WORK_COPIES_FOLDER};
 
 /// Até onde a varredura desce a partir de cada pasta raiz (`raiz/grupo/sistema/repositorio` = 3).
 const MAX_DEPTH: usize = 4;
@@ -247,13 +247,26 @@ impl RepositoryWorkspace for GitRepositoryWorkspace {
         if !folder.exists() {
             return Ok(WorkCopyClose::Removed);
         }
-        let changes = git(folder, &["status", "--porcelain"], env, NETWORK_TIMEOUT).await?;
-        if !changes.is_empty() {
-            return Ok(WorkCopyClose::KeptWithChanges);
-        }
         let repository = Path::new(repository);
-        git(repository, &["worktree", "remove", &folder.display().to_string()], env, NETWORK_TIMEOUT).await?;
-        git(repository, &["worktree", "prune"], env, QUICK_TIMEOUT).await?;
+        if has_git(folder) {
+            let changes = git(folder, &["status", "--porcelain"], env, NETWORK_TIMEOUT).await?;
+            if !changes.is_empty() {
+                return Ok(WorkCopyClose::KeptWithChanges);
+            }
+            let path = folder.display().to_string();
+            let removed = git(repository, &["worktree", "remove", path.as_str()], env, NETWORK_TIMEOUT).await;
+            let _ = git(repository, &["worktree", "prune"], env, QUICK_TIMEOUT).await;
+            // No Windows, um processo com a pasta aberta (build, terminal, Explorer) impede o git de apagar a pasta depois de
+            // ele já ter tirado os arquivos e o registro da cópia: sem o `.git`, a cópia saiu, e só a pasta ficou para trás.
+            if let Err(error) = removed {
+                if has_git(folder) {
+                    return Err(error);
+                }
+            }
+        }
+        // Sobra de uma remoção que não terminou (às vezes vazia): sai agora, se nada mais a prender.
+        let _ = git(repository, &["worktree", "prune"], env, QUICK_TIMEOUT).await;
+        let _ = std::fs::remove_dir_all(folder);
         // A pasta `.orquestra` sai junto quando fica vazia (só apaga pasta vazia).
         if let Some(copies) = folder.parent() {
             let _ = std::fs::remove_dir(copies);
@@ -454,6 +467,12 @@ mod tests {
         assert_eq!(workspace.close_work_copy(repository.to_str().unwrap(), &folder, &profile).await, Ok(WorkCopyClose::Removed));
         assert!(!folder.exists() && !folder.parent().unwrap().exists(), "a cópia sai, e a pasta das cópias vazia também");
         assert!(has_ref(&repository, "refs/heads/feature/CLOUD-1").await, "a branch fica");
+
+        // Remoção que não terminou: o git já tirou a cópia, mas a pasta ficou (vazia ou com sobras presas no Windows).
+        let leftover = base.join(WORK_COPIES_FOLDER).join("app-sobra");
+        std::fs::create_dir_all(leftover.join("target")).unwrap();
+        assert_eq!(workspace.close_work_copy(repository.to_str().unwrap(), &leftover, &profile).await, Ok(WorkCopyClose::Removed));
+        assert!(!leftover.exists(), "a sobra sai no fechamento");
 
         // A branch que já existe (no repositório ou só no remote) é usada em vez de criada.
         let again = base.join("copias").join("app-2");
