@@ -1,0 +1,26 @@
+/* Mensagens na fila, acima do campo de mensagem, no mesmo estilo da faixa de ações da execução. */
+.list {
+  margin-bottom: 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--o-border);
+  background: var(--o-surface);
+}
+
+.header {
+  color: var(--o-text-dimmed);
+}
+
+.item {
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  color: var(--o-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

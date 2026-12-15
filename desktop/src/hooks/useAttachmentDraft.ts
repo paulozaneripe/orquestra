@@ -37,6 +37,10 @@ export interface AttachmentDraft {
   remove: (localId: string) => void;
   /** Tira do compositor os anexos que foram com a mensagem. */
   markSent: (sent: AttachmentInfo[]) => void;
+  /** Tira todos do compositor, sem descartar nem apagar a miniatura (a mensagem foi para a fila e leva os anexos). */
+  takeAll: () => DraftAttachment[];
+  /** Devolve ao compositor anexos que saíram com `takeAll` (a mensagem da fila voltou para ser editada). */
+  restore: (restored: DraftAttachment[]) => void;
 }
 
 let nextLocalId = 0;
@@ -121,6 +125,19 @@ export function useAttachmentDraft(): AttachmentDraft {
     setItems((list) => list.filter((i) => !(i.info && sentIds.has(i.info.id))));
   }, []);
 
+  const takeAll = useCallback(() => {
+    const taken = itemsRef.current;
+    itemsRef.current = [];
+    setItems([]);
+    return taken;
+  }, []);
+
+  const restore = useCallback((restored: DraftAttachment[]) => {
+    if (restored.length === 0) return;
+    itemsRef.current = [...itemsRef.current, ...restored];
+    setItems((list) => [...list, ...restored]);
+  }, []);
+
   // Miniaturas que ficaram no compositor ao fechar a tela (as enviadas já saíram da lista).
   useEffect(
     () => () => {
@@ -131,5 +148,5 @@ export function useAttachmentDraft(): AttachmentDraft {
 
   const readyAttachments = items.flatMap((i) => (i.status === 'ready' && i.info ? [i.info] : []));
   const isBlocked = items.some((i) => i.status !== 'ready');
-  return { items, readyAttachments, isBlocked, addFiles, remove, markSent };
+  return { items, readyAttachments, isBlocked, addFiles, remove, markSent, takeAll, restore };
 }

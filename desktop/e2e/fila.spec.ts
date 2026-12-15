@@ -90,3 +90,23 @@ test('o agente escolhido no "Para:" fica gravado na conversa para as próximas m
     await reopened.app.close();
   }
 });
+
+test('mensagem na fila de mensagens espera a aprovação do plano e sai quando a execução termina', async ({ orquestra: { page } }) => {
+  await sendMessage(page, 'Crie uma função que valide CPF, com testes');
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'running');
+  await sendMessage(page, 'Depois, documente a função no README');
+  const queued = page.getByTestId('queued-messages');
+  await expect(page.getByTestId('queued-message')).toHaveCount(1);
+
+  // Parada no plano: a mensagem não vira a resposta ao plano.
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingPlanApproval');
+  await expect(queued).toHaveAttribute('data-hold', 'decision');
+  await page.getByTestId('approve-plan').click();
+
+  // Execução aprovada: a mensagem sai sozinha logo depois do veredito e começa outra execução, que para no plano dela.
+  await expect(queued).toHaveCount(0, { timeout: 60_000 });
+  const list = page.getByTestId('message-list');
+  await expect(list.getByText('Depois, documente a função no README')).toBeVisible();
+  await expect(list.getByText('Implementação aprovada pelo painel')).toBeVisible();
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingPlanApproval');
+});

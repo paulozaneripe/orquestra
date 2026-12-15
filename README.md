@@ -160,6 +160,10 @@ flowchart TD
 - **Anexos** de imagens, PDFs e arquivos de texto, inclusive arrastando para a janela.
 - **Histórico** em SQLite: busca de texto completo, renomear, excluir e conversas longas carregadas aos poucos.
 - Streaming das respostas e botão de parar. Embaixo da resposta em andamento, uma linha mostra há quanto tempo a IA trabalha, os tokens gerados (no Claude Code) e o que ela está fazendo (pensando, lendo um arquivo, rodando um comando).
+- **Fila de mensagens:** o que você envia enquanto a IA trabalha (no chat livre ou numa fila de agentes) fica numa fila
+  acima do campo e sai sozinho quando a resposta termina, uma mensagem por vez. **Enviar agora** interrompe a resposta e
+  manda na hora; editar devolve o texto ao campo. Se a resposta for interrompida, falhar ou a execução parar esperando você
+  (plano, bloqueio), a fila só sai com Enviar agora.
 
 ### 🔌 Ferramentas e aprovações
 

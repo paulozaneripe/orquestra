@@ -29,7 +29,7 @@ interface ComposerProps {
   recipient?: ReactNode;
 }
 
-/** Compositor de mensagens: Enter envia, Shift+Enter quebra linha. Arquivos entram pelo menu, colando ou arrastando. */
+/** Compositor de mensagens: Enter envia (durante a resposta, põe na fila), Shift+Enter quebra linha. Arquivos entram pelo menu, colando ou arrastando. */
 export function Composer({
   value,
   onChange,
@@ -53,7 +53,9 @@ export function Composer({
   const canWrite = isCoreOnline && !isLocked;
 
   const hasContent = value.trim().length > 0 || attachments.length > 0;
-  const canSubmit = canWrite && hasContent && !isAttachmentBlocked && !isStreaming;
+  // Durante a resposta, enviar põe a mensagem na fila (sai quando a resposta terminar).
+  const canSubmit = canWrite && hasContent && !isAttachmentBlocked;
+  const sendLabel = isStreaming ? m.chat.composer.queueMessage : m.chat.composer.sendMessage;
 
   useEffect(() => {
     if (autoFocus && !isLocked) textareaRef.current?.focus();
@@ -133,34 +135,40 @@ export function Composer({
           <ChatContextChip />
           {recipient}
         </Group>
-        {isStreaming ? (
-          <Tooltip label={m.chat.composer.stopResponse} withArrow>
-            <ActionIcon
-              radius="xl"
-              size={36}
-              variant="filled"
-              color="dark"
-              className={classes.sendButton}
-              onClick={onStop}
-              aria-label={m.chat.composer.stopResponse}
-            >
-              <IconPlayerStopFilled size={16} />
-            </ActionIcon>
-          </Tooltip>
-        ) : (
-          <ActionIcon
-            radius="xl"
-            size={36}
-            variant="filled"
-            className={classes.sendButton}
-            disabled={!canSubmit}
-            onClick={onSubmit}
-            aria-label={m.chat.composer.sendMessage}
-            data-testid="send-button"
-          >
-            <IconArrowUp size={20} stroke={2.4} />
-          </ActionIcon>
-        )}
+        <Group gap={8} wrap="nowrap">
+          {(!isStreaming || hasContent) && (
+            <Tooltip label={sendLabel} withArrow disabled={!isStreaming}>
+              <ActionIcon
+                radius="xl"
+                size={36}
+                variant="filled"
+                className={classes.sendButton}
+                disabled={!canSubmit}
+                onClick={onSubmit}
+                aria-label={sendLabel}
+                data-testid="send-button"
+              >
+                <IconArrowUp size={20} stroke={2.4} />
+              </ActionIcon>
+            </Tooltip>
+          )}
+          {isStreaming && (
+            <Tooltip label={m.chat.composer.stopResponse} withArrow>
+              <ActionIcon
+                radius="xl"
+                size={36}
+                variant="filled"
+                color="dark"
+                className={classes.sendButton}
+                onClick={onStop}
+                aria-label={m.chat.composer.stopResponse}
+                data-testid="stop-button"
+              >
+                <IconPlayerStopFilled size={16} />
+              </ActionIcon>
+            </Tooltip>
+          )}
+        </Group>
       </Group>
     </Box>
   );

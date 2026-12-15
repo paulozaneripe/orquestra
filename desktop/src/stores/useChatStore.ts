@@ -17,6 +17,7 @@ import type {
 import { messages } from '../i18n';
 import { errorMessage } from '../utils/errors';
 import { useCoreStore } from './useCoreStore';
+import { discardConversationQueue } from './useQueuedMessagesStore';
 import { useRunOverviewStore } from './useRunOverviewStore';
 import { useSettingsStore } from './useSettingsStore';
 import { useToolStore } from './useToolStore';
@@ -389,6 +390,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
     deleteConversation: async (conversationId) => {
       await coreClient.deleteConversation(conversationId);
       useSettingsStore.getState().forgetRecipientChoice(conversationId);
+      discardConversationQueue(conversationId);
       set((s) => ({
         conversations: s.conversations.filter((c) => c.id !== conversationId),
         messagesByConversation: withoutKey(s.messagesByConversation, conversationId),

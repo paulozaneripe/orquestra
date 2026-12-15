@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 
 import { CHANGES_POLL_MS } from '../../config/changes';
 import { CONVERSATION_VIEW_EMPTY, type ConversationView } from '../../config/conversationRail';
+import { queuedMessagesHold } from '../../config/queuedMessages';
 import { afterRecipientFor, messageRecipients, recipientAgentIds } from '../../config/orchestration';
 import type { DevIaReviewChatDraft } from '../../config/task';
 import type { AfterRecipient, AgentProfile, RunStatus } from '../../core/types';
@@ -12,6 +13,7 @@ import { useConversationMergeRequests } from '../../hooks/useConversationMergeRe
 import { useConversationResource } from '../../hooks/useConversationResource';
 import { actsOnlyOnPublish, resolveQueueAgents, splitAtPublisher, useCurrentQueue } from '../../hooks/useCurrentQueue';
 import { useFileDrop } from '../../hooks/useFileDrop';
+import { useQueuedMessageSender } from '../../hooks/useQueuedMessageSender';
 import { useMessages, type Messages } from '../../i18n';
 import {
   selectActiveMessages,
@@ -22,16 +24,25 @@ import {
 } from '../../stores/useChatStore';
 import { useChangesStore } from '../../stores/useChangesStore';
 import { useCoreStore } from '../../stores/useCoreStore';
+import {
+  discardQueuedMessage,
+  enqueueMessage,
+  requestSendNow,
+  takeQueuedMessage,
+  type QueuedMessage,
+} from '../../stores/useQueuedMessagesStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { useTaskStore } from '../../stores/useTaskStore';
 import { useUiStore } from '../../stores/useUiStore';
 import { changesUnavailableReason, taskUnavailableReason } from '../../utils/conversationRail';
 import { uncommittedCount } from '../../utils/diff';
 import { conversationPipelineSignal } from '../../utils/mergeRequests';
+import { rememberAttachmentObjectUrl } from '../../utils/attachments';
 import { notifyError } from '../../utils/notify';
 import { failedAgentId } from '../../utils/runProgress';
 import { ConversationRail } from '../molecules/ConversationRail';
 import { FileDropOverlay } from '../molecules/FileDropOverlay';
+import { QueuedMessageList } from '../molecules/QueuedMessageList';
 import { QueueRail } from '../molecules/QueueRail';
 import { ResumeRecipientMenu } from '../molecules/ResumeRecipientMenu';
 import { RunActionStrip } from '../molecules/RunActionStrip';
@@ -196,8 +207,43 @@ export function ChatPage() {
     focusComposerEnd();
   }, [composerPrefill]);
 
+  // Mensagens escritas enquanto a IA trabalha: saem quando a resposta termina, como se o usuário enviasse naquela hora
+  // (com o "Para:" de então), ou na hora com "Enviar agora", que interrompe a resposta.
+  const queuedHold = queuedMessagesHold(isStreaming, run?.status, messages.at(-1));
+  const sendQueued = async (queued: QueuedMessage) => {
+    const infos = queued.attachments.flatMap((attachment) => (attachment.info ? [attachment.info] : []));
+    const isSent = await sendMessage(queued.text, infos, recipient?.id, recipient && after);
+    if (isSent) {
+      for (const attachment of queued.attachments) {
+        if (attachment.info && attachment.previewUrl) rememberAttachmentObjectUrl(attachment.info.id, attachment.previewUrl);
+      }
+    }
+    return isSent;
+  };
+  const { queued } = useQueuedMessageSender({
+    conversationId: activeConversationId,
+    hold: queuedHold,
+    send: sendQueued,
+    cancel: cancelActive,
+  });
+  // Editar: o texto volta para o campo (abaixo do que já estava escrito) e os anexos também.
+  const editQueued = (id: string) => {
+    if (!activeConversationId) return;
+    const message = takeQueuedMessage(activeConversationId, id);
+    if (!message) return;
+    setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${message.text}` : message.text));
+    attachments.restore(message.attachments);
+    focusComposerEnd();
+  };
+
   // O texto sai do compositor na hora; se o núcleo recusar, volta (e os anexos ficam até o envio dar certo).
+  // Durante a resposta, a mensagem vai para a fila com os anexos.
   const submit = async () => {
+    if (isStreaming && activeConversationId) {
+      enqueueMessage(activeConversationId, draft.trim(), attachments.takeAll());
+      setDraft('');
+      return;
+    }
     const content = draft;
     const sent = attachments.readyAttachments;
     setDraft('');
@@ -223,6 +269,15 @@ export function ChatPage() {
           onDismissBlocker={() => void dismissBlocker()}
           failedAgentId={failedAgent}
           onResume={() => void resumeRun()}
+        />
+      )}
+      {activeConversationId && (
+        <QueuedMessageList
+          messages={queued}
+          hold={queuedHold}
+          onSendNow={(id) => requestSendNow(activeConversationId, id)}
+          onEdit={editQueued}
+          onRemove={(id) => discardQueuedMessage(activeConversationId, id)}
         />
       )}
       <div ref={composerSlotRef} className={hasMessages ? classes.composerSlot : undefined}>
