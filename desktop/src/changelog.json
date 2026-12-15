@@ -1,0 +1,120 @@
+[
+  {
+    "version": "0.1.12",
+    "date": "2026-12-15",
+    "features": [
+      {
+        "pt-BR": "**Novidades depois de atualizar.** Ao abrir uma versão nova, uma janela mostra o que veio nela (e nas versões que você pulou), separado em novas funcionalidades, melhorias e correções. O histórico fica em Configurações → Sobre → **Ver novidades**.",
+        "en": "**What's new after updating.** When a new version opens, a window shows what it brought (and the versions you skipped), split into new features, improvements and fixes. The history stays in Settings → About → **See what's new**."
+      }
+    ],
+    "improvements": [
+      {
+        "pt-BR": "A aba Alterações não mostra mais o aviso \"só o que foi commitado\" ao lado da branch.",
+        "en": "The Changes tab no longer shows the \"only what was committed\" note next to the branch."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "**Cópia isolada presa no Windows.** Quando um processo ainda segurava a pasta da cópia no fim da execução (build, terminal, Explorer), ela ficava vazia em disco e contava como aberta. Agora a cópia que o git já removeu conta como fechada, e a pasta que sobrou sai no fechamento.",
+        "en": "**Isolated copy held on Windows.** When a process still held the copy's folder at the end of a run (build, terminal, Explorer), it was left empty on disk and still counted as open. Now a copy git has already removed counts as closed, and the leftover folder goes away when closing."
+      }
+    ]
+  },
+  {
+    "version": "0.1.11",
+    "date": "2026-12-15",
+    "features": [
+      {
+        "pt-BR": "**Fila de mensagens.** O que você envia enquanto a IA trabalha fica numa fila acima do campo e sai sozinho quando a resposta termina, uma mensagem por vez. **Enviar agora** interrompe a resposta e manda na hora; também dá para editar e remover. Se a resposta for interrompida, falhar ou a execução parar esperando você, a fila só sai com Enviar agora.",
+        "en": "**Message queue.** What you send while the AI works goes into a queue above the input and is sent on its own when the response ends, one message at a time. **Send now** interrupts the response and sends it right away; you can also edit and remove. If the response is interrupted, fails or the run stops waiting for you, the queue only goes out with Send now."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "A aba Alterações não mostra mais o erro \"git -c: --output <file>\" quando a pasta da cópia isolada fica sem git.",
+        "en": "The Changes tab no longer shows the \"git -c: --output <file>\" error when the isolated copy's folder is left without git."
+      }
+    ]
+  },
+  {
+    "version": "0.1.10",
+    "date": "2026-12-15",
+    "fixes": [
+      {
+        "pt-BR": "**Valores em reais não viram fórmula.** Dois valores na mesma linha (\"R$ 48,52 ... R$ 48,52\") viravam uma fórmula, em itálico e sem espaços. Agora só o que está entre `$$` é fórmula.",
+        "en": "**Money values no longer turn into formulas.** Two values on the same line (\"$48.52 ... $48.52\") became a formula, in italics and without spaces. Now only what is between `$$` is a formula."
+      }
+    ]
+  },
+  {
+    "version": "0.1.9",
+    "date": "2026-12-14",
+    "fixes": [
+      {
+        "pt-BR": "**A aba Alterações compara com a versão mais nova da branch alvo.** Ela busca a branch alvo no GitLab antes de comparar (no máximo a cada 30 segundos): depois do merge do MR, sobra só o que ainda não foi commitado.",
+        "en": "**The Changes tab compares with the newest target branch.** It fetches the target branch from GitLab before comparing (at most every 30 seconds): after the MR is merged, only what is not committed yet remains."
+      }
+    ]
+  },
+  {
+    "version": "0.1.8",
+    "date": "2026-12-14",
+    "fixes": [
+      {
+        "pt-BR": "**O fim da conversa não fica atrás do campo de mensagem.** Acompanhando o chat, o fim continua visível também quando a resposta cresce sem mensagem nova (ferramentas, blocos de código, imagens).",
+        "en": "**The end of the conversation no longer hides behind the input.** While following the chat, the end stays visible even when the response grows without a new message (tools, code blocks, images)."
+      }
+    ]
+  },
+  {
+    "version": "0.1.7",
+    "date": "2026-12-14",
+    "features": [
+      {
+        "pt-BR": "**Branch atrás da alvo, na aba MRs.** Cada MR aberto diz quantos commits a branch da tarefa está atrás da branch alvo, com o botão **Pedir sincronização**, que leva o pedido ao chat para o Publicador (com volta). Com mais de um MR atrasado, um botão pede todos.",
+        "en": "**Branch behind the target, in the MRs tab.** Each open MR shows how many commits the task branch is behind the target branch, with an **Ask to sync** button that takes the request to the chat, for the Publisher (with return). With more than one MR behind, one button asks for all of them."
+      }
+    ]
+  },
+  {
+    "version": "0.1.6",
+    "date": "2026-12-14",
+    "features": [
+      {
+        "pt-BR": "**Atualização e tema já na configuração inicial.** O cabeçalho do passo a passo tem um botão para procurar uma versão nova e o menu de tema, à direita do idioma.",
+        "en": "**Updates and theme in the initial setup.** The setup header has a button to check for a new version and the theme menu, to the right of the language."
+      }
+    ]
+  },
+  {
+    "version": "0.1.5",
+    "date": "2026-12-14",
+    "features": [
+      {
+        "pt-BR": "**O \"Para:\" fica gravado na conversa.** O agente escolhido vale nas próximas mensagens, também depois de fechar e abrir o app.",
+        "en": "**The \"To:\" choice is saved in the conversation.** The chosen agent applies to the next messages, even after closing and opening the app."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "Agentes postos na fila depois da publicação também recebem as mensagens sobre ela.",
+        "en": "Agents added to the queue after publishing also receive the messages about it."
+      }
+    ]
+  },
+  {
+    "version": "0.1.4",
+    "date": "2026-12-14",
+    "fixes": [
+      {
+        "pt-BR": "O Publicador e os agentes depois dele continuam alcançáveis depois de um pedido interrompido.",
+        "en": "The Publisher and the agents after it stay reachable after an interrupted request."
+      },
+      {
+        "pt-BR": "Aviso claro quando a branch está aberta em outra pasta, em vez do erro do git.",
+        "en": "A clear notice when the branch is open in another folder, instead of git's error."
+      }
+    ]
+  }
+]

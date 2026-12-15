@@ -13,13 +13,16 @@ import {
   IconPlugConnected,
   IconPlus,
   IconRobot,
+  IconSparkles,
   IconUserCheck,
 } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 
+import { CHANGELOG } from '../../config/changelog';
 import { useCoreStore } from '../../stores/useCoreStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { useSetupStore } from '../../stores/useSetupStore';
+import { useWhatsNewStore } from '../../stores/useWhatsNewStore';
 import { selectIsStackedEditorOpen, useUiStore, type SettingsTab } from '../../stores/useUiStore';
 import { THEMES } from '../../theme/themes';
 import { Logo } from '../atoms/Logo';
@@ -247,6 +250,15 @@ function AboutPanel() {
           ))}
         </Table.Tbody>
       </Table>
+      <Button
+        variant="light"
+        leftSection={<IconSparkles size={16} />}
+        w="fit-content"
+        onClick={() => useWhatsNewStore.getState().open(CHANGELOG, 'history')}
+        data-testid="open-whats-new"
+      >
+        {m.app.whatsNew.openHistory}
+      </Button>
       <Section title={m.app.updates.sectionTitle}>
         <UpdateSection />
       </Section>

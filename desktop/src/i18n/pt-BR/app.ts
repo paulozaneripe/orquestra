@@ -7,6 +7,15 @@ export const app = {
     reloading: 'Trocando o idioma...',
     saveFailed: 'Falha ao trocar o idioma',
   },
+  whatsNew: {
+    title: (version: string) => `Novidades da versão ${version}`,
+    historyTitle: 'Novidades do Orquestra',
+    skippedVersions: (count: number) => `Inclui as ${count} versões desde a última que você abriu.`,
+    version: (version: string, date: string) => `Versão ${version} · ${date}`,
+    sections: { features: 'Novas funcionalidades', improvements: 'Melhorias', fixes: 'Correções' },
+    close: 'Entendi',
+    openHistory: 'Ver novidades',
+  },
   shortcuts: {
     title: 'Atalhos de teclado',
     newConversation: 'Novo chat no mesmo modo (fila ou chat livre)',

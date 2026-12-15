@@ -1,11 +1,9 @@
-import { getDefaultZIndex, Group, Kbd, Modal, Stack, Table, Text } from '@mantine/core';
+import { Group, Kbd, Modal, Stack, Table, Text } from '@mantine/core';
 
+import { OVER_MODAL_Z_INDEX } from '../../config/layout';
 import { SHORTCUTS } from '../../config/shortcuts';
 import { useMessages } from '../../i18n';
 import { useShortcutHelpStore } from '../../stores/useShortcutHelpStore';
-
-/** Uma camada acima dos outros modais, que usam a camada padrão. */
-const SHORTCUTS_MODAL_Z_INDEX = getDefaultZIndex('modal') + 1;
 
 /** Lista dos atalhos de teclado (Ctrl+/), montada da mesma lista que registra os atalhos. */
 export function ShortcutsModal() {
@@ -20,7 +18,7 @@ export function ShortcutsModal() {
       title={m.app.shortcuts.title}
       size="md"
       centered
-      zIndex={SHORTCUTS_MODAL_Z_INDEX}
+      zIndex={OVER_MODAL_Z_INDEX}
       data-testid="shortcuts-modal"
     >
       <Stack gap="sm">

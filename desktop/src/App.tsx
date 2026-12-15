@@ -3,12 +3,14 @@ import { Notifications } from '@mantine/notifications';
 import { useEffect, useMemo } from 'react';
 
 import { ShortcutsModal } from './components/organisms/ShortcutsModal';
+import { WhatsNewModal } from './components/organisms/WhatsNewModal';
 import { ChatPage } from './components/pages/ChatPage';
 import { SetupPage } from './components/pages/SetupPage';
 import { coreClient } from './core/coreClient';
 import { useAppShortcuts } from './hooks/useAppShortcuts';
 import { useCoreConnection } from './hooks/useCoreConnection';
 import { useUpdateNotice } from './hooks/useUpdateNotice';
+import { useWhatsNew } from './hooks/useWhatsNew';
 import { useCoreStore } from './stores/useCoreStore';
 import { selectShowSetup, useSetupStore } from './stores/useSetupStore';
 import { useSettingsStore } from './stores/useSettingsStore';
@@ -30,6 +32,7 @@ export function App() {
   useCoreConnection();
   useAppShortcuts();
   useUpdateNotice();
+  useWhatsNew();
 
   // Mantém os botões nativos da janela (titleBarOverlay) com as cores do tema.
   useEffect(() => {
@@ -40,6 +43,7 @@ export function App() {
     <MantineProvider theme={mantineTheme} cssVariablesResolver={cssVariablesResolver} forceColorScheme={definition.scheme}>
       <Notifications position="top-right" />
       <ShortcutsModal />
+      <WhatsNewModal />
       {isLoadingSetup ? (
         <Center h="100%">
           <Loader size="sm" />

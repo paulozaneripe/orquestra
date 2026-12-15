@@ -75,3 +75,9 @@ export function formatDuration(milliseconds: number): string {
   const rest = minutes % 60;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
+
+/** Dia do calendário (`2026-12-15`), por extenso no idioma do app, sem o fuso mudar o dia. */
+export function formatCalendarDay(day: string): string {
+  const [year, month, date] = day.split('-').map(Number);
+  return new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'long' }).format(new Date(year, month - 1, date));
+}

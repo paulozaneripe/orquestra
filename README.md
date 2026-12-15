@@ -248,6 +248,9 @@ flowchart TD
 - **Instalador e atualização automática:** instalador NSIS por usuário, sem pedir administrador. O app instalado procura
   versões novas nas Releases do GitHub ao abrir e a cada 4 horas, baixa em segundo plano e oferece
   **Reiniciar e atualizar** (ou instala ao fechar). A situação aparece em Configurações > Sobre.
+- **Novidades depois de atualizar:** a primeira abertura de uma versão nova mostra o que veio nela (e nas versões
+  puladas), separado em novas funcionalidades, melhorias e correções. O histórico fica em Configurações > Sobre >
+  **Ver novidades**.
 
 ---
 
@@ -369,10 +372,13 @@ As versões seguintes chegam sozinhas pela atualização automática.
 
 ### Publicar uma versão
 
-1. Suba a versão em `desktop/package.json` (ex.: `0.2.0`) e faça o commit.
-2. Crie e envie a tag: `git tag v0.2.0` e `git push origin v0.2.0`.
-3. O workflow **Release** confere a tag com a versão, gera o instalador e publica a Release no GitHub. Os apps instalados
+1. Escreva o que a versão traz em `desktop/src/changelog.json` (em português e inglês): é a fonte da janela de novidades
+   e das notas da Release.
+2. Suba a versão em `desktop/package.json` (ex.: `0.2.0`) e faça o commit.
+3. Crie e envie a tag: `git tag v0.2.0` e `git push origin v0.2.0`.
+4. O workflow **Release** confere a tag com a versão, gera o instalador e publica a Release no GitHub. Os apps instalados
    encontram a versão nova sozinhos.
+5. As notas da Release saem do changelog: `node scripts/release-notes.mjs 0.2.0` (na pasta `desktop`).
 
 ---
 

@@ -8,6 +8,15 @@ export const app: typeof Source = {
     reloading: 'Switching the language...',
     saveFailed: 'Could not switch the language',
   },
+  whatsNew: {
+    title: (version: string) => `What's new in version ${version}`,
+    historyTitle: "What's new in Orquestra",
+    skippedVersions: (count: number) => `Includes the ${count} versions since the last one you opened.`,
+    version: (version: string, date: string) => `Version ${version} · ${date}`,
+    sections: { features: 'New features', improvements: 'Improvements', fixes: 'Fixes' },
+    close: 'Got it',
+    openHistory: "See what's new",
+  },
   shortcuts: {
     title: 'Keyboard shortcuts',
     newConversation: 'New chat in the same mode (queue or free chat)',

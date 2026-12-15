@@ -29,6 +29,9 @@ interface SettingsState {
   permissionMode: PermissionMode;
   /** "Para:" escolhido em cada conversa de fila (pelo id): vale nas próximas mensagens, até escolher outro ou o pedido novo. */
   recipientChoices: Record<string, RecipientChoice>;
+  /** Última versão do app cujas novidades foram mostradas (ou instalada pela configuração inicial); `null` antes disso. */
+  lastSeenVersion: string | null;
+  markVersionSeen: (version: string) => void;
   setTheme: (themeId: string) => void;
   toggleSidebar: () => void;
   toggleChangesTree: () => void;
@@ -66,6 +69,8 @@ export const useSettingsStore = create<SettingsState>()(
       effort: DEFAULT_EFFORT,
       permissionMode: DEFAULT_PERMISSION_MODE,
       recipientChoices: {},
+      lastSeenVersion: null,
+      markVersionSeen: (lastSeenVersion) => set({ lastSeenVersion }),
       setTheme: (themeId) => set({ themeId }),
       toggleSidebar: () => set((s) => ({ isSidebarOpen: !s.isSidebarOpen })),
       toggleChangesTree: () => set((s) => ({ isChangesTreeOpen: !s.isChangesTreeOpen })),
@@ -108,6 +113,7 @@ export const useSettingsStore = create<SettingsState>()(
         effort,
         permissionMode,
         recipientChoices,
+        lastSeenVersion,
       }) => ({
         themeId,
         isSidebarOpen,
@@ -118,6 +124,7 @@ export const useSettingsStore = create<SettingsState>()(
         effort,
         permissionMode,
         recipientChoices,
+        lastSeenVersion,
       }),
     },
   ),
