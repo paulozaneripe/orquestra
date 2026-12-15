@@ -50,6 +50,13 @@ pub struct RepositoryOverview {
     pub repositories: Vec<LocalRepository>,
 }
 
+/// Pasta com o git dentro (uma cópia tem o arquivo `.git`; um repositório, a pasta). Uma cópia que o git já largou pode
+/// ficar vazia em disco (ex.: um arquivo preso no Windows na remoção): o git rodado nela sai do repositório e só responde
+/// com a ajuda do comando.
+fn is_git_folder(folder: &Path) -> bool {
+    folder.join(".git").exists()
+}
+
 /// Intervalo mínimo entre duas buscas da mesma branch base ao ler as alterações: a leitura automática, enquanto os agentes
 /// trabalham, e cliques seguidos em Atualizar não vão ao GitLab a cada poucos segundos.
 const BASE_FETCH_INTERVAL: Duration = Duration::from_secs(30);
@@ -180,7 +187,7 @@ impl RepositoryService {
         let mut all = Vec::with_capacity(repositories.len());
         for repository in repositories {
             let base = repository.base_branch.as_deref();
-            let copy = repository.work_copy.as_deref().map(Path::new).filter(|folder| folder.is_dir());
+            let copy = repository.work_copy.as_deref().map(Path::new).filter(|folder| is_git_folder(folder));
             let local = repository.local_path.as_deref().map(Path::new).filter(|folder| folder.is_dir());
             let place = match (copy, local) {
                 // Antes de a cópia abrir, a branch de uma execução anterior já mostra o que foi commitado.
@@ -417,7 +424,11 @@ pub(crate) mod tests {
         let dir = std::env::temp_dir().join(format!("orquestra-changes-{}", uuid::Uuid::new_v4()));
         let (local, copy) = (dir.join("caixa"), dir.join(".orquestra").join("caixa-1"));
         std::fs::create_dir_all(&copy).unwrap();
+        std::fs::write(copy.join(".git"), "gitdir: x").unwrap();
         std::fs::create_dir_all(&local).unwrap();
+        // Cópia que o git largou, com a pasta vazia ainda em disco.
+        let emptied_copy = dir.join(".orquestra").join("vazia");
+        std::fs::create_dir_all(&emptied_copy).unwrap();
         let repository = |state: WorkCopyState, copy_folder: Option<&Path>| RunRepository {
             project: "cloud/caixa".into(),
             branch: "feature/CLOUD-1".into(),
@@ -433,6 +444,7 @@ pub(crate) mod tests {
                 &[
                     repository(WorkCopyState::KeptWithChanges, Some(&copy)),
                     repository(WorkCopyState::Removed, Some(&removed_copy)),
+                    repository(WorkCopyState::Open, Some(&emptied_copy)),
                     repository(WorkCopyState::Pending, None),
                     RunRepository { branch: "feature/CLOUD-2".into(), ..repository(WorkCopyState::Pending, None) },
                 ],
@@ -445,10 +457,11 @@ pub(crate) mod tests {
             vec![
                 (ChangesSource::WorkCopy, true, false),
                 (ChangesSource::Branch, false, false),
+                (ChangesSource::Branch, false, false),
                 (ChangesSource::BranchBeforeCopy, false, false),
                 (ChangesSource::Unavailable, false, true)
             ],
-            "antes de a cópia abrir, a branch que já existe; sem ela, o aviso"
+            "pasta da cópia vazia vale como cópia que saiu; antes de a cópia abrir, a branch que já existe; sem ela, o aviso"
         );
         assert_eq!(found[1].files[0].path, local.display().to_string(), "sem a cópia, o diff é no repositório local");
         assert_eq!(found[0].commits.len(), 2);
@@ -471,6 +484,7 @@ pub(crate) mod tests {
         let dir = std::env::temp_dir().join(format!("orquestra-base-{}", uuid::Uuid::new_v4()));
         let copy = dir.join(".orquestra").join("caixa-1");
         std::fs::create_dir_all(&copy).unwrap();
+        std::fs::write(copy.join(".git"), "gitdir: x").unwrap();
         let repository = |base: Option<&str>| RunRepository {
             project: "cloud/caixa".into(),
             branch: "feature/CLOUD-1".into(),
