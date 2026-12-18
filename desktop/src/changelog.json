@@ -6,6 +6,14 @@
       {
         "pt-BR": "A modal de Configurações ficou mais compacta: na aba Integrações MCP, cabem as três integrações conectadas, e o Confirmar remoção de um servidor aparece inteiro.",
         "en": "The Settings dialog is more compact: in the MCP integrations tab, the three connected integrations fit, and a server's Confirm removal shows in full."
+      },
+      {
+        "pt-BR": "O botão de apagar um comentário na aba Tarefa fica vermelho ao passar o mouse, como os outros botões de remover.",
+        "en": "The button to delete a comment in the Task tab turns red on hover, like the other remove buttons."
+      },
+      {
+        "pt-BR": "Na aba MRs, o pedido de sincronização das branches aparece só em Abertos e Todos.",
+        "en": "In the MRs tab, the branch sync request shows only under Open and All."
       }
     ]
   },
