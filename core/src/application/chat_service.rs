@@ -978,7 +978,7 @@ mod tests {
                 requires_account: false,
                 models: [
                     "aprova", "reprova", "muda", "falha", "espera", "planeja", "confere", "bloqueia", "decide", "resolve", "pronto", "amplia",
-                    "precisa",
+                    "precisa", "publica",
                 ]
                     .iter().map(|id| ModelInfo::new(id, id)).collect(),
             }
@@ -1061,6 +1061,10 @@ mod tests {
                 }
                 "decide" if system_prompt.contains("mandou para você decidir") => Some("Qual tabela devo usar?\nBLOQUEIO: PERGUNTAR"),
                 "resolve" if system_prompt.contains("mandou para você decidir") => Some("insista\nBLOQUEIO: RESOLVIDO"),
+                // Escolhido pelo usuário para resolver (ex.: o Publicador publica a dependência) e devolve ao Desenvolvedor.
+                "publica" if system_prompt.contains("o usuário escolheu você para resolvê-lo") => {
+                    Some("MR da venda aberto, versão 1.2.0-SNAPSHOT.3: siga pela view\nBLOQUEIO: RESOLVIDO")
+                }
                 _ => None,
             };
             if let Some(text) = blocker_reply {
@@ -1317,6 +1321,56 @@ mod tests {
         let dismissed = service.dismiss_blocker(&receipt.conversation_id).await.unwrap();
         assert_eq!(dismissed.status, RunStatus::Cancelled);
         assert!(service.dismiss_blocker(&receipt.conversation_id).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn past_the_blocker_limit_the_user_chooses_who_resolves_even_the_publisher() {
+        use crate::domain::orchestration::{RunStatus, StepKind, MAX_BLOCKER_RETURNS};
+        let service = queue_service();
+        configure_queue(&service, "aprova", &["aprova"]);
+        service.agents.set_models("planner", vec![judge("resolve")]).unwrap();
+        service.agents.set_models("developer", vec![judge("bloqueia")]).unwrap();
+        service.agents.set_models("publisher", vec![judge("publica")]).unwrap();
+        let receipt = service.send(queue_command(None, "liste os fornecedores")).unwrap();
+        settled_run(&service, &receipt.conversation_id).await;
+        service.approve_plan(&receipt.conversation_id, &[]).await.unwrap();
+        let blocked = settled_run(&service, &receipt.conversation_id).await.run.unwrap();
+        assert_eq!(blocked.status, RunStatus::Blocked);
+        assert!(!blocked.agent_ids.iter().any(|id| id == "publisher"), "o Publicador não está no pedido");
+
+        let to = |agent_id: &str, after: AfterRecipient| {
+            let mut command = queue_command(Some(receipt.conversation_id.clone()), "publique a venda para gerar o snapshot");
+            command.resume_agent_id = Some(agent_id.into());
+            command.after_recipient = after;
+            command
+        };
+        // O Desenvolvedor não resolve o próprio bloqueio; e, seguindo a fila, o Publicador não entra num pedido sem aprovação.
+        assert!(matches!(service.send(to("developer", AfterRecipient::ResolveBlocker)), Err(AppError::RuleViolated(_))));
+        assert!(matches!(service.send(to("publisher", AfterRecipient::FollowQueue)), Err(AppError::RuleViolated(_))));
+
+        service.send(to("publisher", AfterRecipient::ResolveBlocker)).unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        let run = conversation.run.clone().unwrap();
+        assert_eq!(run.status, RunStatus::Approved, "{:?}", conversation.messages.last().map(|m| &m.content));
+        assert_eq!(run.id, blocked.id, "a mesma execução continua");
+        assert_eq!((run.chosen_resolver_id.as_deref(), run.has_open_blocker), (None, false));
+        assert_eq!(run.blocker_returns, MAX_BLOCKER_RETURNS, "a escolha do usuário não conta no limite");
+        let resolution = conversation.messages.iter().rev().find(|m| m.step == Some(StepKind::BlockerResolution)).unwrap();
+        assert_eq!(resolution.agent_id.as_deref(), Some("publisher"));
+        let all_steps = steps(&conversation);
+        let last_resolution = all_steps.iter().rposition(|(step, _)| *step == "blockerResolution").unwrap();
+        assert_eq!(
+            all_steps[last_resolution..],
+            [
+                ("blockerResolution", "-"),
+                ("implementation", "-"),
+                ("test", "approved"),
+                ("judgeReview", "approved"),
+                ("verdict", "approved")
+            ],
+            "o Desenvolvedor retoma depois dele e a fila segue"
+        );
+        assert!(!run.agent_ids.iter().any(|id| id == "publisher"), "o pedido segue sem o Publicador");
     }
 
     #[tokio::test]

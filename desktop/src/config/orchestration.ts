@@ -67,6 +67,7 @@ export const isStoppedRun = (run: Run) => run.status !== 'running' && !isWaiting
  */
 export function recipientAgentIds(run: Run, agents: AgentProfile[], after: AfterRecipient, publicationAgentIds: string[]): string[] {
   if (!isStoppedRun(run)) return [];
+  if (after === 'resolveBlocker') return blockerResolverCandidates(run, agents, publicationAgentIds);
   const isPublisher = (id: string) => agents.some((agent) => agent.id === id && agent.role === 'publisher');
   if (run.kind === 'task') {
     const publisherToDeliver = canDeliver(run) && after === 'followQueue' ? publicationAgentIds.filter(isPublisher) : [];
@@ -78,6 +79,25 @@ export function recipientAgentIds(run: Run, agents: AgentProfile[], after: After
   }
   return after === 'followQueue' ? run.agentIds.filter(isPublisher) : [];
 }
+
+/**
+ * Pedido parado num bloqueio do Desenvolvedor: quem o usuário pode escolher para resolver, qualquer agente da fila (os do
+ * pedido, o Publicador e quem vem depois dele), menos o Desenvolvedor, que retoma depois. Mesma regra de
+ * `blocker_resolution_run` no núcleo.
+ */
+function blockerResolverCandidates(run: Run, agents: AgentProfile[], publicationAgentIds: string[]): string[] {
+  const isDeveloper = (id: string) => agents.some((agent) => agent.id === id && agent.role === 'developer');
+  if (run.kind !== 'task' || run.status !== 'blocked' || !run.agentIds.some(isDeveloper)) return [];
+  return [...new Set([...run.agentIds, ...publicationAgentIds])].filter((id) => !isDeveloper(id));
+}
+
+/** Quem atua agora: quem o usuário escolheu para resolver o bloqueio em análise, senão o da vez. Mesma regra de
+ * `Run::current_agent_id` no núcleo. */
+export const currentAgentId = (run: Run): string | undefined =>
+  run.hasOpenBlocker && run.chosenResolverId ? run.chosenResolverId : run.agentIds[run.nextIndex];
+
+/** Quem resolve o bloqueio em análise: o escolhido pelo usuário, senão o da fila. */
+export const resolverOfOpenBlocker = (run: Run): string | null => run.chosenResolverId ?? run.blockerResolverId;
 
 /**
  * Agentes da publicação confirmada com os que a fila tem hoje do Publicador em diante: um agente posto na fila depois de
@@ -121,7 +141,7 @@ export interface MessageRecipient {
   modes: AfterRecipient[];
 }
 
-const AFTER_RECIPIENT_MODES: AfterRecipient[] = ['followQueue', 'returnToPrevious'];
+const AFTER_RECIPIENT_MODES: AfterRecipient[] = ['resolveBlocker', 'followQueue', 'returnToPrevious'];
 
 export function messageRecipients(run: Run, agents: AgentProfile[], publicationAgentIds: string[]): MessageRecipient[] {
   const allowed = AFTER_RECIPIENT_MODES.map((mode) => ({ mode, agentIds: recipientAgentIds(run, agents, mode, publicationAgentIds) }));

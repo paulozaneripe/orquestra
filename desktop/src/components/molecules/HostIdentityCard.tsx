@@ -1,5 +1,5 @@
-import { Badge, Button, Group, Paper, Select, SimpleGrid, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core';
-import { IconCircleCheck, IconCircleX, IconCopy } from '@tabler/icons-react';
+import { Badge, Button, Group, Paper, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { IconCircleCheck, IconCircleX } from '@tabler/icons-react';
 
 import { INTEGRATION_LABEL } from '../../config/tools';
 import type { CodeHost, GitEnvironment, SshCheck } from '../../core/types';
@@ -17,14 +17,6 @@ export interface HostIdentityDraft {
   signingKeyId: string | null;
 }
 
-/** Campos que "Copiar do ..." leva de um host para outro: a chave SSH é de cada host. */
-export const copyableIdentity = ({ userName, userEmail, useSigning, signingKeyId }: HostIdentityDraft) => ({
-  userName,
-  userEmail,
-  useSigning,
-  signingKeyId,
-});
-
 /** Rascunho completo: nome, e-mail, chave SSH e, com a assinatura ligada, a chave GPG. */
 export const isIdentityDraftComplete = (draft: HostIdentityDraft) =>
   draft.userName.trim() !== '' &&
@@ -40,10 +32,7 @@ interface HostIdentityCardProps {
   environment: GitEnvironment;
   check: SshCheck | undefined;
   isTesting: boolean;
-  /** Host de onde copiar nome, e-mail e GPG; ausente no primeiro cartão. */
-  copySource?: CodeHost;
   onChange: (changes: Partial<HostIdentityDraft>) => void;
-  onCopy: () => void;
   onTestSsh: () => void;
 }
 
@@ -60,18 +49,7 @@ function VerifiedLabel() {
 }
 
 /** Identidade git dos agentes num host: nome, e-mail, chave SSH (testada no host) e assinatura GPG. */
-export function HostIdentityCard({
-  kind,
-  host,
-  draft,
-  environment,
-  check,
-  isTesting,
-  copySource,
-  onChange,
-  onCopy,
-  onTestSsh,
-}: HostIdentityCardProps) {
+export function HostIdentityCard({ kind, host, draft, environment, check, isTesting, onChange, onTestSsh }: HostIdentityCardProps) {
   const m = useMessages();
   const t = m.settings.git;
   const label = INTEGRATION_LABEL[kind];
@@ -100,31 +78,16 @@ export function HostIdentityCard({
             </Text>
           </div>
         </Group>
-        <Group gap="xs" wrap="nowrap">
-          {check && (
-            <Badge
-              size="sm"
-              variant="light"
-              color={check.ok ? 'green' : 'red'}
-              leftSection={check.ok ? <IconCircleCheck size={12} /> : <IconCircleX size={12} />}
-            >
-              {check.ok ? t.sshOk : t.sshFailed}
-            </Badge>
-          )}
-          {copySource && (
-            <Tooltip label={t.copyFromHint} openDelay={300} multiline w={260}>
-              <Button
-                variant="default"
-                size="xs"
-                leftSection={<IconCopy size={14} />}
-                onClick={onCopy}
-                data-testid={`git-identity-copy-${kind}`}
-              >
-                {t.copyFrom(INTEGRATION_LABEL[copySource])}
-              </Button>
-            </Tooltip>
-          )}
-        </Group>
+        {check && (
+          <Badge
+            size="sm"
+            variant="light"
+            color={check.ok ? 'green' : 'red'}
+            leftSection={check.ok ? <IconCircleCheck size={12} /> : <IconCircleX size={12} />}
+          >
+            {check.ok ? t.sshOk : t.sshFailed}
+          </Badge>
+        )}
       </Group>
 
       <Stack gap="sm">

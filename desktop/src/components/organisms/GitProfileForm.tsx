@@ -1,14 +1,15 @@
-import { Alert, Button, Group, Loader, Stack, Text } from '@mantine/core';
-import { IconAlertCircle, IconCircleCheck } from '@tabler/icons-react';
+import { Alert, Box, Button, Group, Loader, SegmentedControl, Stack, Text, Tooltip } from '@mantine/core';
+import { IconAlertCircle, IconCircleCheck, IconCircleCheckFilled } from '@tabler/icons-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
-import { CODE_HOSTS } from '../../config/tools';
+import { CODE_HOSTS, INTEGRATION_LABEL } from '../../config/tools';
 import { coreClient } from '../../core/coreClient';
 import type { CodeHost, GitEnvironment, HostGitIdentity, SshCheck, SshKeyInfo } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { useSetupStore } from '../../stores/useSetupStore';
 import { errorMessage } from '../../utils/errors';
-import { copyableIdentity, HostIdentityCard, isIdentityDraftComplete, type HostIdentityDraft } from '../molecules/HostIdentityCard';
+import { CodeHostGlyph } from '../atoms/ServiceIcons';
+import { HostIdentityCard, isIdentityDraftComplete, type HostIdentityDraft } from '../molecules/HostIdentityCard';
 
 interface GitProfileFormProps {
   submitLabel: string;
@@ -66,9 +67,28 @@ function initialDraft(saved: HostGitIdentity | undefined, environment: GitEnviro
   };
 }
 
+/** Aba de um host no controle segmentado: o logo, o nome e se a identidade dele está completa. */
+function HostTabLabel({ kind, isComplete }: { kind: CodeHost; isComplete: boolean }) {
+  const t = useMessages().settings.git;
+  return (
+    <Group gap={6} wrap="nowrap" justify="center" data-testid={`git-host-tab-${kind}`} data-complete={isComplete}>
+      <CodeHostGlyph kind={kind} size={15} />
+      <span>{INTEGRATION_LABEL[kind]}</span>
+      <Tooltip label={isComplete ? t.hostComplete : t.hostIncomplete} openDelay={300}>
+        {isComplete ? (
+          <IconCircleCheckFilled size={13} color="var(--mantine-color-green-6)" aria-label={t.hostComplete} />
+        ) : (
+          <Box w={7} h={7} bg="orange.6" style={{ borderRadius: '50%' }} aria-label={t.hostIncomplete} />
+        )}
+      </Tooltip>
+    </Group>
+  );
+}
+
 /**
- * Identidade git dos agentes, um cartão por host de código conectado: nome, e-mail, chave SSH (obrigatória, testada no
- * host) e assinatura GPG (opcional). Um host conectado depois aparece na hora, com as sugestões da máquina.
+ * Identidade git dos agentes, uma por host de código conectado, cada host na sua aba (controle segmentado, com o estado de
+ * cada um): nome, e-mail, chave SSH (obrigatória, testada no host) e assinatura GPG (opcional). Um host conectado depois
+ * aparece na hora, com as sugestões da máquina; salvar grava todos.
  */
 export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
   const profile = useSetupStore((s) => s.status?.git ?? null);
@@ -84,6 +104,7 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
   const [drafts, setDrafts] = useState<ByHost<HostIdentityDraft>>({});
   const [sshChecks, setSshChecks] = useState<ByHost<SshCheck>>({});
   const [testingHost, setTestingHost] = useState<CodeHost | null>(null);
+  const [chosenHost, setChosenHost] = useState<CodeHost | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSaved, setIsSaved] = useState(false);
@@ -172,7 +193,8 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
     }
   };
 
-  const [first] = connectedHosts;
+  // A aba escolhida, se o host ainda está conectado; senão, a do primeiro.
+  const active = connectedHosts.find(({ kind }) => kind === chosenHost) ?? connectedHosts[0];
 
   return (
     <Stack component="form" gap="md" onSubmit={submit} data-testid="git-profile-form">
@@ -181,21 +203,32 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
           {t.noCodeHost}
         </Text>
       )}
-      {connectedHosts.map(({ kind, host }) => (
-        <HostIdentityCard
-          key={kind}
-          kind={kind}
-          host={host}
-          draft={draftOf(kind, host)}
-          environment={environment}
-          check={sshChecks[kind]}
-          isTesting={testingHost === kind}
-          copySource={first && first.kind !== kind ? first.kind : undefined}
-          onChange={(changes) => change(kind, host, changes)}
-          onCopy={() => first && change(kind, host, copyableIdentity(draftOf(first.kind, first.host)))}
-          onTestSsh={() => void testSsh(kind, host)}
+      {connectedHosts.length > 1 && active && (
+        <SegmentedControl
+          aria-label={t.hostTabsLabel}
+          value={active.kind}
+          onChange={(value) => setChosenHost(value as CodeHost)}
+          data={connectedHosts.map(({ kind, host }) => ({
+            value: kind,
+            label: <HostTabLabel kind={kind} isComplete={isIdentityDraftComplete(draftOf(kind, host))} />,
+          }))}
+          style={{ alignSelf: 'flex-start' }}
+          data-testid="git-host-tabs"
         />
-      ))}
+      )}
+      {active && (
+        <HostIdentityCard
+          key={active.kind}
+          kind={active.kind}
+          host={active.host}
+          draft={draftOf(active.kind, active.host)}
+          environment={environment}
+          check={sshChecks[active.kind]}
+          isTesting={testingHost === active.kind}
+          onChange={(changes) => change(active.kind, active.host, changes)}
+          onTestSsh={() => void testSsh(active.kind, active.host)}
+        />
+      )}
 
       {error && (
         <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />}>

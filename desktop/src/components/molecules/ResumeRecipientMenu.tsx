@@ -1,5 +1,5 @@
 import { Badge, Menu, Text } from '@mantine/core';
-import { IconArrowBackUp, IconArrowForwardUp, IconCheck, IconChevronDown, IconListNumbers } from '@tabler/icons-react';
+import { IconArrowBackUp, IconArrowForwardUp, IconCheck, IconChevronDown, IconLifebuoy, IconListNumbers } from '@tabler/icons-react';
 
 import { afterRecipientFor, type MessageRecipient } from '../../config/orchestration';
 import type { AfterRecipient, AgentProfile } from '../../core/types';
@@ -17,8 +17,9 @@ interface ResumeRecipientMenuProps {
 }
 
 /** Como a execução segue depois do agente escolhido, na ordem do menu (textos em `runs.resumeRecipient.after`). */
-const AFTER_RECIPIENT_ORDER: AfterRecipient[] = ['followQueue', 'returnToPrevious'];
+const AFTER_RECIPIENT_ORDER: AfterRecipient[] = ['resolveBlocker', 'followQueue', 'returnToPrevious'];
 const AFTER_RECIPIENT_ICON: Record<AfterRecipient, typeof IconListNumbers> = {
+  resolveBlocker: IconLifebuoy,
   followQueue: IconListNumbers,
   returnToPrevious: IconArrowBackUp,
 };
@@ -35,6 +36,8 @@ export function ResumeRecipientMenu({ recipients, agents, recipientId, after, on
   });
   const chosen = options.find(({ agent }) => agent.id === recipientId);
   const recipient = chosen?.agent;
+  // Só os modos que cabem nesta execução (resolver o bloqueio, só com o pedido parado num bloqueio do Desenvolvedor).
+  const afterOptions = AFTER_RECIPIENT_ORDER.filter((option) => recipients.some((entry) => entry.modes.includes(option)));
   return (
     <Menu position="top-start" shadow="lg" withinPortal>
       <Menu.Target>
@@ -73,7 +76,7 @@ export function ResumeRecipientMenu({ recipients, agents, recipientId, after, on
           <>
             <Menu.Divider />
             <Menu.Label>{t.afterAgent(recipient.name)}</Menu.Label>
-            {AFTER_RECIPIENT_ORDER.map((option) => {
+            {afterOptions.map((option) => {
               const OptionIcon = AFTER_RECIPIENT_ICON[option];
               return (
                 <Menu.Item

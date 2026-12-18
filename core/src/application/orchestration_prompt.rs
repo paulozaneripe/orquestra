@@ -125,6 +125,19 @@ fn reading_copies_for_blocker() -> &'static str {
     tr(READING_COPIES_FOR_BLOCKER_PT_BR, READING_COPIES_FOR_BLOCKER_EN)
 }
 
+/// Quem o usuário escolheu para resolver um bloqueio faz nas cópias o que a mensagem dele pede (ex.: o Publicador publica um
+/// repositório de que o Desenvolvedor depende); o resto da implementação continua com o Desenvolvedor.
+const ACTING_ON_COPIES_FOR_BLOCKER_PT_BR: &str = "Faça nessas pastas só o que a mensagem do usuário pede para destravar o Desenvolvedor; \
+o resto da implementação continua com ele. Commit e push, se pedidos, saem em nome do usuário: a identidade e a assinatura já estão \
+configuradas no ambiente, não mude a configuração do git e não acrescente linha de coautoria ou assinatura de IA.";
+const ACTING_ON_COPIES_FOR_BLOCKER_EN: &str = "In these folders, do only what the user's message asks to unblock the Developer; the rest \
+of the implementation stays with them. Commits and pushes, if asked, go out in the user's name: the identity and signing are already \
+configured in the environment, don't change the git configuration and don't add any co-authorship line or AI signature.";
+
+fn acting_on_copies_for_blocker() -> &'static str {
+    tr(ACTING_ON_COPIES_FOR_BLOCKER_PT_BR, ACTING_ON_COPIES_FOR_BLOCKER_EN)
+}
+
 /// O Testador com o Chrome do usuário: como testar visualmente sem mexer no que é do usuário.
 const BROWSER_TESTING_PT_BR: &str = "Você tem o Chrome do usuário (ferramentas mcp__claude-in-chrome__) para testar visualmente: quando a \
     mudança tiver interface, abra o app numa aba nova, percorra o fluxo e relate o que viu (inclusive os erros do console). Não \
@@ -174,6 +187,8 @@ pub struct StageContext<'a> {
     pub uses_browser: bool,
     /// Quando a fila pede ao usuário a aprovação do plano (muda o que o Planejador escreve no fim).
     pub plan_approval: PlanApproval,
+    /// Na resolução de um bloqueio: o usuário escolheu este agente para resolvê-lo, com a mensagem dele (age no que ela pede).
+    pub resolver_chosen_by_user: bool,
 }
 
 /// Cópias abertas, que os agentes depois do Planejador recebem.
@@ -200,6 +215,7 @@ fn workspace_note(context: &StageContext) -> String {
     let rules = match context.step {
         StepKind::Delivery => delivering_from_copies(),
         _ if context.is_after_publication => after_publication(),
+        StepKind::BlockerResolution if context.resolver_chosen_by_user => acting_on_copies_for_blocker(),
         StepKind::BlockerResolution => reading_copies_for_blocker(),
         _ => in_work_copies(),
     };
@@ -441,6 +457,34 @@ fn blocker_rule(context: &StageContext) -> String {
 }
 
 /// Quem resolve: segue sozinho quando dá; senão pergunta ao usuário e a execução espera a resposta.
+/// Resolução pedida pelo usuário, que escolheu o agente no "Para:" com o pedido parado num bloqueio: ele age no que a mensagem
+/// pede (não só decide) e devolve ao Desenvolvedor.
+fn chosen_blocker_resolution_task() -> String {
+    let BlockerMarker { prefix, resolved, ask, .. } = blocker_marker();
+    match locale() {
+        Locale::PtBr => format!(
+            "O Desenvolvedor parou num bloqueio da implementação (a última mensagem dele) e o usuário escolheu você para resolvê-lo, \
+             com a mensagem dele. Faça o que ela pede, dentro do seu papel (por exemplo, commit, push e merge request de um \
+             repositório de que o Desenvolvedor depende, para gerar a versão que ele precisa), e diga ao Desenvolvedor exatamente \
+             como seguir, com o que você fez e o que resultou (links, versões). Se a solução precisa de um repositório que a tarefa \
+             ainda não tem, declare o bloco ```{REPOSITORIES_BLOCK} com os repositórios da tarefa (os atuais, nas mesmas branches, \
+             e o novo). Termine com uma linha exatamente assim: `{prefix} {resolved}`: o Desenvolvedor retoma a implementação. Se \
+             não der para seguir sem uma decisão do usuário, faça perguntas objetivas, cada uma com a opção que você recomenda, e \
+             termine com `{prefix} {ask}`: a execução para até ele responder, e a resposta chega para você."
+        ),
+        Locale::En => format!(
+            "The Developer stopped at a blocker in the implementation (their last message) and the user chose you to resolve it, \
+             with their message. Do what it asks, within your role (for example, the commit, push and merge request of a repository \
+             the Developer depends on, to produce the version they need), and tell the Developer exactly how to proceed, with what \
+             you did and its outcome (links, versions). If the solution needs a repository the task doesn't have yet, declare the \
+             ```{REPOSITORIES_BLOCK} block with the task's repositories (the current ones, on the same branches, and the new one). \
+             End with a line exactly like this: `{prefix} {resolved}`: the Developer resumes the implementation. If you can't go on \
+             without a decision from the user, ask objective questions, each with the option you recommend, and end with \
+             `{prefix} {ask}`: the run stops until they answer, and the answer comes to you."
+        ),
+    }
+}
+
 fn blocker_resolution_task() -> String {
     let BlockerMarker { prefix, resolved, ask, .. } = blocker_marker();
     match locale() {
@@ -540,6 +584,7 @@ fn step_task(context: &StageContext, in_copies: bool) -> String {
         .to_string(),
         (StepKind::Delivery, _) if context.is_after_publication => published_follow_up_task(),
         (StepKind::Delivery, _) => delivery_task(context),
+        (StepKind::BlockerResolution, _) if context.resolver_chosen_by_user => chosen_blocker_resolution_task(),
         (StepKind::BlockerResolution, _) => blocker_resolution_task(),
         (StepKind::Verdict, _) => String::new(),
     }
@@ -782,6 +827,7 @@ fn f() {{
             is_after_publication: false,
             uses_browser: false,
             plan_approval: PlanApproval::Always,
+            resolver_chosen_by_user: false,
         }
     }
 

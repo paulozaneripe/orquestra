@@ -156,6 +156,11 @@ export const runs = {
         description: 'Só ele atua; quem já atuou não atua de novo.',
         badge: 'e volta',
       },
+      resolveBlocker: {
+        label: 'Resolver o bloqueio',
+        description: 'Ele atua com a sua mensagem; depois o Desenvolvedor retoma a implementação.',
+        badge: 'resolve o bloqueio',
+      },
     },
     ariaLabel: 'Para quem vai a mensagem',
     to: (name: string, badge: string) => `Para: ${name} · ${badge}`,

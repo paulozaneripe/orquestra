@@ -114,6 +114,14 @@ pub fn agent_not_in_run() -> &'static str {
     tr("Esse agente não está nesta execução.", "That agent is not in this run.")
 }
 
+/// Recusa de escolher quem resolve um bloqueio quando o pedido não está parado num bloqueio do Desenvolvedor.
+pub fn no_developer_blocker() -> &'static str {
+    tr(
+        "Esta execução não está parada num bloqueio do Desenvolvedor: escolha seguir a fila ou voltar.",
+        "This run isn't stopped at a Developer blocker: choose to follow the queue or to go back.",
+    )
+}
+
 /// Recusa de mandar a mensagem a um agente quando a execução não está parada (anda ou espera o plano ou um bloqueio).
 pub fn run_not_stopped() -> &'static str {
     tr(
@@ -132,6 +140,9 @@ pub enum AfterRecipient {
     FollowQueue,
     /// Só ele atua; depois a execução volta a onde estava (`ReturnPoint`), sem os seguintes atuarem de novo.
     ReturnToPrevious,
+    /// Com o pedido parado num bloqueio do Desenvolvedor: ele resolve o bloqueio com a mensagem (qualquer agente da fila,
+    /// também o Publicador e quem vem depois dele) e o Desenvolvedor retoma a implementação.
+    ResolveBlocker,
 }
 
 /// Onde a execução estava quando o usuário mandou a mensagem a um agente com volta: depois dele, ela volta para cá.
@@ -473,6 +484,10 @@ pub struct Run {
     pub blocker_resolver_id: Option<String>,
     /// Há um bloqueio em análise: a próxima vez de quem resolve é a resolução dele (e não a etapa do papel).
     pub has_open_blocker: bool,
+    /// Quem o usuário escolheu para resolver o bloqueio em análise (`AfterRecipient::ResolveBlocker`), no lugar de
+    /// `blocker_resolver_id`. Pode estar fora do pedido (o Publicador ou quem vem depois dele): atua sem ocupar a vez do
+    /// Desenvolvedor, que retoma depois.
+    pub chosen_resolver_id: Option<String>,
     /// Repositórios da tarefa (escolhidos no plano ou herdados da execução anterior), cada um com a sua cópia isolada.
     pub repositories: Vec<RunRepository>,
     /// Na publicação: o núcleo confirmou o MR de cada repositório depois do Publicador. Daí em diante atuam os agentes
@@ -504,6 +519,7 @@ impl Run {
             max_blocker_returns: MAX_BLOCKER_RETURNS,
             blocker_resolver_id: None,
             has_open_blocker: false,
+            chosen_resolver_id: None,
             repositories: Vec::new(),
             is_published: false,
             return_point: None,
@@ -607,7 +623,7 @@ impl Run {
     pub fn step_for(&self, agent_id: &str, role_step: StepKind) -> StepKind {
         if self.kind == RunKind::Delivery && !self.is_published {
             StepKind::Delivery
-        } else if self.has_open_blocker && self.blocker_resolver_id.as_deref() == Some(agent_id) {
+        } else if self.has_open_blocker && self.resolver_of_open_blocker() == Some(agent_id) {
             StepKind::BlockerResolution
         } else {
             role_step
@@ -642,8 +658,17 @@ impl Run {
     }
 
     /// Próximo agente; `None` = todos já atuaram.
+    /// Quem atua agora: quem o usuário escolheu para resolver o bloqueio em análise, senão o da vez.
     pub fn current_agent_id(&self) -> Option<&str> {
-        self.agent_ids.get(self.next_index).map(String::as_str)
+        match (&self.chosen_resolver_id, self.has_open_blocker) {
+            (Some(resolver), true) => Some(resolver.as_str()),
+            _ => self.agent_ids.get(self.next_index).map(String::as_str),
+        }
+    }
+
+    /// Quem resolve o bloqueio em análise: o escolhido pelo usuário, senão o da fila.
+    pub fn resolver_of_open_blocker(&self) -> Option<&str> {
+        self.chosen_resolver_id.as_deref().or(self.blocker_resolver_id.as_deref())
     }
 
     /// O agente atual concluiu sem pedir volta: segue para o próximo.
@@ -763,6 +788,7 @@ impl Run {
     /// Bloqueio resolvido: o Desenvolvedor retoma a implementação (sem Desenvolvedor na fila, a execução para bloqueada).
     pub fn resume_after_blocker(&mut self, developer_index: Option<usize>) {
         self.has_open_blocker = false;
+        self.chosen_resolver_id = None;
         match developer_index {
             Some(index) => {
                 self.next_index = index;
@@ -778,8 +804,54 @@ impl Run {
             return Err(no_blocker_awaiting().into());
         }
         self.has_open_blocker = false;
+        self.chosen_resolver_id = None;
         self.set_status(RunStatus::Cancelled);
         Ok(())
+    }
+
+    /// Pedido parado num bloqueio do Desenvolvedor: `resolver_id` (escolhido pelo usuário) resolve o bloqueio com a mensagem
+    /// e, resolvido, o Desenvolvedor retoma. Na fila do pedido (`index`), a vez passa a ele; fora dela, ele atua sem tirar a
+    /// vez do Desenvolvedor. Não conta no limite de bloqueios: a escolha é do usuário.
+    pub fn resolve_blocker_with(&mut self, resolver_id: &str, index: Option<usize>) -> Result<(), String> {
+        if self.kind != RunKind::Task || self.status != RunStatus::Blocked {
+            return Err(no_developer_blocker().into());
+        }
+        self.chosen_resolver_id = Some(resolver_id.to_string());
+        self.has_open_blocker = true;
+        self.return_point = None;
+        self.reopen_copies();
+        if let Some(index) = index {
+            self.next_index = index;
+        }
+        self.set_status(RunStatus::Running);
+        Ok(())
+    }
+
+    /// Quem o usuário escolheu para resolver o bloqueio saiu (foi excluído): o pedido volta a parar no bloqueio, à espera de
+    /// outra escolha.
+    pub fn drop_chosen_resolver(&mut self) {
+        self.has_open_blocker = false;
+        self.chosen_resolver_id = None;
+        self.set_status(RunStatus::Blocked);
+    }
+
+    /// Quem o usuário escolheu para resolver o bloqueio falhou: ele tenta de novo ("Continuar"), com o bloqueio ainda aberto.
+    pub fn retry_chosen_resolution(&mut self) -> Result<(), String> {
+        if self.status != RunStatus::Failed || !self.has_open_blocker || self.chosen_resolver_id.is_none() {
+            return Err(run_not_stopped().into());
+        }
+        self.reopen_copies();
+        self.set_status(RunStatus::Running);
+        Ok(())
+    }
+
+    /// As cópias fecharam quando a execução parou: reabrem antes do agente (a mantida, com as alterações, é reaproveitada).
+    fn reopen_copies(&mut self) {
+        for repository in &mut self.repositories {
+            if matches!(repository.copy_state, WorkCopyState::Removed | WorkCopyState::KeptWithChanges) {
+                *repository = repository.continued();
+            }
+        }
     }
 
     /// Todos atuaram: aprovada se a fila tinha verificação (Testador ou Revisor), senão só concluída; a entrega, entregue.
@@ -802,13 +874,17 @@ impl Run {
         let agent_id = self.agent_ids.get(index).ok_or_else(|| agent_not_in_run().to_string())?;
         let was_failed = self.status == RunStatus::Failed;
         // O bloqueio em análise só continua numa falha, se quem retoma é quem o resolve.
-        self.has_open_blocker = was_failed && self.has_open_blocker && self.blocker_resolver_id.as_ref() == Some(agent_id);
+        self.has_open_blocker = was_failed && self.has_open_blocker && self.resolver_of_open_blocker() == Some(agent_id.as_str());
+        if !self.has_open_blocker {
+            self.chosen_resolver_id = None;
+        }
         match after {
             // Numa falha durante uma volta, o ponto continua o de antes dela.
             AfterRecipient::ReturnToPrevious => {
                 self.return_point = self.return_point.or(Some(ReturnPoint { next_index: self.next_index, status: self.status }));
             }
-            AfterRecipient::FollowQueue => {
+            // Quem chama manda a resolução para `resolve_blocker_with`.
+            AfterRecipient::FollowQueue | AfterRecipient::ResolveBlocker => {
                 self.return_point = None;
                 // Um pedido novo depois do fim: as voltas ao Desenvolvedor e os bloqueios contam de novo.
                 if !was_failed {
@@ -817,12 +893,7 @@ impl Run {
                 }
             }
         }
-        // As cópias fecharam quando a execução parou: reabrem antes do agente (a mantida, com as alterações, é reaproveitada).
-        for repository in &mut self.repositories {
-            if matches!(repository.copy_state, WorkCopyState::Removed | WorkCopyState::KeptWithChanges) {
-                *repository = repository.continued();
-            }
-        }
+        self.reopen_copies();
         self.next_index = index;
         self.set_status(RunStatus::Running);
         Ok(())
@@ -849,6 +920,35 @@ impl Run {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chosen_resolver_acts_outside_the_request_and_hands_back_to_the_developer() {
+        let mut blocked = run();
+        blocked.status = RunStatus::Blocked;
+        blocked.next_index = 1;
+        let mut running = blocked.clone();
+        running.status = RunStatus::Running;
+        assert!(running.resolve_blocker_with("publisher", None).is_err(), "só com o pedido parado no bloqueio");
+
+        let mut run = blocked.clone();
+        run.resolve_blocker_with("publisher", None).unwrap();
+        assert_eq!((run.status, run.current_agent_id(), run.next_index), (RunStatus::Running, Some("publisher"), 1));
+        assert_eq!(run.step_for("publisher", StepKind::Delivery), StepKind::BlockerResolution);
+        run.fail();
+        run.retry_chosen_resolution().unwrap();
+        assert_eq!(run.current_agent_id(), Some("publisher"), "o Continuar tenta de novo com ele");
+        run.resume_after_blocker(Some(1));
+        let developer = Some(run.agent_ids[1].as_str());
+        assert_eq!((run.current_agent_id(), run.chosen_resolver_id.as_deref(), run.has_open_blocker), (developer, None, false));
+
+        // Na fila do pedido, a vez passa a ele; saindo da fila, o pedido volta a parar no bloqueio.
+        let mut in_request = blocked.clone();
+        let first = in_request.agent_ids[0].clone();
+        in_request.resolve_blocker_with(&first, Some(0)).unwrap();
+        assert_eq!(in_request.next_index, 0);
+        in_request.drop_chosen_resolver();
+        assert_eq!((in_request.status, in_request.has_open_blocker), (RunStatus::Blocked, false));
+    }
 
     fn run() -> Run {
         Run::new(vec!["planner".into(), "developer".into(), "tester".into(), "reviewer".into()])

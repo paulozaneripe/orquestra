@@ -25,7 +25,7 @@ use crate::domain::conversation::{
 };
 
 /// Migrações em ordem; a versão aplicada fica em `PRAGMA user_version`. Nunca editar uma já publicada: criar a próxima.
-const MIGRATIONS: &[(&str, &str)] = &[("0001_conversas_mensagens_busca", MIGRATION_0001), ("0002_anexos", MIGRATION_0002), ("0003_esforco_permissao_contexto", MIGRATION_0003), ("0004_orquestracao", MIGRATION_0004), ("0005_repositorios_da_execucao", MIGRATION_0005), ("0006_tipo_da_execucao", MIGRATION_0006), ("0007_bloqueios_da_execucao", MIGRATION_0007), ("0008_publicacao_confirmada", MIGRATION_0008), ("0009_volta_depois_do_agente", MIGRATION_0009), ("0010_fila_que_publica", MIGRATION_0010), ("0011_chamadas_de_ferramenta", MIGRATION_0011), ("0012_servidor_da_chamada", MIGRATION_0012), ("0013_publicacao_anterior_do_pedido", MIGRATION_0013)];
+const MIGRATIONS: &[(&str, &str)] = &[("0001_conversas_mensagens_busca", MIGRATION_0001), ("0002_anexos", MIGRATION_0002), ("0003_esforco_permissao_contexto", MIGRATION_0003), ("0004_orquestracao", MIGRATION_0004), ("0005_repositorios_da_execucao", MIGRATION_0005), ("0006_tipo_da_execucao", MIGRATION_0006), ("0007_bloqueios_da_execucao", MIGRATION_0007), ("0008_publicacao_confirmada", MIGRATION_0008), ("0009_volta_depois_do_agente", MIGRATION_0009), ("0010_fila_que_publica", MIGRATION_0010), ("0011_chamadas_de_ferramenta", MIGRATION_0011), ("0012_servidor_da_chamada", MIGRATION_0012), ("0013_publicacao_anterior_do_pedido", MIGRATION_0013), ("0014_quem_resolve_escolhido", MIGRATION_0014)];
 
 /// `seq INTEGER PRIMARY KEY` é o rowid estável que o índice FTS usa (um VACUUM não o renumera); `id` é o UUID público.
 /// Datas em microssegundos UTC. A busca usa índices FTS5 de conteúdo externo, mantidos por triggers.
@@ -215,6 +215,11 @@ UPDATE runs SET previous_publication = (
     SELECT CASE WHEN p.kind = 'delivery' AND p.published = 1 THEN json_object('runId', p.id, 'agentIds', json(p.agent_ids)) END
     FROM runs p WHERE p.conversation_id = runs.conversation_id AND p.seq < runs.seq ORDER BY p.seq DESC LIMIT 1
 ) WHERE kind = 'task';
+"#;
+
+/// Quem o usuário escolheu para resolver um bloqueio do Desenvolvedor (18/12). Nenhuma execução gravada antes tinha.
+const MIGRATION_0014: &str = r#"
+ALTER TABLE runs ADD COLUMN chosen_resolver_id TEXT;
 "#;
 
 /// Marcadores que o `snippet()` do FTS5 põe em volta dos termos encontrados (caracteres de controle, nunca digitados).
@@ -796,13 +801,14 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
         .prepare_cached(
             "INSERT INTO runs (id, conversation_id, status, agent_ids, next_index, developer_returns, max_developer_returns,
                 created_at, updated_at, repositories, kind, blocker_returns, max_blocker_returns, blocker_resolver_id, has_open_blocker,
-                published, return_index, return_status, publishes, previous_publication)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+                published, return_index, return_status, publishes, previous_publication, chosen_resolver_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
              ON CONFLICT (id) DO UPDATE SET status = excluded.status, agent_ids = excluded.agent_ids, next_index = excluded.next_index,
                 developer_returns = excluded.developer_returns, updated_at = excluded.updated_at,
                 repositories = excluded.repositories, blocker_returns = excluded.blocker_returns,
                 has_open_blocker = excluded.has_open_blocker, published = excluded.published,
-                return_index = excluded.return_index, return_status = excluded.return_status",
+                return_index = excluded.return_index, return_status = excluded.return_status,
+                chosen_resolver_id = excluded.chosen_resolver_id",
         )?
         .execute(params![
             run.id,
@@ -825,6 +831,7 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
             run.return_point.map(|point| point.status.key()),
             run.publishes,
             previous_publication,
+            run.chosen_resolver_id,
         ])?;
     Ok(())
 }
@@ -832,9 +839,9 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
 /// Colunas de uma execução, na ordem que `run_from_row` lê.
 const RUN_COLUMNS: &str = "r.id, r.status, r.agent_ids, r.next_index, r.developer_returns, r.max_developer_returns, r.created_at,
     r.updated_at, r.repositories, r.kind, r.blocker_returns, r.max_blocker_returns, r.blocker_resolver_id, r.has_open_blocker,
-    r.published, r.return_index, r.return_status, r.publishes, r.previous_publication";
+    r.published, r.return_index, r.return_status, r.publishes, r.previous_publication, r.chosen_resolver_id";
 /// Quantas colunas `RUN_COLUMNS` tem (as que vêm depois na consulta começam aqui).
-const RUN_COLUMN_COUNT: usize = 19;
+const RUN_COLUMN_COUNT: usize = 20;
 
 /// Execução mais recente da conversa (a que a tela mostra e que uma nova mensagem continua ou substitui).
 fn read_latest_run(connection: &Connection, conversation_id: &str) -> rusqlite::Result<Option<Run>> {
@@ -864,6 +871,7 @@ fn run_from_row(row: &Row, first: usize) -> rusqlite::Result<Run> {
         max_blocker_returns: row.get(column(11))?,
         blocker_resolver_id: row.get(column(12))?,
         has_open_blocker: row.get(column(13))?,
+        chosen_resolver_id: row.get(column(19))?,
         is_published: row.get(column(14))?,
         // Para onde a execução volta depois do agente da mensagem com volta (as duas colunas vêm juntas ou nenhuma).
         return_point: return_index

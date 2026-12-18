@@ -11,8 +11,8 @@ use crate::application::events::{MessageCreated, RunUpdated};
 use crate::application::orchestration_prompt::{orchestration_history, stage_brief, Speaker, StageContext};
 use crate::domain::agent::{AgentCapability, AgentRole};
 use crate::domain::orchestration::{
-    agent_not_in_run, no_blocker_awaiting, no_failed_run, no_plan_awaiting, nothing_to_deliver, run_not_stopped, AfterRecipient,
-    BlockerSignal, PlanSignal, Run, RunKind, RunStatus, StepKind,
+    agent_not_in_run, no_blocker_awaiting, no_developer_blocker, no_failed_run, no_plan_awaiting, nothing_to_deliver, run_not_stopped,
+    AfterRecipient, BlockerSignal, PlanSignal, Run, RunKind, RunStatus, StepKind,
 };
 use crate::domain::queue::{blocker_resolver, OrchestrationQueue, QueueFlow};
 use crate::domain::repository::{parse_planned_repositories, BranchChoice, LocalRepository, PlannedRepository, WorkCopyState};
@@ -125,11 +125,17 @@ impl ChatService {
             }
         };
         let agents = self.ready_agents(&agent_ids)?;
+        // Quem o usuário escolheu para resolver o bloqueio pode estar fora do pedido (o Publicador...): também lê a mensagem.
+        let guest_resolver = waiting.as_ref().and_then(|run| run.chosen_resolver_id.clone()).filter(|id| !agent_ids.contains(id));
+        let readers = match guest_resolver {
+            Some(id) => [agents.clone(), self.ready_agents(&[id])?].concat(),
+            None => agents.clone(),
+        };
 
         let attachments = self.attachments.pending(&attachment_ids).map_err(AppError::InvalidParams)?;
         check_message_attachments(&attachments).map_err(AppError::RuleViolated)?;
         // Todos os agentes leem o pedido: o anexo precisa ser legível por cada provedor da fila.
-        for model in agents.iter().flat_map(|a| &a.models) {
+        for model in readers.iter().flat_map(|a| &a.models) {
             let (provider, _) = self.resolve_usable_model(&model.provider_id, &model.model)?;
             if let Some(refused) = attachments.iter().find(|a| !provider.accepts_attachment(a.kind)) {
                 let (provider_name, kind, name) = (provider.info().name, refused.kind.label(), &refused.name);
@@ -247,6 +253,15 @@ impl ChatService {
         let conversation =
             self.repository.get(conversation_id).map_err(AppError::Internal)?.ok_or_else(|| conversation_not_found(conversation_id))?;
         let failed = conversation.run.as_ref().filter(|run| run.status == RunStatus::Failed).ok_or_else(|| AppError::RuleViolated(no_failed_run().into()))?;
+        // Falhou quem o usuário escolheu para resolver o bloqueio: ele tenta de novo, com o bloqueio ainda aberto.
+        if let Some(resolver_id) = failed.chosen_resolver_id.clone().filter(|_| failed.has_open_blocker) {
+            self.ready_agents(&[resolver_id])?;
+            let mut run = failed.clone();
+            run.retry_chosen_resolution().map_err(AppError::RuleViolated)?;
+            self.save_run(conversation_id, &run)?;
+            self.spawn_run(reservation, run.clone());
+            return Ok(run);
+        }
         let after = if failed.return_point.is_some() { AfterRecipient::ReturnToPrevious } else { AfterRecipient::FollowQueue };
         let run = self.redirect_run(&conversation, None, after)?;
         self.save_run(conversation_id, &run)?;
@@ -258,6 +273,10 @@ impl ChatService {
     fn redirect_run(&self, conversation: &Conversation, agent_id: Option<&str>, after: AfterRecipient) -> Result<Run, AppError> {
         let latest = conversation.run.clone().filter(Run::is_stopped).ok_or_else(|| AppError::RuleViolated(run_not_stopped().into()))?;
         let latest = self.with_current_after_publication(conversation, latest);
+        if after == AfterRecipient::ResolveBlocker {
+            let agent_id = agent_id.ok_or_else(|| AppError::RuleViolated(not_resumable().into()))?;
+            return self.blocker_resolution_run(conversation, latest, agent_id);
+        }
         // Tarefa pronta para publicar, esperando o Publicar: a mensagem ao Publicador, seguindo a fila, é a publicação com o
         // pedido dela (e quem vem depois dele atua com o MR confirmado, como no botão).
         let is_to_publisher = agent_id.is_some_and(|id| self.is_publisher(id));
@@ -281,11 +300,26 @@ impl ChatService {
         }
         // Com volta, só ele atua; seguindo a fila, também os seguintes.
         let acting = match after {
-            AfterRecipient::ReturnToPrevious => &run.agent_ids[index..=index],
+            AfterRecipient::ReturnToPrevious | AfterRecipient::ResolveBlocker => &run.agent_ids[index..=index],
             AfterRecipient::FollowQueue => &run.agent_ids[index..],
         };
         self.ready_agents(acting)?;
         run.redirect_to(index, after).map_err(AppError::RuleViolated)?;
+        Ok(run)
+    }
+
+    /// Pedido parado num bloqueio do Desenvolvedor: o agente que o usuário escolheu (qualquer um da fila, também o Publicador e
+    /// quem vem depois dele; o Desenvolvedor, não) resolve o bloqueio com a mensagem, e o Desenvolvedor retoma depois.
+    fn blocker_resolution_run(&self, conversation: &Conversation, mut run: Run, agent_id: &str) -> Result<Run, AppError> {
+        let developer = self.developer_index(&run).filter(|_| run.status == RunStatus::Blocked);
+        let developer = developer.ok_or_else(|| AppError::RuleViolated(no_developer_blocker().into()))?;
+        let index = run.agent_ids.iter().position(|id| id == agent_id);
+        let is_in_queue = self.queue_of(conversation).is_ok_and(|queue| queue.agent_ids.iter().any(|id| id == agent_id));
+        if index == Some(developer) || (index.is_none() && !is_in_queue) {
+            return Err(AppError::RuleViolated(agent_not_in_run().into()));
+        }
+        self.ready_agents(&[agent_id.to_string()])?;
+        run.resolve_blocker_with(agent_id, index).map_err(AppError::RuleViolated)?;
         Ok(run)
     }
 
@@ -326,6 +360,10 @@ impl ChatService {
     /// `published_follow_up_task`) e, seguindo a fila de um agente antes dele, é pulado (`drive_run`).
     fn can_receive(&self, run: &Run, index: usize, after: AfterRecipient) -> bool {
         let Some(agent_id) = run.agent_ids.get(index) else { return false };
+        // A resolução de um bloqueio tem a regra dela (`blocker_resolution_run`).
+        if after == AfterRecipient::ResolveBlocker {
+            return false;
+        }
         if run.kind == RunKind::Task {
             return true;
         }
@@ -335,6 +373,7 @@ impl ChatService {
             (true, AfterRecipient::ReturnToPrevious) => true,
             (false, AfterRecipient::FollowQueue) => is_publisher,
             (false, AfterRecipient::ReturnToPrevious) => false,
+            (_, AfterRecipient::ResolveBlocker) => false,
         }
     }
 
@@ -551,6 +590,11 @@ impl ChatService {
             }
             // Agente excluído depois do início: a execução segue sem ele (ou, numa mensagem com volta, volta).
             let Some(agent) = self.agents.find(&agent_id) else {
+                // Quem o usuário escolheu para resolver o bloqueio saiu: o pedido volta a parar no bloqueio.
+                if run.has_open_blocker && run.chosen_resolver_id.as_deref() == Some(agent_id.as_str()) {
+                    run.drop_chosen_resolver();
+                    return Some(run);
+                }
                 if run.return_from_recipient() {
                     return Some(run);
                 }
@@ -663,19 +707,23 @@ impl ChatService {
         }
         let note = match (run.blocker_resolver_id.is_none(), locale()) {
             (true, Locale::PtBr) => "O Desenvolvedor encontrou um bloqueio e esta fila não tem quem resolva (o Planejador ou o agente escolhido na fila). \
-             Responda numa nova mensagem como seguir: a fila começa de novo com ela."
+             Escolha no \"Para:\" quem resolve (qualquer agente da fila, também o Publicador) e o Desenvolvedor retoma depois; ou \
+             responda numa nova mensagem como seguir: a fila começa de novo com ela."
                 .to_string(),
             (true, Locale::En) => "The Developer found a blocker and this queue has no one to resolve it (the Planner or the agent chosen \
-             in the queue). Reply in a new message with how to proceed: the queue starts again with it."
+             in the queue). Choose in \"To:\" who resolves it (any agent of the queue, the Publisher included) and the Developer \
+             resumes afterwards; or reply in a new message with how to proceed: the queue starts again with it."
                 .to_string(),
             (false, Locale::PtBr) => format!(
-                "O Desenvolvedor encontrou outro bloqueio, além do limite de {} por execução. Responda numa nova mensagem como \
-                 seguir: a fila começa de novo com ela.",
+                "O Desenvolvedor encontrou outro bloqueio, além do limite de {} por execução. Escolha no \"Para:\" quem resolve \
+                 (qualquer agente da fila, também o Publicador) e o Desenvolvedor retoma depois; ou responda numa nova mensagem \
+                 como seguir: a fila começa de novo com ela.",
                 run.max_blocker_returns
             ),
             (false, Locale::En) => format!(
-                "The Developer found another blocker, beyond the limit of {} per run. Reply in a new message with how to proceed: \
-                 the queue starts again with it.",
+                "The Developer found another blocker, beyond the limit of {} per run. Choose in \"To:\" who resolves it (any \
+                 agent of the queue, the Publisher included) and the Developer resumes afterwards; or reply in a new message with \
+                 how to proceed: the queue starts again with it.",
                 run.max_blocker_returns
             ),
         };
@@ -964,8 +1012,16 @@ impl ChatService {
                 return None;
             }
         };
-        let sequence: Vec<String> =
+        let mut sequence: Vec<String> =
             run.agent_ids.iter().map(|id| self.agents.find(id).map_or_else(removed_agent_name, |a| a.name)).collect();
+        // Quem o usuário escolheu para resolver o bloqueio, de fora do pedido, entra no fim da sequência que ele lê.
+        let position = match run.agent_ids.iter().position(|id| *id == agent.id) {
+            Some(position) => position,
+            None => {
+                sequence.push(agent.name.clone());
+                sequence.len() - 1
+            }
+        };
         let queue = conversation.queue_id.as_deref().and_then(|id| self.agents.find_queue(id));
         let queue_name = queue.as_ref().map_or_else(|| tr("Fila", "Queue").to_string(), |q| q.name.clone());
         let flow = queue.map(|q| q.flow).unwrap_or_default();
@@ -976,7 +1032,7 @@ impl ChatService {
         let brief = stage_brief(&StageContext {
             queue_name: &queue_name,
             sequence: &sequence,
-            position: run.agent_ids.iter().position(|id| *id == agent.id).unwrap_or(run.next_index),
+            position,
             step,
             developer_returns: run.developer_returns,
             max_developer_returns: run.max_developer_returns,
@@ -987,6 +1043,7 @@ impl ChatService {
             is_after_publication: run.is_published,
             uses_browser: workspace.uses_browser,
             plan_approval: flow.plan_approval,
+            resolver_chosen_by_user: run.chosen_resolver_id.as_deref() == Some(agent.id.as_str()),
         });
         let speaker = Speaker { agent_id: &agent.id, provider_id: &model.provider_id, model: &model.model };
         let request = ChatRequest {

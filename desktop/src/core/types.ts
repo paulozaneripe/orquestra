@@ -324,9 +324,10 @@ export interface RunReturnPoint {
   status: RunStatus;
 }
 
-/** Depois do agente que recebe a mensagem: a fila segue dele em diante, ou só ele atua e ela volta a onde estava. Chaves do
- * contrato com o núcleo (`AfterRecipient`). */
-export type AfterRecipient = 'followQueue' | 'returnToPrevious';
+/** Depois do agente que recebe a mensagem: a fila segue dele em diante; só ele atua e ela volta a onde estava; ou, com o
+ * pedido parado num bloqueio do Desenvolvedor, ele resolve o bloqueio e o Desenvolvedor retoma. Chaves do contrato com o
+ * núcleo (`AfterRecipient`). */
+export type AfterRecipient = 'followQueue' | 'returnToPrevious' | 'resolveBlocker';
 
 export interface Run {
   id: string;
@@ -345,6 +346,9 @@ export interface Run {
   blockerResolverId: string | null;
   /** Há um bloqueio em análise por quem resolve. */
   hasOpenBlocker: boolean;
+  /** Quem o usuário escolheu para resolver o bloqueio em análise, no lugar de `blockerResolverId`; pode estar fora do pedido
+   * (o Publicador ou quem vem depois dele), e aí atua sem ocupar a vez do Desenvolvedor. */
+  chosenResolverId: string | null;
   repositories: RunRepository[];
   /** Na publicação: o MR de cada repositório foi confirmado depois do Publicador (a vez passa a quem vem depois dele). */
   isPublished: boolean;

@@ -154,14 +154,15 @@ fn parse_fingerprint(output: &str) -> Option<String> {
     output.split_whitespace().nth(1).filter(|f| f.contains(':')).map(String::from)
 }
 
-/// Saída `--with-colons`: linha `sec` (campo 5 = id longo) seguida da primeira `uid` (campo 10 = nome e e-mail).
+/// Saída `--with-colons`: linha `sec` (campo 5 = id longo) seguida da primeira `uid` válida (campo 10 = nome e e-mail).
+/// Nomes revogados (`r`) ou expirados (`e`) no campo 2 ficam de fora: depois de trocar o nome, vale o novo.
 fn parse_gpg_secret_keys(output: &str) -> Vec<GpgKeyInfo> {
     let mut keys: Vec<GpgKeyInfo> = Vec::new();
     for line in output.lines() {
         let fields: Vec<&str> = line.split(':').collect();
         match fields.first() {
             Some(&"sec") if fields.len() > 4 => keys.push(GpgKeyInfo { key_id: fields[4].to_string(), user_id: String::new() }),
-            Some(&"uid") if fields.len() > 9 => {
+            Some(&"uid") if fields.len() > 9 && !matches!(fields[1], "r" | "e") => {
                 if let Some(last) = keys.last_mut().filter(|k| k.user_id.is_empty()) {
                     last.user_id = fields[9].to_string();
                 }
@@ -244,6 +245,15 @@ mod tests {
         assert_eq!(keys[0].key_id, "ABCDEF0123456789");
         assert_eq!(keys[0].user_id, "Ana Souza <ana@empresa.com>");
         assert_eq!(keys[1].user_id, "Outra <outra@x.com>");
+    }
+
+    #[test]
+    fn skips_revoked_and_expired_gpg_uids() {
+        let output = "sec:u:255:22:ABCDEF0123456789:1700000000::::::scESC:::+:::23::0:\n\
+                      uid:r::::1700000000::HASH::ana.antiga <ana@x.com>::::::::::0:\n\
+                      uid:e::::1700000000::HASH::ana.expirada <ana@x.com>::::::::::0:\n\
+                      uid:u::::1700000000::HASH::ana <ana@x.com>::::::::::0:";
+        assert_eq!(parse_gpg_secret_keys(output)[0].user_id, "ana <ana@x.com>");
     }
 
     #[test]

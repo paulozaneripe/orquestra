@@ -150,6 +150,11 @@ export const runs: typeof Source = {
         description: 'Only it acts; agents that already acted do not act again.',
         badge: 'and returns',
       },
+      resolveBlocker: {
+        label: 'Resolve the blocker',
+        description: 'It acts on your message; then the Developer resumes the implementation.',
+        badge: 'resolves the blocker',
+      },
     },
     ariaLabel: 'Who gets the message',
     to: (name: string, badge: string) => `To: ${name} · ${badge}`,

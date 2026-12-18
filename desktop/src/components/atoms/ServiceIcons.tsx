@@ -1,4 +1,4 @@
-import { IconKey, IconPlugConnected, IconRosetteDiscountCheck } from '@tabler/icons-react';
+import { IconBrandGithubFilled, IconKey, IconPlugConnected, IconRosetteDiscountCheck } from '@tabler/icons-react';
 import githubLogo from 'simple-icons/icons/github.svg?raw';
 import gitlabLogo from 'simple-icons/icons/gitlab.svg?raw';
 
@@ -24,12 +24,15 @@ export function IntegrationIcon({ kind }: { kind: IntegrationKind }) {
   );
 }
 
-/** Cores do GitHub (#24292F e branco) invertidas pelo tema: círculo branco no escuro, escuro no claro. */
+/** Gato do GitHub (o Octocat preenchido, sem o círculo do logo) maior que os outros glifos, para ser o destaque. */
+const GITHUB_CAT_SIZE = 22;
+
+/** Cores do GitHub (#24292F e branco) invertidas pelo tema: círculo branco no escuro, escuro no claro; o gato no centro. */
 function GithubIcon() {
   const isDark = useActiveTheme().scheme === 'dark';
   return (
     <CircleIcon size={CARD_ICON_SIZE} background={isDark ? '#FFFFFF' : GITHUB_DARK} color={isDark ? GITHUB_DARK : '#FFFFFF'} label="GitHub">
-      <VectorGlyph svg={githubLogo} size={CARD_GLYPH_SIZE} />
+      <IconBrandGithubFilled size={GITHUB_CAT_SIZE} />
     </CircleIcon>
   );
 }

@@ -75,6 +75,7 @@ function composerPlaceholder(
   if (status === 'awaitingPlanApproval') return texts.planApproval;
   if (status === 'awaitingBlockerAnswer') return texts.blockerAnswer;
   if (recipient && after === 'returnToPrevious') return texts.recipientReturns(recipient.name);
+  if (recipient && after === 'resolveBlocker') return texts.recipientResolves(recipient.name);
   if (recipient) return texts.recipientFollows(recipient.name);
   return undefined;
 }
@@ -132,7 +133,8 @@ export function ChatPage() {
   const recipientEntry = isNewRequestChosen ? undefined : (savedEntry ?? recipients.find((entry) => entry.agentId === stoppedAgent));
   const recipient = recipientEntry && agents.find((agent) => agent.id === recipientEntry.agentId);
   // Uma falha durante uma mensagem com volta continua voltando.
-  const defaultAfter: AfterRecipient = run?.returnPoint ? 'returnToPrevious' : 'followQueue';
+  // Parado num bloqueio do Desenvolvedor, a mensagem a um agente resolve o bloqueio, salvo outra escolha.
+  const defaultAfter: AfterRecipient = run?.status === 'blocked' ? 'resolveBlocker' : run?.returnPoint ? 'returnToPrevious' : 'followQueue';
   const chosenAfter = (savedEntry && savedChoice?.after) || defaultAfter;
   const chooseRecipient = (runId: string, agentId: string | null, nextAfter: AfterRecipient) => {
     if (!activeConversationId) return;

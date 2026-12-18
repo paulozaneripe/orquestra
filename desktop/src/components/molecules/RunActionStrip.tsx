@@ -12,7 +12,7 @@ import {
 } from '@tabler/icons-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { canDeliver } from '../../config/orchestration';
+import { canDeliver, currentAgentId } from '../../config/orchestration';
 import type { AgentProfile, BranchChoice, Run } from '../../core/types';
 import { useCurrentQueue } from '../../hooks/useCurrentQueue';
 import { useMessages } from '../../i18n';
@@ -180,7 +180,7 @@ function PlanStrip({ run, isDecidingRun, onApprovePlan, onDiscardPlan }: RunActi
 function BlockerStrip({ run, agents, isDecidingRun, onDismissBlocker }: RunActionStripProps) {
   const m = useMessages();
   const t = m.runs.actionStrip;
-  const resolver = agents.find((a) => a.id === run.agentIds[run.nextIndex]);
+  const resolver = agents.find((a) => a.id === currentAgentId(run));
   return (
     <Strip kind="blocker">
       <IconHandStop size={15} className={classes.icon} />

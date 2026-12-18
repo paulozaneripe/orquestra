@@ -1,6 +1,14 @@
 import type { MantineColor } from '@mantine/core';
 
-import { canDeliver, isJudgeStep, isWaitingForUser, RUN_STATUS_COLOR, runStatusLabel } from '../config/orchestration';
+import {
+  canDeliver,
+  currentAgentId,
+  isJudgeStep,
+  isWaitingForUser,
+  resolverOfOpenBlocker,
+  RUN_STATUS_COLOR,
+  runStatusLabel,
+} from '../config/orchestration';
 import type { AgentProfile, Message, Run, Verdict } from '../core/types';
 // `messages` aqui são as respostas da execução: os textos da tela vêm de `uiTexts`.
 import { messages as uiTexts } from '../i18n';
@@ -63,8 +71,10 @@ const lastSettledReplyOf = (ofRun: RunMessage[], agentId: string) =>
  * "Continuar". Nulo quando a falha foi outra (a conferência do MR, um agente sem LLM...).
  */
 export function failedAgentId(run: Run, messages: RunMessage[], resumable: string[]): string | null {
-  const agentId = run.agentIds[run.nextIndex];
-  if (run.status !== 'failed' || !agentId || !resumable.includes(agentId)) return null;
+  const agentId = currentAgentId(run);
+  // Quem o usuário escolheu para resolver o bloqueio continua dele mesmo fora do pedido.
+  const isChosenResolver = run.hasOpenBlocker && agentId === run.chosenResolverId;
+  if (run.status !== 'failed' || !agentId || !(resumable.includes(agentId) || isChosenResolver)) return null;
   const ofRun = messages.filter((m) => m.runId === run.id);
   return lastSettledReplyOf(ofRun, agentId)?.status === 'error' ? agentId : null;
 }
@@ -91,7 +101,7 @@ function stateAtCurrent(run: Run, ofRun: RunMessage[], agentId: string): Omit<Ru
   const wasInterrupted = lastReply && (lastReply.status === 'cancelled' || lastReply.status === 'streaming');
   switch (run.status) {
     case 'running':
-      return { state: 'active', result: run.hasOpenBlocker && run.blockerResolverId === agentId ? t.analyzingBlocker : t.running };
+      return { state: 'active', result: run.hasOpenBlocker && resolverOfOpenBlocker(run) === agentId ? t.analyzingBlocker : t.running };
     case 'awaitingPlanApproval':
       return { state: 'pending', result: t.awaitsPlanApproval };
     case 'awaitingBlockerAnswer':
@@ -129,11 +139,17 @@ export function runAgentsProgress(run: Run, messages: RunMessage[], publishAgent
   const isFinished = run.status !== 'running' && !isWaitingForUser(run);
   // Com um bloqueio aberto, quem o mandou para trás é o autor da última implementação.
   const blockerSender = run.hasOpenBlocker ? [...ofRun].reverse().find((m) => m.step === 'implementation')?.agentId : undefined;
+  // Quem o usuário escolheu para resolver o bloqueio, de fora do pedido (o Publicador...), atua sem tirar a vez do Desenvolvedor.
+  const acting = currentAgentId(run);
+  const guestResolver = run.hasOpenBlocker && acting === run.chosenResolverId && !run.agentIds.includes(acting ?? '') ? acting : undefined;
   const upcoming: RunAgentProgress[] =
     run.kind === 'task'
       ? publishAgentIds
           .filter((id) => !run.agentIds.includes(id))
-          .map((agentId, index) => ({ agentId, state: 'pending', result: index === 0 ? t.actsOnPublish : t.actsAfterPublication }))
+          .map((agentId, index): RunAgentProgress => {
+            if (agentId === guestResolver) return { agentId, ...stateAtCurrent(run, ofRun, agentId) };
+            return { agentId, state: 'pending', result: index === 0 ? t.actsOnPublish : t.actsAfterPublication };
+          })
       : [];
   const progress = run.agentIds.map((agentId, index): RunAgentProgress => {
     if (beforeDetour && index !== run.nextIndex) return beforeDetour[index];
@@ -150,6 +166,7 @@ export function runAgentsProgress(run: Run, messages: RunMessage[], publishAgent
       if (verdict === 'rejected') return { agentId, state: 'rejected', result: t.rejected };
       return { agentId, state: 'succeeded', result: verdict === 'approved' ? t.approved : t.completed };
     }
+    if (index === run.nextIndex && guestResolver) return { agentId, state: 'blocked', result: t.sentBlocker };
     if (index === run.nextIndex) return { agentId, ...stateAtCurrent(run, ofRun, agentId) };
     if (agentId === blockerSender) return { agentId, state: 'blocked', result: t.sentBlocker };
     const round = rejectionRounds[agentId];
@@ -161,7 +178,7 @@ export function runAgentsProgress(run: Run, messages: RunMessage[], publishAgent
 
 /** Texto curto da situação da execução, com quem atua ou quem espera a resposta (ex.: "Desenvolvedor atuando"). */
 export function runStatusText(run: Run, agents: AgentProfile[], statusLabel: string): string {
-  const current = agents.find((a) => a.id === run.agentIds[run.nextIndex]);
+  const current = agents.find((a) => a.id === currentAgentId(run));
   const t = uiTexts().runs.statusText;
   if (run.status === 'running' && current) return t.acting(current.name);
   if (run.status === 'awaitingBlockerAnswer' && current) return t.awaitsYourAnswer(current.name);

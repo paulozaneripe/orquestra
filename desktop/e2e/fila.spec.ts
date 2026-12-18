@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, launchOrquestra, sendMessage, test, useDemoForAgents } from './app';
+import { expect, invokeCore, launchOrquestra, sendMessage, skipSetup, test, useDemoForAgents } from './app';
 
 /** Situação da execução na coluna da fila (`RunStatus`). */
 const queueRail = (page: Page) => page.getByTestId('queue-rail');
@@ -109,4 +109,30 @@ test('mensagem na fila de mensagens espera a aprovação do plano e sai quando a
   await expect(list.getByText('Depois, documente a função no README')).toBeVisible();
   await expect(list.getByText('Implementação aprovada pelo painel')).toBeVisible();
   await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingPlanApproval');
+});
+
+test('parado num bloqueio, o "Para:" deixa o Publicador resolver e o Desenvolvedor retoma', async ({ orquestra: { page } }) => {
+  test.setTimeout(150_000);
+  // Sem ninguém antes do Desenvolvedor, o primeiro bloqueio já para a execução.
+  await invokeCore(page, 'agents.configureBuiltIn', { id: 'publisher', modelSource: 'global', models: [], extraInstructions: '' });
+  const queues = await invokeCore<{ id: string; name: string }[]>(page, 'queues.create', {
+    name: 'Sem quem resolva',
+    agentIds: ['developer', 'tester', 'reviewer', 'publisher'],
+  });
+  const queue = queues.find((candidate) => candidate.name === 'Sem quem resolva')!;
+  await page.reload();
+  await skipSetup(page);
+  await page.getByTestId(`queue-${queue.id}`).click();
+  await sendMessage(page, 'Crie a função e simule um bloqueio');
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'blocked', { timeout: 60_000 });
+
+  const recipient = page.getByTestId('resume-recipient');
+  await recipient.click();
+  await page.getByTestId('resume-recipient-publisher').click();
+  await expect(recipient).toHaveText('Para: Publicador · resolve o bloqueio');
+  await expect(page.getByTestId('composer-input')).toHaveAttribute('placeholder', /depois o Desenvolvedor retoma/);
+
+  await sendMessage(page, 'Publique a dependência para gerar o snapshot');
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
+  await expect(page.getByText('Publicador').first()).toBeVisible();
 });
