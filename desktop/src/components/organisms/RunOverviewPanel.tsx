@@ -1,12 +1,13 @@
-import { Center, Group, Loader, ScrollArea, Stack, Tabs, Text } from '@mantine/core';
+import { Center, Group, Loader, Pagination, ScrollArea, Select, Stack, Tabs, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
 
-import { RUN_ACTIVITY_FILTERS, runActivityFilterText } from '../../config/orchestration';
+import { RUN_ACTIVITY_FILTERS, RUN_OVERVIEW_PAGE_SIZES, runActivityFilterText, type RunOverviewPageSize } from '../../config/orchestration';
 import type { RunActivity } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { useChatStore } from '../../stores/useChatStore';
 import { useCoreStore } from '../../stores/useCoreStore';
-import { useRunOverviewStore } from '../../stores/useRunOverviewStore';
+import { selectRunOverviewPageSize, useRunOverviewStore } from '../../stores/useRunOverviewStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 import { PILL_TABS_PROPS } from '../molecules/pillTabs';
 import { RunOverviewRow } from '../molecules/RunOverviewRow';
 import classes from './RunOverviewPanel.module.css';
@@ -19,8 +20,9 @@ const CLOCK_TICK_MS = 30_000;
 /** Painel Acompanhar execuções: cada conversa de fila com a execução mais recente, filtrada pela situação. */
 export function RunOverviewPanel() {
   const t = useMessages().runs.overview;
-  const { activity, items, counts, nextCursor, isLoading, isLoadingMore, error } = useRunOverviewStore();
-  const { setActivity, setVisible, loadMore } = useRunOverviewStore.getState();
+  const { activity, page, items, counts, total: filteredTotal, isLoading, error } = useRunOverviewStore();
+  const { setActivity, setVisible, setPage } = useRunOverviewStore.getState();
+  const pageSize = useSettingsStore((s) => s.runOverviewPageSize);
   const agents = useCoreStore((s) => s.agents);
   const queues = useCoreStore((s) => s.queues);
   const openConversation = useChatStore((s) => s.openConversation);
@@ -40,6 +42,8 @@ export function RunOverviewPanel() {
   const total = counts.running + counts.waitingForUser + counts.done + counts.stopped;
   const countOf = (filter: RunActivity | null) => (filter ? counts[filter] : total);
   const description = runActivityFilterText(activity).description;
+  const pageCount = Math.max(1, Math.ceil(filteredTotal / pageSize));
+  const firstShown = (page - 1) * pageSize + 1;
 
   return (
     <section className={classes.panel} data-testid="run-overview">
@@ -66,7 +70,7 @@ export function RunOverviewPanel() {
           {description}
         </Text>
       </div>
-      <ScrollArea className={classes.scroll} type="hover" scrollbarSize={8} onBottomReached={() => void loadMore()}>
+      <ScrollArea className={classes.scroll} type="hover" scrollbarSize={8}>
         <div className={classes.column} style={{ paddingBottom: 24 }}>
           {error && (
             <Text size="sm" c="red" ta="center" py="md">
@@ -96,9 +100,24 @@ export function RunOverviewPanel() {
               />
             ))}
           </Stack>
-          {(isLoadingMore || (nextCursor && isLoading)) && (
-            <Group justify="center" py={12}>
-              <Loader size="xs" />
+          {filteredTotal > 0 && (
+            <Group justify="space-between" mt="md" gap="sm" data-testid="run-overview-pagination">
+              <Text size="xs" c="dimmed">
+                {t.range(firstShown, firstShown + items.length - 1, filteredTotal)}
+              </Text>
+              <Group gap="sm">
+                {pageCount > 1 && <Pagination total={pageCount} value={page} onChange={setPage} size="sm" />}
+                <Select
+                  data={RUN_OVERVIEW_PAGE_SIZES.map((size) => ({ value: String(size), label: t.pageSize(size) }))}
+                  value={String(pageSize)}
+                  onChange={(value) => value && selectRunOverviewPageSize(Number(value) as RunOverviewPageSize)}
+                  allowDeselect={false}
+                  size="xs"
+                  w={130}
+                  aria-label={t.pageSizeAria}
+                  data-testid="run-overview-page-size"
+                />
+              </Group>
             </Group>
           )}
         </div>

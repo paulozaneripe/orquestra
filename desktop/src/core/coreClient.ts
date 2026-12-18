@@ -39,7 +39,6 @@ import type {
   RepositoryOverview,
   Run,
   RunActivity,
-  RunOverviewCursor,
   RunOverviewPage,
   SaveGitProfileParams,
   SendMessageParams,
@@ -108,8 +107,9 @@ export const coreClient = {
   getConversation: (id: string) => invoke<ConversationView>('conversations.get', { id }),
   olderMessages: (conversationId: string, beforeMessageId: string) =>
     invoke<MessagePage>('conversations.olderMessages', { conversationId, beforeMessageId }),
-  runOverview: (activity: RunActivity | null, limit: number, after: RunOverviewCursor | null) =>
-    invoke<RunOverviewPage>('runs.overview', { activity, limit, after }),
+  /** Página do painel Acompanhar execuções: `limit` conversas depois das `offset` primeiras do filtro. */
+  runOverview: (activity: RunActivity | null, limit: number, offset: number) =>
+    invoke<RunOverviewPage>('runs.overview', { activity, limit, offset }),
   attachmentLimits: () => invoke<AttachmentLimits>('attachments.limits'),
   addAttachment: (name: string, dataBase64: string) => invoke<AttachmentInfo>('attachments.add', { name, dataBase64 }),
   getAttachment: (id: string) => invoke<AttachmentContent>('attachments.get', { id }),

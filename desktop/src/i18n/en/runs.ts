@@ -125,6 +125,9 @@ export const runs: typeof Source = {
     loadError: (error: string) => `Could not read the runs: ${error}`,
     emptyAll: 'Queue conversations show up here as soon as the first run starts.',
     emptyFiltered: 'No conversations in this state.',
+    pageSize: (size: number) => `${size} per page`,
+    pageSizeAria: 'Runs per page',
+    range: (first: number, last: number, total: number) => `${first}–${last} of ${total}`,
   },
 
   repositories: {

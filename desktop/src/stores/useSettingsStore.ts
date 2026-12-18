@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 import { DEFAULT_EFFORT, DEFAULT_PERMISSION_MODE } from '../config/chatSettings';
+import { DEFAULT_RUN_OVERVIEW_PAGE_SIZE, type RunOverviewPageSize } from '../config/orchestration';
 import { clampSidebarWidth, SIDEBAR_WIDTH } from '../config/layout';
 import type { AfterRecipient, ConversationSummary, Effort, PermissionMode, ProviderInfo } from '../core/types';
 import { DEFAULT_THEME_ID } from '../theme/themes';
@@ -29,6 +30,9 @@ interface SettingsState {
   permissionMode: PermissionMode;
   /** "Para:" escolhido em cada conversa de fila (pelo id): vale nas próximas mensagens, até escolher outro ou o pedido novo. */
   recipientChoices: Record<string, RecipientChoice>;
+  /** Execuções por página em Acompanhar execuções. */
+  runOverviewPageSize: RunOverviewPageSize;
+  selectRunOverviewPageSize: (size: RunOverviewPageSize) => void;
   /** Última versão do app cujas novidades foram mostradas (ou instalada pela configuração inicial); `null` antes disso. */
   lastSeenVersion: string | null;
   markVersionSeen: (version: string) => void;
@@ -69,6 +73,8 @@ export const useSettingsStore = create<SettingsState>()(
       effort: DEFAULT_EFFORT,
       permissionMode: DEFAULT_PERMISSION_MODE,
       recipientChoices: {},
+      runOverviewPageSize: DEFAULT_RUN_OVERVIEW_PAGE_SIZE,
+      selectRunOverviewPageSize: (runOverviewPageSize) => set({ runOverviewPageSize }),
       lastSeenVersion: null,
       markVersionSeen: (lastSeenVersion) => set({ lastSeenVersion }),
       setTheme: (themeId) => set({ themeId }),
@@ -113,6 +119,7 @@ export const useSettingsStore = create<SettingsState>()(
         effort,
         permissionMode,
         recipientChoices,
+        runOverviewPageSize,
         lastSeenVersion,
       }) => ({
         themeId,
@@ -124,6 +131,7 @@ export const useSettingsStore = create<SettingsState>()(
         effort,
         permissionMode,
         recipientChoices,
+        runOverviewPageSize,
         lastSeenVersion,
       }),
     },

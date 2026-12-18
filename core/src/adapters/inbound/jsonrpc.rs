@@ -31,7 +31,6 @@ use crate::domain::agents_md::AgentsMdSource;
 use crate::domain::changes::ChangesRange;
 use crate::domain::conversation::ConversationCursor;
 use crate::domain::orchestration::{AfterRecipient, RunActivity};
-use crate::domain::run_overview::RunOverviewCursor;
 use crate::domain::merge_request::JobAction;
 use crate::domain::effort::{Effort, PermissionMode};
 use crate::domain::locale::{locale, tr, LanguagePreference, Locale};
@@ -349,8 +348,9 @@ struct RunOverviewParams {
     /// Situação pedida; ausente = todas.
     activity: Option<RunActivity>,
     limit: Option<usize>,
-    /// Último item da página anterior; ausente = primeira página.
-    after: Option<RunOverviewCursor>,
+    /// Conversas puladas (as das páginas anteriores); ausente = primeira página.
+    #[serde(default)]
+    offset: usize,
 }
 
 #[derive(Deserialize, Default)]
@@ -662,7 +662,7 @@ impl JsonRpcServer {
             }
             "runs.overview" => {
                 let p: RunOverviewParams = parse_or_default(params)?;
-                to_json(self.run_overview.page(p.activity, p.limit, p.after.as_ref())?)
+                to_json(self.run_overview.page(p.activity, p.limit, p.offset)?)
             }
             "changes.list" => {
                 let p: ChangesListParams = parse(params)?;

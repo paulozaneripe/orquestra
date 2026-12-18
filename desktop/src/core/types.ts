@@ -394,16 +394,11 @@ export interface RunOverview {
 /** Conversas em cada situação (sempre de todas, qualquer que seja o filtro). */
 export type RunActivityCounts = Record<RunActivity, number>;
 
-export interface RunOverviewCursor {
-  updatedAt: string;
-  conversationId: string;
-}
-
 export interface RunOverviewPage {
   items: RunOverview[];
   counts: RunActivityCounts;
-  /** Nulo = não há mais conversas nesse filtro. */
-  nextCursor: RunOverviewCursor | null;
+  /** Conversas no filtro pedido, em todas as páginas. */
+  total: number;
 }
 
 /** Threads abertas de um MR, pelo tipo do primeiro comentário. */

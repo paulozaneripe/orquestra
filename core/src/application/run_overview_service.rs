@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::application::error::AppError;
 use crate::application::ports::ConversationRepository;
 use crate::domain::orchestration::RunActivity;
-use crate::domain::run_overview::{RunActivityCounts, RunOverviewCursor, RunOverviewPage};
+use crate::domain::run_overview::{RunActivityCounts, RunOverviewPage};
 
 /// Conversas por página do painel.
 pub const DEFAULT_PAGE_SIZE: usize = 30;
@@ -19,24 +19,21 @@ impl RunOverviewService {
     }
 
     /// Página do painel: as conversas na situação pedida (sem filtro, todas), da execução atualizada mais recentemente para
-    /// a mais antiga, a partir do cursor (exclusivo). Os contadores contam todas as conversas, qualquer que seja o filtro.
-    pub fn page(&self, activity: Option<RunActivity>, limit: Option<usize>, after: Option<&RunOverviewCursor>) -> Result<RunOverviewPage, AppError> {
+    /// a mais antiga, pulando as `offset` primeiras. Os contadores contam todas as conversas, qualquer que seja o filtro.
+    pub fn page(&self, activity: Option<RunActivity>, limit: Option<usize>, offset: usize) -> Result<RunOverviewPage, AppError> {
         let limit = limit.unwrap_or(DEFAULT_PAGE_SIZE).max(1);
         let all = self.conversations.latest_runs().map_err(AppError::Internal)?;
         let mut counts = RunActivityCounts::default();
         all.iter().for_each(|overview| counts.add(overview.activity));
-        let mut matching = all
-            .into_iter()
-            .filter(|overview| activity.is_none_or(|wanted| overview.activity == wanted))
-            .filter(|overview| after.is_none_or(|cursor| cursor.precedes(overview)));
-        let mut items: Vec<_> = matching.by_ref().take(limit).collect();
-        let next_cursor = matching.next().and(items.last().map(RunOverviewCursor::of));
+        let matching: Vec<_> = all.into_iter().filter(|overview| activity.is_none_or(|wanted| overview.activity == wanted)).collect();
+        let total = matching.len();
+        let mut items: Vec<_> = matching.into_iter().skip(offset).take(limit).collect();
         let ids: Vec<String> = items.iter().map(|overview| overview.conversation_id.clone()).collect();
         let mut steps = self.conversations.run_steps(&ids).map_err(AppError::Internal)?;
         for overview in &mut items {
             overview.steps = steps.remove(&overview.conversation_id).unwrap_or_default();
         }
-        Ok(RunOverviewPage { items, counts, next_cursor })
+        Ok(RunOverviewPage { items, counts, total })
     }
 }
 
@@ -94,7 +91,7 @@ mod tests {
         free_chat.push_message(Message::user("sem fila".into()));
         repository.save(&free_chat).unwrap();
 
-        let page = RunOverviewService::new(repository).page(None, None, None).unwrap();
+        let page = RunOverviewService::new(repository).page(None, None, 0).unwrap();
         assert_eq!(page.items.len(), 1, "o chat livre não tem execução");
         let line = &page.items[0];
         assert_eq!((line.conversation_id.as_str(), line.title.as_str()), (id.as_str(), "Tarefa publicada"));
@@ -107,7 +104,7 @@ mod tests {
     }
 
     #[test]
-    fn filters_by_activity_counting_all_and_pages_from_the_cursor() {
+    fn filters_by_activity_counting_all_and_pages_by_offset() {
         let repository = Arc::new(SqliteConversationRepository::open_in_memory());
         let running = save_queue_conversation(&repository, "Andando", vec![run_at(RunStatus::Running, 50, 1)]);
         let waiting = save_queue_conversation(&repository, "Plano", vec![run_at(RunStatus::AwaitingPlanApproval, 40, 1)]);
@@ -115,18 +112,18 @@ mod tests {
         let rejected = save_queue_conversation(&repository, "Reprovada", vec![run_at(RunStatus::Rejected, 20, 1)]);
         let service = RunOverviewService::new(repository);
 
-        let all = service.page(None, Some(2), None).unwrap();
+        let all = service.page(None, Some(2), 0).unwrap();
         assert_eq!(all.counts, RunActivityCounts { running: 1, waiting_for_user: 1, done: 0, stopped: 2 });
+        assert_eq!(all.total, 4);
         assert_eq!(all.items.iter().map(|i| i.conversation_id.clone()).collect::<Vec<_>>(), [running, waiting]);
-        let rest = service.page(None, Some(2), all.next_cursor.as_ref()).unwrap();
+        let rest = service.page(None, Some(2), 2).unwrap();
         assert_eq!(rest.items.iter().map(|i| i.conversation_id.clone()).collect::<Vec<_>>(), [failed.clone(), rejected.clone()]);
-        assert!(rest.next_cursor.is_none());
+        assert!(service.page(None, Some(2), 4).unwrap().items.is_empty(), "depois da última página não há conversas");
 
-        let stopped = service.page(Some(RunActivity::Stopped), Some(1), None).unwrap();
+        let stopped = service.page(Some(RunActivity::Stopped), Some(1), 0).unwrap();
         assert_eq!(stopped.items[0].conversation_id, failed);
-        assert_eq!(stopped.counts, all.counts, "os contadores não dependem do filtro");
-        let next = service.page(Some(RunActivity::Stopped), Some(1), stopped.next_cursor.as_ref()).unwrap();
+        assert_eq!((stopped.total, stopped.counts), (2, all.counts), "os contadores não dependem do filtro");
+        let next = service.page(Some(RunActivity::Stopped), Some(1), 1).unwrap();
         assert_eq!(next.items[0].conversation_id, rejected);
-        assert!(next.next_cursor.is_none());
     }
 }

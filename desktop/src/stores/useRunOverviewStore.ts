@@ -1,11 +1,11 @@
 import { create } from 'zustand';
 
 import { coreClient } from '../core/coreClient';
-import type { CoreEvent, RunActivity, RunActivityCounts, RunOverview, RunOverviewCursor } from '../core/types';
+import type { RunOverviewPageSize } from '../config/orchestration';
+import type { CoreEvent, RunActivity, RunActivityCounts, RunOverview } from '../core/types';
 import { errorMessage } from '../utils/errors';
+import { useSettingsStore } from './useSettingsStore';
 
-/** Conversas por página do painel (o núcleo usa o mesmo padrão). */
-const PAGE_SIZE = 30;
 /** Espera antes de reler o painel depois de um evento: uma rajada de mudanças vira uma leitura só. */
 const REFRESH_DELAY_MS = 600;
 
@@ -14,19 +14,21 @@ const NO_COUNTS: RunActivityCounts = { running: 0, waitingForUser: 0, done: 0, s
 interface RunOverviewState {
   /** Situação filtrada; nulo = todas. */
   activity: RunActivity | null;
+  /** Página na tela, a partir de 1. O tamanho dela é uma preferência (`runOverviewPageSize`). */
+  page: number;
   items: RunOverview[];
   counts: RunActivityCounts;
-  nextCursor: RunOverviewCursor | null;
+  /** Conversas no filtro, em todas as páginas. */
+  total: number;
   isLoading: boolean;
-  isLoadingMore: boolean;
   error: string | null;
   /** O painel está na tela: só então os eventos o releem. */
   isVisible: boolean;
   setVisible: (isVisible: boolean) => void;
   setActivity: (activity: RunActivity | null) => void;
-  /** Relê as conversas já carregadas (pelo menos uma página), mantendo o filtro. */
+  setPage: (page: number) => void;
+  /** Relê a página na tela, mantendo o filtro (a última página que ainda existe, se a lista encolheu). */
   refresh: () => Promise<void>;
-  loadMore: () => Promise<void>;
   /** Execução ou conversa mudou: relê o painel aberto, depois de uma pausa curta. */
   applyCoreEvent: (event: CoreEvent) => void;
   /** Relê o painel, se estiver na tela, depois de uma pausa curta (ex.: uma conversa excluída). */
@@ -39,11 +41,11 @@ let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useRunOverviewStore = create<RunOverviewState>()((set, get) => ({
   activity: null,
+  page: 1,
   items: [],
   counts: NO_COUNTS,
-  nextCursor: null,
+  total: 0,
   isLoading: false,
-  isLoadingMore: false,
   error: null,
   isVisible: false,
 
@@ -53,42 +55,32 @@ export const useRunOverviewStore = create<RunOverviewState>()((set, get) => ({
   },
 
   setActivity: (activity) => {
-    set({ activity, items: [], nextCursor: null });
+    set({ activity, page: 1, items: [] });
+    void get().refresh();
+  },
+
+  setPage: (page) => {
+    set({ page });
     void get().refresh();
   },
 
   refresh: async () => {
     const request = ++latestRequest;
-    const { activity, items } = get();
+    const { activity, page } = get();
+    const pageSize = useSettingsStore.getState().runOverviewPageSize;
     set({ isLoading: true, error: null });
     try {
-      const page = await coreClient.runOverview(activity, Math.max(items.length, PAGE_SIZE), null);
+      const result = await coreClient.runOverview(activity, pageSize, (page - 1) * pageSize);
       if (request !== latestRequest) return;
-      set({ items: page.items, counts: page.counts, nextCursor: page.nextCursor, isLoading: false });
+      const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
+      if (page > lastPage) {
+        set({ page: lastPage });
+        void get().refresh();
+        return;
+      }
+      set({ items: result.items, counts: result.counts, total: result.total, isLoading: false });
     } catch (error) {
       if (request === latestRequest) set({ error: errorMessage(error), isLoading: false });
-    }
-  },
-
-  loadMore: async () => {
-    const { activity, nextCursor, isLoadingMore, isLoading } = get();
-    if (!nextCursor || isLoadingMore || isLoading) return;
-    const request = latestRequest;
-    set({ isLoadingMore: true });
-    try {
-      const page = await coreClient.runOverview(activity, PAGE_SIZE, nextCursor);
-      // Uma releitura no meio do caminho já trouxe a lista nova: esta página é de antes dela.
-      if (request !== latestRequest) return;
-      const known = new Set(get().items.map((item) => item.conversationId));
-      set((s) => ({
-        items: [...s.items, ...page.items.filter((item) => !known.has(item.conversationId))],
-        counts: page.counts,
-        nextCursor: page.nextCursor,
-      }));
-    } catch (error) {
-      set({ error: errorMessage(error) });
-    } finally {
-      set({ isLoadingMore: false });
     }
   },
 
@@ -106,3 +98,9 @@ export const useRunOverviewStore = create<RunOverviewState>()((set, get) => ({
     }, REFRESH_DELAY_MS);
   },
 }));
+
+/** Troca quantas execuções cabem numa página e volta para a primeira. */
+export function selectRunOverviewPageSize(size: RunOverviewPageSize) {
+  useSettingsStore.getState().selectRunOverviewPageSize(size);
+  useRunOverviewStore.getState().setPage(1);
+}

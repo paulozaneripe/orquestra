@@ -161,3 +161,8 @@ export const RUN_ACTIVITY_FILTERS: (RunActivity | null)[] = [null, 'running', 'w
 
 /** Nome e descrição de um filtro do painel Acompanhar execuções. */
 export const runActivityFilterText = (activity: RunActivity | null) => messages().runs.activityFilters[activity ?? 'all'];
+/** Execuções por página em Acompanhar execuções: as opções do seletor e a padrão. */
+export const RUN_OVERVIEW_PAGE_SIZES = [5, 10, 20] as const;
+export type RunOverviewPageSize = (typeof RUN_OVERVIEW_PAGE_SIZES)[number];
+export const DEFAULT_RUN_OVERVIEW_PAGE_SIZE: RunOverviewPageSize = 10;
+

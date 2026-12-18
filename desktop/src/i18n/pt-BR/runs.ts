@@ -130,6 +130,9 @@ export const runs = {
     loadError: (error: string) => `Não foi possível ler as execuções: ${error}`,
     emptyAll: 'As conversas de fila aparecem aqui assim que a primeira execução começar.',
     emptyFiltered: 'Nenhuma conversa nesta situação.',
+    pageSize: (size: number) => `${size} por página`,
+    pageSizeAria: 'Execuções por página',
+    range: (first: number, last: number, total: number) => `${first}–${last} de ${total}`,
   },
 
   repositories: {

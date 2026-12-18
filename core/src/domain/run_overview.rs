@@ -1,6 +1,5 @@
 //! Painel Acompanhar execuções: uma linha por conversa de fila, com a execução mais recente dela e os totais de todas.
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::domain::conversation::MessageStatus;
 use crate::domain::orchestration::{Run, RunActivity, StepKind, Verdict};
@@ -56,30 +55,11 @@ impl RunActivityCounts {
     }
 }
 
-/// Posição no painel (execução atualizada mais recentemente primeiro): a próxima página começa depois dela.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RunOverviewCursor {
-    pub updated_at: DateTime<Utc>,
-    pub conversation_id: String,
-}
-
-impl RunOverviewCursor {
-    pub fn of(overview: &RunOverview) -> Self {
-        Self { updated_at: overview.run.updated_at, conversation_id: overview.conversation_id.clone() }
-    }
-
-    /// A conversa vem depois desta posição na ordem do painel.
-    pub fn precedes(&self, overview: &RunOverview) -> bool {
-        (overview.run.updated_at, overview.conversation_id.as_str()) < (self.updated_at, self.conversation_id.as_str())
-    }
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunOverviewPage {
     pub items: Vec<RunOverview>,
     pub counts: RunActivityCounts,
-    /// `None` = não há mais conversas nesse filtro.
-    pub next_cursor: Option<RunOverviewCursor>,
+    /// Conversas no filtro pedido, em todas as páginas.
+    pub total: usize,
 }
