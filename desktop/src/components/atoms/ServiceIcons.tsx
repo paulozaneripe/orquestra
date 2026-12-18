@@ -1,8 +1,9 @@
-import { IconBrandGithubFilled, IconKey, IconPlugConnected, IconRosetteDiscountCheck } from '@tabler/icons-react';
+import { IconBrandGithubFilled, IconFileText, IconKey, IconPlugConnected, IconRosetteDiscountCheck } from '@tabler/icons-react';
 import githubLogo from 'simple-icons/icons/github.svg?raw';
 import gitlabLogo from 'simple-icons/icons/gitlab.svg?raw';
 
 import type { CodeHost, IntegrationKind } from '../../core/types';
+import { BRAND_ACCENT } from '../../theme/themes';
 import { useActiveTheme } from '../../theme/useActiveTheme';
 import { CircleIcon } from './CircleIcon';
 import { VectorGlyph } from './VectorGlyph';
@@ -54,10 +55,19 @@ export function CodeHostGlyph({ kind, size = 14 }: { kind: CodeHost; size?: numb
   );
 }
 
-export function CustomMcpIcon() {
+export function CustomMcpIcon({ size = CARD_ICON_SIZE }: { size?: number }) {
   return (
-    <CircleIcon size={CARD_ICON_SIZE} background="#3F3F46">
-      <IconPlugConnected size={CARD_GLYPH_SIZE} />
+    <CircleIcon size={size} background="#3F3F46">
+      <IconPlugConnected size={Math.round(size * (CARD_GLYPH_SIZE / CARD_ICON_SIZE))} />
+    </CircleIcon>
+  );
+}
+
+/** O AGENTS.md global: o documento no azul do destaque padrão, fixo para não mudar de cor com o tema. */
+export function AgentsMdIcon() {
+  return (
+    <CircleIcon size={CARD_ICON_SIZE} background={BRAND_ACCENT}>
+      <IconFileText size={CARD_GLYPH_SIZE} />
     </CircleIcon>
   );
 }

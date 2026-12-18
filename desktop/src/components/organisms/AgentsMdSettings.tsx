@@ -1,5 +1,4 @@
 import { Badge, Group, Paper, SegmentedControl, Stack, Text } from '@mantine/core';
-import { IconFileText } from '@tabler/icons-react';
 import { useEffect } from 'react';
 
 import { usesUserAccount } from '../../config/providerAccountGuides';
@@ -9,7 +8,7 @@ import { useCoreStore } from '../../stores/useCoreStore';
 import { countAgentsMdChars, providerAgentsMd, useAgentsMdStore } from '../../stores/useAgentsMdStore';
 import { useUiStore } from '../../stores/useUiStore';
 import { ProviderIcon } from '../atoms/ProviderIcon';
-import { CARD_ICON_SIZE } from '../atoms/ServiceIcons';
+import { AgentsMdIcon, CARD_ICON_SIZE } from '../atoms/ServiceIcons';
 import { MarkdownSnippetPreview } from '../molecules/MarkdownSnippetPreview';
 
 /** AGENTS.md global: vai para todos os provedores que não escolheram um próprio. */
@@ -25,7 +24,7 @@ function GlobalAgentsMdCard({ providers }: { providers: ProviderInfo[] }) {
     <Paper p="md" radius="md" withBorder bg="var(--o-main-bg)" data-testid="agents-md-global">
       <Stack gap="sm">
         <Group gap="sm" wrap="nowrap">
-          <IconFileText size={CARD_ICON_SIZE} color="var(--o-accent)" />
+          <AgentsMdIcon />
           <Text fw={600} size="sm">
             {t.globalTitle}
           </Text>

@@ -44,11 +44,11 @@ test('um servidor MCP personalizado entra pelo JSON colado, conecta e tem o aces
   await card.getByRole('switch', { name: 'Ligar ou desligar Notas' }).locator('xpath=..').click();
   await expect(card.getByTestId('mcp-server-status')).toHaveText('Desligado');
 
-  await card.getByTestId('mcp-server-edit').click();
-  const edit = page.getByRole('dialog', { name: 'Editar Notas' });
-  await edit.getByTestId('mcp-server-remove').click();
-  await edit.getByTestId('mcp-server-remove').click();
-  await expect(edit).toBeHidden();
+  // Remover em dois passos, pelo rodapé do cartão: o primeiro clique só pede confirmação.
+  const remove = card.getByTestId('mcp-server-card-remove');
+  await remove.click();
+  await expect(remove).toHaveText('Confirmar remoção');
+  await remove.click();
   await expect(page.getByTestId('custom-mcp-servers')).toContainText('Nenhum servidor personalizado ainda.');
   await expect(page.getByRole('dialog', { name: 'Configurações' })).toBeVisible();
 });

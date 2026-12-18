@@ -1,0 +1,11 @@
+/* Cada servidor: fundo de superfície sobre o cartão de fora, como os outros blocos internos das configurações. */
+.card {
+  background: var(--o-surface);
+  overflow: hidden;
+}
+
+/* Rodapé de ações, separado do topo por uma linha. */
+.footer {
+  border-top: 1px solid var(--o-border);
+  padding: 4px 8px;
+}

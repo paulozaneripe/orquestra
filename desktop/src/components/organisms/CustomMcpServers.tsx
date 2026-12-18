@@ -1,19 +1,5 @@
-import {
-  ActionIcon,
-  Alert,
-  Badge,
-  Button,
-  Collapse,
-  Group,
-  Loader,
-  Paper,
-  SegmentedControl,
-  Stack,
-  Switch,
-  Text,
-  Tooltip,
-} from '@mantine/core';
-import { IconChevronDown, IconChevronUp, IconPencil, IconPlus, IconRefresh } from '@tabler/icons-react';
+import { Alert, Badge, Button, Collapse, Group, Loader, Paper, SegmentedControl, Stack, Switch, Text, Tooltip } from '@mantine/core';
+import { IconChevronDown, IconChevronUp, IconPencil, IconPlus, IconRefresh, IconTool, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 
 import type { McpServerStatus, McpServerView, McpToolView } from '../../core/types';
@@ -22,9 +8,13 @@ import { useMcpServerStore } from '../../stores/useMcpServerStore';
 import { useUiStore } from '../../stores/useUiStore';
 import { notifyError } from '../../utils/notify';
 import { CustomMcpIcon } from '../atoms/ServiceIcons';
+import classes from './CustomMcpServers.module.css';
 
 /** As duas escolhas de acesso de uma ferramenta personalizada (as mesmas que o núcleo aceita). */
 type ChoosableAccess = 'read' | 'command';
+
+/** O ícone de cada servidor, um pouco menor que o do cartão de fora. */
+const SERVER_ICON_SIZE = 28;
 
 const STATUS_COLOR: Record<McpServerStatus, string> = {
   connected: 'green',
@@ -98,87 +88,87 @@ function ToolRow({ server, tool, isBusy }: { server: McpServerView; tool: McpToo
   );
 }
 
+/** As ferramentas do servidor, abertas pelo botão do rodapé do cartão: o nome que os agentes veem e o acesso de cada uma. */
 function ServerTools({ server, isBusy }: { server: McpServerView; isBusy: boolean }) {
-  const [expanded, setExpanded] = useState(false);
-  const m = useMessages();
-  const t = m.settings.mcp.custom;
-  if (server.tools.length === 0) return null;
-  const actions = server.tools.filter((tool) => tool.access === 'command').length;
+  const t = useMessages().settings.mcp.custom;
   return (
-    <Stack gap={6} mt="sm">
-      <Group gap="xs">
-        <Text size="sm" c="dimmed">
-          {t.toolsSummary(server.tools.length, actions)}
-        </Text>
-        <Button
-          variant="subtle"
-          size="compact-xs"
-          color="gray"
-          rightSection={expanded ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
-          onClick={() => setExpanded((e) => !e)}
-          aria-expanded={expanded}
-          data-testid="mcp-server-tools-toggle"
-        >
-          {expanded ? m.settings.integrations.hideTools : m.settings.integrations.showTools}
-        </Button>
-      </Group>
-      <Collapse in={expanded}>
-        <Stack gap={10} pt={4}>
-          <Text size="xs" c="dimmed">
-            {t.toolNames(server.prefix)}
-          </Text>
-          {server.tools.map((tool) => (
-            <ToolRow key={tool.name} server={server} tool={tool} isBusy={isBusy} />
-          ))}
-        </Stack>
-      </Collapse>
+    <Stack gap={10} px="sm" pb="sm" data-testid="mcp-server-tools">
+      <Text size="xs" c="dimmed">
+        {t.toolNames(server.prefix)}
+      </Text>
+      {server.tools.map((tool) => (
+        <ToolRow key={tool.name} server={server} tool={tool} isBusy={isBusy} />
+      ))}
     </Stack>
   );
 }
 
+/** Remover em dois passos, como nas integrações: o primeiro clique pede confirmação e sair do botão desiste. */
+function RemoveServerButton({ server }: { server: McpServerView }) {
+  const t = useMessages().settings.mcp.custom.actions;
+  const remove = useMcpServerStore((s) => s.remove);
+  const [isConfirming, setIsConfirming] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
+
+  const confirmRemove = async () => {
+    setIsRemoving(true);
+    try {
+      await remove(server.id);
+    } catch (e) {
+      notifyError(messages().settings.mcp.custom.actions.removeFailed, e);
+      setIsRemoving(false);
+      setIsConfirming(false);
+    }
+  };
+
+  return (
+    <Tooltip label={t.removeHint} multiline w={280} position="top" disabled={!isConfirming}>
+      <Button
+        variant={isConfirming ? 'filled' : 'subtle'}
+        color="red"
+        size="compact-sm"
+        ml="auto"
+        leftSection={<IconTrash size={14} />}
+        loading={isRemoving}
+        onClick={() => (isConfirming ? void confirmRemove() : setIsConfirming(true))}
+        onBlur={() => setIsConfirming(false)}
+        aria-label={isConfirming ? t.confirmRemove : t.removeLabel(server.name)}
+        data-testid="mcp-server-card-remove"
+      >
+        {isConfirming ? t.confirmRemove : t.remove}
+      </Button>
+    </Tooltip>
+  );
+}
+
+/**
+ * Cartão de um servidor: no topo, o ícone, o nome, o que ele roda, a situação e o liga/desliga; no rodapé, as ações
+ * (ferramentas, reconectar e editar à esquerda; remover à direita).
+ */
 function ServerCard({ server }: { server: McpServerView }) {
   const t = useMessages().settings.mcp.custom;
   const isBusy = useMcpServerStore((s) => s.busyIds.includes(server.id));
   const { setEnabled, reconnect } = useMcpServerStore.getState();
   const openEditor = useUiStore((s) => s.openMcpServerEditor);
+  const [areToolsOpen, setAreToolsOpen] = useState(false);
+  const hasTools = server.status === 'connected' && server.tools.length > 0;
+  const actionCount = server.tools.filter((tool) => tool.access === 'command').length;
   return (
-    <Paper p="sm" radius="md" withBorder data-testid={`mcp-server-${server.prefix}`}>
-      <Group justify="space-between" wrap="nowrap" gap="sm">
-        <Stack gap={2} style={{ minWidth: 0 }}>
-          <Text fw={600} size="sm" truncate="end">
-            {server.name}
-          </Text>
-          <Text size="xs" c="dimmed" ff="monospace" truncate="end">
-            {transportSummary(server)}
-          </Text>
-        </Stack>
-        <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
+    <Paper radius="md" withBorder className={classes.card} data-testid={`mcp-server-${server.prefix}`}>
+      <Group justify="space-between" wrap="nowrap" gap="sm" p="sm">
+        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+          <CustomMcpIcon size={SERVER_ICON_SIZE} />
+          <Stack gap={2} style={{ minWidth: 0 }}>
+            <Text fw={600} size="sm" truncate="end">
+              {server.name}
+            </Text>
+            <Text size="xs" c="dimmed" ff="monospace" truncate="end">
+              {transportSummary(server)}
+            </Text>
+          </Stack>
+        </Group>
+        <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
           {isBusy ? <Loader size="xs" /> : <StatusBadge server={server} />}
-          {server.enabled && (
-            <Tooltip label={t.reconnect(server.name)}>
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                disabled={isBusy}
-                onClick={() => void reconnect(server.id).catch((e) => notifyError(messages().settings.mcp.custom.reconnectFailed, e))}
-                aria-label={t.reconnect(server.name)}
-                data-testid="mcp-server-reconnect"
-              >
-                <IconRefresh size={16} />
-              </ActionIcon>
-            </Tooltip>
-          )}
-          <Tooltip label={t.edit(server.name)}>
-            <ActionIcon
-              variant="subtle"
-              color="gray"
-              onClick={() => openEditor({ mode: 'edit', serverId: server.id })}
-              aria-label={t.edit(server.name)}
-              data-testid="mcp-server-edit"
-            >
-              <IconPencil size={16} />
-            </ActionIcon>
-          </Tooltip>
           <Switch
             checked={server.enabled}
             disabled={isBusy}
@@ -193,13 +183,59 @@ function ServerCard({ server }: { server: McpServerView }) {
         </Group>
       </Group>
       {server.status === 'failed' && server.error && (
-        <Alert color="red" variant="light" p="xs" mt="sm">
+        <Alert color="red" variant="light" p="xs" mx="sm" mb="sm">
           <Text size="xs" style={{ whiteSpace: 'pre-wrap' }} data-testid="mcp-server-error">
             {server.error}
           </Text>
         </Alert>
       )}
-      {server.status === 'connected' && <ServerTools server={server} isBusy={isBusy} />}
+      <Group gap={4} wrap="nowrap" className={classes.footer}>
+        {hasTools && (
+          <Button
+            variant="subtle"
+            color="gray"
+            size="compact-sm"
+            leftSection={<IconTool size={14} />}
+            rightSection={areToolsOpen ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
+            onClick={() => setAreToolsOpen((open) => !open)}
+            aria-expanded={areToolsOpen}
+            data-testid="mcp-server-tools-toggle"
+          >
+            {t.toolsSummary(server.tools.length, actionCount)}
+          </Button>
+        )}
+        {server.enabled && (
+          <Button
+            variant="subtle"
+            color="gray"
+            size="compact-sm"
+            leftSection={<IconRefresh size={14} />}
+            disabled={isBusy}
+            onClick={() => void reconnect(server.id).catch((e) => notifyError(messages().settings.mcp.custom.reconnectFailed, e))}
+            aria-label={t.reconnect(server.name)}
+            data-testid="mcp-server-reconnect"
+          >
+            {t.actions.reconnect}
+          </Button>
+        )}
+        <Button
+          variant="subtle"
+          color="gray"
+          size="compact-sm"
+          leftSection={<IconPencil size={14} />}
+          onClick={() => openEditor({ mode: 'edit', serverId: server.id })}
+          aria-label={t.edit(server.name)}
+          data-testid="mcp-server-edit"
+        >
+          {t.actions.edit}
+        </Button>
+        <RemoveServerButton server={server} />
+      </Group>
+      {hasTools && (
+        <Collapse in={areToolsOpen}>
+          <ServerTools server={server} isBusy={isBusy} />
+        </Collapse>
+      )}
     </Paper>
   );
 }

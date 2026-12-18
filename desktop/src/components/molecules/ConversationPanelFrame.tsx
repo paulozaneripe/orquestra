@@ -109,7 +109,13 @@ export function ConversationPanelFrame({
 
   return (
     <Box className={classes.panel} data-testid={testId}>
-      <div ref={scrollerRef} className={classes.scroller} onScroll={tracksScroll ? updateScrollState : undefined} data-panel-scroller>
+      <div
+        ref={scrollerRef}
+        className={classes.scroller}
+        onScroll={tracksScroll ? updateScrollState : undefined}
+        data-has-sticky={stickyHeader ? true : undefined}
+        data-panel-scroller
+      >
         <div ref={contentRef}>
           <Group justify="space-between" wrap="nowrap" className={classes.column} data-wide={isWide || undefined}>
             <div>

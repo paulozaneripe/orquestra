@@ -15,6 +15,12 @@
   height: 100%;
   overflow-y: auto;
   padding: 20px 24px 24px;
+
+  /* Com o cabeçalho fixo, a moldura mantém a altura da página quando ele compacta; a âncora de rolagem do navegador
+     "corrigia" a rolagem mesmo assim e, em janelas estreitas, a devolvia ao topo na primeira rolada pequena. */
+  &[data-has-sticky] {
+    overflow-anchor: none;
+  }
 }
 
 .column {

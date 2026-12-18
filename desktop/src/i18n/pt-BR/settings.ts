@@ -178,6 +178,15 @@ export const settings = {
       toggleFailed: 'Não foi possível ligar ou desligar o servidor',
       reconnectFailed: 'Não foi possível reconectar o servidor',
       accessFailed: 'Não foi possível trocar o acesso da ferramenta',
+      actions: {
+        reconnect: 'Reconectar',
+        edit: 'Editar',
+        remove: 'Remover',
+        confirmRemove: 'Confirmar remoção',
+        removeLabel: (name: string) => `Remover ${name}`,
+        removeHint: 'As ferramentas saem dos agentes e os valores guardados no cofre são apagados.',
+        removeFailed: 'Não foi possível remover o servidor',
+      },
     },
     form: {
       createTitle: 'Adicionar servidor MCP',

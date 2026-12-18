@@ -176,6 +176,15 @@ export const settings: typeof Source = {
       toggleFailed: "Couldn't turn the server on or off",
       reconnectFailed: "Couldn't reconnect the server",
       accessFailed: "Couldn't change the tool access",
+      actions: {
+        reconnect: 'Reconnect',
+        edit: 'Edit',
+        remove: 'Remove',
+        confirmRemove: 'Confirm removal',
+        removeLabel: (name: string) => `Remove ${name}`,
+        removeHint: 'The tools leave the agents and the values kept in the vault are deleted.',
+        removeFailed: "Couldn't remove the server",
+      },
     },
     form: {
       createTitle: 'Add MCP server',
