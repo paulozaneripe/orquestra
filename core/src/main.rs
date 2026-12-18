@@ -114,7 +114,7 @@ async fn main() {
         async move { mcp_servers.warm_up().await }
     });
     let setup = Arc::new(SetupService::new(
-        Arc::new(JsonSetupRepository::new(data_dir)),
+        Arc::new(JsonSetupRepository::new(data_dir.clone())),
         secrets,
         Arc::new(CliGitToolkit),
         Arc::new(HttpCredentialVerifier::new()),
@@ -137,7 +137,8 @@ async fn main() {
         Err(error) => eprintln!("[orquestra-core] {error}; os agentes ficam sem ferramentas"),
     }
     // O mesmo banco guarda conversas e anexos: vincular o anexo à mensagem acontece na mesma transação.
-    let repositories = Arc::new(RepositoryService::new(setup.clone(), Arc::new(GitRepositoryWorkspace)));
+    let repositories =
+        Arc::new(RepositoryService::new(setup.clone(), Arc::new(GitRepositoryWorkspace)).with_git_config_dir(data_dir.join("git")));
     let merge_requests = Arc::new(MergeRequestService::new(
         repository.clone(),
         setup.clone(),

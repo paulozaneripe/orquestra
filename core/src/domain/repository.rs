@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::domain::locale::{locale, tr, Locale};
-use crate::domain::setup::{HostSshKey, IntegrationKind};
+use crate::domain::setup::IntegrationKind;
 
 /// Bloco em que o Planejador declara no plano os repositórios da tarefa (a tela o desenha como cartão; o nome também está
 /// em desktop/src/config/richBlocks.ts).
@@ -271,7 +271,7 @@ pub fn clone_folder(root: &str, project: &str) -> PathBuf {
 /// Caminho do projeto a partir do remote, nos formatos SSH (`git@host:grupo/projeto.git`,
 /// `ssh://git@host:porta/grupo/projeto.git`) e HTTP(S), se o remote é de um dos hosts de código conectados (os do perfil
 /// git). Remote de outro servidor dá `None`.
-pub fn remote_project(remote_url: &str, hosts: &[HostSshKey]) -> Option<(IntegrationKind, String)> {
+pub fn remote_project(remote_url: &str, hosts: &[(IntegrationKind, String)]) -> Option<(IntegrationKind, String)> {
     let remote = remote_url.trim();
     let (host, path) = if let Some(rest) = remote.strip_prefix("ssh://").or_else(|| remote.strip_prefix("https://")).or_else(|| remote.strip_prefix("http://")) {
         let (authority, path) = rest.split_once('/')?;
@@ -282,10 +282,10 @@ pub fn remote_project(remote_url: &str, hosts: &[HostSshKey]) -> Option<(Integra
         let (authority, path) = remote.split_once(':')?;
         (authority.rsplit('@').next()?, path)
     };
-    let code_host = hosts.iter().find(|key| host.eq_ignore_ascii_case(key.host.trim()))?.kind;
+    let (code_host, _) = hosts.iter().find(|(_, known)| host.eq_ignore_ascii_case(known.trim()))?;
     let path = path.trim_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
-    (path.contains('/') && !path.split('/').any(str::is_empty)).then(|| (code_host, path.to_string()))
+    (path.contains('/') && !path.split('/').any(str::is_empty)).then(|| (*code_host, path.to_string()))
 }
 
 /// Pastas raiz sem repetição (o Windows não diferencia maiúsculas) e sem barra no fim, na ordem dada.
@@ -346,8 +346,7 @@ mod tests {
 
     #[test]
     fn reads_the_project_and_its_host_from_ssh_and_http_remotes() {
-        let key = |kind, host: &str| HostSshKey { kind, host: host.into(), public_key_path: "C:/k/id.pub".into() };
-        let hosts = [key(IntegrationKind::Gitlab, "gitlab.empresa.com.br"), key(IntegrationKind::Github, "github.com")];
+        let hosts = [(IntegrationKind::Gitlab, "gitlab.empresa.com.br".to_string()), (IntegrationKind::Github, "github.com".to_string())];
         for remote in [
             "git@gitlab.empresa.com.br:grupo/sistema/caixa-frontend.git",
             "ssh://git@gitlab.empresa.com.br:2222/grupo/sistema/caixa-frontend.git",

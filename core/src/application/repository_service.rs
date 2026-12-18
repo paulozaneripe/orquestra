@@ -61,11 +61,19 @@ pub struct RepositoryService {
     overview: Mutex<Option<RepositoryOverview>>,
     /// Última busca de cada branch base, por pasta (`refresh_base`).
     base_fetched_at: Mutex<HashMap<(PathBuf, String), Instant>>,
+    /// Pasta dos arquivos de configuração git de cada host (identidade dos commits nos repositórios daquele host).
+    git_config_dir: Option<PathBuf>,
 }
 
 impl RepositoryService {
     pub fn new(settings: Arc<dyn GitSettings>, workspace: Arc<dyn RepositoryWorkspace>) -> Self {
-        Self { settings, workspace, overview: Mutex::default(), base_fetched_at: Mutex::default() }
+        Self { settings, workspace, overview: Mutex::default(), base_fetched_at: Mutex::default(), git_config_dir: None }
+    }
+
+    /// Com a pasta, cada repositório recebe a identidade do host do seu remote; sem ela, vale a do primeiro host.
+    pub fn with_git_config_dir(mut self, dir: PathBuf) -> Self {
+        self.git_config_dir = Some(dir);
+        self
     }
 
     /// Pastas raiz e repositórios; varre na primeira vez.
@@ -91,9 +99,16 @@ impl RepositoryService {
         Ok(self.rescan().await)
     }
 
-    /// Variáveis do perfil git do Orquestra para os processos dos agentes; vazio antes da configuração do git.
+    /// Variáveis do perfil git do Orquestra para os processos dos agentes; vazio antes da configuração do git. Grava antes
+    /// o arquivo de configuração de cada host, que o git inclui pelo remote do repositório (um arquivo que não pôde ser
+    /// gravado só deixa aquele host com a identidade do primeiro).
     pub fn agent_git_env(&self) -> Vec<(String, String)> {
-        self.settings.git_profile().map(|profile| profile.agent_git_env(&self.workspace.ssh_program())).unwrap_or_default()
+        let Some(profile) = self.settings.git_profile() else { return Vec::new() };
+        let config_dir = self.git_config_dir.as_deref();
+        if let Some(dir) = config_dir {
+            write_host_git_configs(dir, &profile);
+        }
+        profile.agent_git_env(&self.workspace.ssh_program(), config_dir)
     }
 
     /// Repositório local de um projeto (`grupo/projeto`), pela última varredura; com o host, só um desse host.
@@ -115,7 +130,7 @@ impl RepositoryService {
             return host;
         }
         let profile = self.settings.git_profile();
-        profile.and_then(|profile| profile.ssh_keys.first().map(|key| key.kind)).unwrap_or(IntegrationKind::Gitlab)
+        profile.and_then(|profile| profile.identities.first().map(|identity| identity.kind)).unwrap_or(IntegrationKind::Gitlab)
     }
 
     /// Pastas raiz, para o Planejador ler os repositórios antes de escolher.
@@ -172,8 +187,8 @@ impl RepositoryService {
         let env = self.agent_git_env();
         if repository.needs_clone {
             let profile = self.settings.git_profile();
-            let key = profile.as_ref().and_then(|profile| profile.ssh_key(repository.code_host));
-            let host = key.map(|key| key.host.clone()).ok_or(tr(
+            let identity = profile.as_ref().and_then(|profile| profile.identity(repository.code_host));
+            let host = identity.map(|identity| identity.host.clone()).ok_or(tr(
                 "Configure o Git com a chave SSH do host do projeto antes de cloná-lo.",
                 "Set up Git with the SSH key of the project's host before cloning it.",
             ))?;
@@ -279,7 +294,8 @@ impl RepositoryService {
 
     async fn scan(&self) -> RepositoryOverview {
         let roots = self.settings.repository_roots();
-        let hosts = self.settings.git_profile().map(|profile| profile.ssh_keys).unwrap_or_default();
+        let identities = self.settings.git_profile().map(|profile| profile.identities).unwrap_or_default();
+        let hosts: Vec<(IntegrationKind, String)> = identities.into_iter().map(|identity| (identity.kind, identity.host)).collect();
         let scan = self.workspace.scan(&roots).await;
         let repositories = scan
             .repositories
@@ -300,6 +316,20 @@ impl RepositoryService {
     }
 }
 
+/// Grava o arquivo de configuração git de cada host do perfil, só quando o conteúdo mudou.
+fn write_host_git_configs(dir: &Path, profile: &GitProfile) {
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    for identity in &profile.identities {
+        let path = dir.join(identity.git_config_file_name());
+        let contents = identity.git_config_file();
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(contents.as_str()) {
+            let _ = std::fs::write(&path, contents);
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::sync::Mutex as StdMutex;
@@ -314,21 +344,26 @@ pub(crate) mod tests {
     use crate::domain::changes::{untracked_file, BranchCommit, ChangedFile};
     use crate::domain::repository::WorkCopyClose;
 
-    fn key(kind: IntegrationKind, host: &str, public_key_path: &str) -> crate::domain::setup::HostSshKey {
-        crate::domain::setup::HostSshKey { kind, host: host.into(), public_key_path: public_key_path.into() }
+    fn identity(kind: IntegrationKind, host: &str, public_key_path: &str) -> crate::domain::setup::HostGitIdentity {
+        crate::domain::setup::HostGitIdentity {
+            kind,
+            host: host.into(),
+            user_name: "Ana".into(),
+            user_email: "ana@x.com".into(),
+            public_key_path: public_key_path.into(),
+            signing: None,
+        }
     }
 
     #[derive(Default)]
     pub(crate) struct Settings(StdMutex<Vec<String>>);
     impl GitSettings for Settings {
         fn git_profile(&self) -> Option<GitProfile> {
-            Some(GitProfile {
-                user_name: "Ana".into(),
-                user_email: "ana@x.com".into(),
-                ssh_keys: vec![key(IntegrationKind::Gitlab, "gitlab.x.com", "C:/k/id.pub"), key(IntegrationKind::Github, "github.com", "C:/k/gh.pub")],
-                signing: None,
-                verified_at: Utc::now(),
-            })
+            let identities = vec![
+                identity(IntegrationKind::Gitlab, "gitlab.x.com", "C:/k/id.pub"),
+                identity(IntegrationKind::Github, "github.com", "C:/k/gh.pub"),
+            ];
+            Some(GitProfile { identities, verified_at: Utc::now() })
         }
         fn repository_roots(&self) -> Vec<String> {
             self.0.lock().unwrap().clone()
@@ -410,6 +445,19 @@ pub(crate) mod tests {
 
     fn planned(project: &str, branch: &str) -> PlannedRepository {
         PlannedRepository { project: project.into(), host: None, branch: branch.into(), base: None }
+    }
+
+    #[test]
+    fn agent_env_writes_the_identity_file_of_each_host_and_includes_it_by_remote() {
+        let dir = std::env::temp_dir().join(format!("orquestra-git-{}", std::process::id()));
+        let service =
+            RepositoryService::new(Arc::new(Settings::default()), Arc::new(FakeWorkspace::default())).with_git_config_dir(dir.clone());
+        let env = service.agent_git_env();
+        let github = std::fs::read_to_string(dir.join("github.gitconfig")).unwrap();
+        assert!(github.contains("email = \"ana@x.com\"") && dir.join("gitlab.gitconfig").exists());
+        let github_file = dir.join("github.gitconfig").to_string_lossy().replace('\\', "/");
+        assert!(env.iter().any(|(_, value)| *value == github_file), "o arquivo entra pelo includeIf");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

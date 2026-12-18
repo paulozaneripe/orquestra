@@ -9,7 +9,6 @@ export const app = {
   },
   imageMenu: {
     copy: 'Copiar imagem',
-    copied: 'Imagem copiada',
     copyFailed: 'Não deu para copiar a imagem',
   },
   whatsNew: {

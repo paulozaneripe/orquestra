@@ -10,7 +10,6 @@ export const app: typeof Source = {
   },
   imageMenu: {
     copy: 'Copy image',
-    copied: 'Image copied',
     copyFailed: "Couldn't copy the image",
   },
   whatsNew: {

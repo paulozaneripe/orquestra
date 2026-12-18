@@ -255,23 +255,23 @@ export const settings = {
     noPrivateKey: ' - sem chave privada',
     userName: 'Nome nos commits',
     userEmail: 'E-mail nos commits',
-    sshTitle: 'Chaves SSH (obrigatórias)',
-    sshDescription:
-      'Uma para cada host de código conectado, usada pelos agentes no clone e no push. Só o arquivo .pub é lido; a chave privada nunca sai da sua máquina.',
-    keyFor: (host: string) => `Chave do ${host}`,
-    noCodeHost: 'Conecte o GitLab ou o GitHub nas integrações para escolher a chave SSH.',
+    sshKey: 'Chave SSH',
+    sshNote: 'Só o arquivo .pub de cada chave é lido; a chave privada nunca sai da sua máquina.',
+    sshOk: 'SSH ok',
+    sshFailed: 'SSH falhou',
+    copyFrom: (host: string) => `Copiar do ${host}`,
+    copyFromHint: 'Copia o nome, o e-mail e a assinatura GPG. A chave SSH continua a deste host.',
+    noCodeHost: 'Conecte o GitLab ou o GitHub nas integrações para configurar a identidade git.',
     selectKey: 'Selecione',
     noSshKeys: 'Nenhuma chave encontrada em ~/.ssh',
     noSshKeysHint:
       'Gere uma com ssh-keygen -t ed25519, cadastre o .pub no GitLab (Preferences > SSH Keys) ou no GitHub (Settings > SSH and GPG keys) e reabra esta etapa.',
-    gpgTitle: 'Assinatura GPG (opcional)',
-    gpgDescription: 'Assina os commits dos agentes com a sua chave.',
+    signCommits: 'Assinar os commits com GPG',
     gpgKey: 'Chave GPG',
-    unsignedWarning:
-      'Sem assinatura, os commits não exibem o selo Verified no GitLab e no GitHub e podem ser recusados por projetos que exigem commits assinados.',
+    unsignedWarning: 'Sem assinatura: sem o selo Verified, e projetos que exigem commits assinados recusam o push.',
     noGpgKeys:
-      'Nenhuma chave GPG encontrada. Os commits sairão sem assinatura (sem o selo Verified e recusados em projetos que exigem assinatura). Para assinar, gere uma chave com gpg --full-generate-key e reabra esta etapa.',
-    saved: 'Perfil salvo. A conexão SSH com cada host foi confirmada.',
+      'Nenhuma chave GPG encontrada: os commits saem sem assinatura. Para assinar, gere uma chave com gpg --full-generate-key e reabra esta etapa.',
+    saved: 'Identidades salvas. A conexão SSH com cada host foi confirmada.',
   },
   repositories: {
     title: 'Pastas dos repositórios',
@@ -327,7 +327,7 @@ export const settings = {
         description: 'Identidade, SSH e GPG',
         title: 'Identidade git dos agentes',
         intro:
-          'Perfil próprio do Orquestra: aplicado só nos commits e pushes dos agentes, sem alterar o seu ~/.gitconfig. A chave SSH é testada em cada host conectado na etapa anterior.',
+          'Uma identidade para cada host conectado: nome e e-mail dos commits, chave SSH (testada no host) e assinatura GPG. Vale só nos commits e pushes dos agentes, sem alterar o seu ~/.gitconfig.',
       },
       repositories: {
         label: 'Repositórios',

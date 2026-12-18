@@ -1,6 +1,8 @@
 //! Configuração inicial (passo a passo): quem usa o Orquestra, integrações (YouTrack e o GitLab e/ou o GitHub), perfil git
 //! dos agentes (uma chave SSH por host de código conectado), pastas dos repositórios (opcional) e provedores de LLM.
 //! Tudo aqui é público ao renderer; segredos (tokens das integrações) ficam no cofre do sistema e nunca neste estado.
+use std::path::Path;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -77,61 +79,34 @@ pub struct GpgSigning {
     pub program: String,
 }
 
-/// Chave SSH dos agentes num host de código: testada nele na configuração e usada no clone, no fetch e no push.
+/// Identidade git dos agentes num host de código: nome e e-mail dos commits, a chave SSH (testada no host na configuração
+/// e usada no clone, no fetch e no push) e a assinatura GPG, opcional. Cada host tem a sua, porque o GitLab da empresa e o
+/// GitHub pessoal costumam ter e-mail, chave e assinatura diferentes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct HostSshKey {
+pub struct HostGitIdentity {
     /// GitLab ou GitHub (a integração de onde vem o host).
     pub kind: IntegrationKind,
     /// Host SSH (sem esquema), tirado da URL da integração: `gitlab.empresa.com`, `github.com`.
     pub host: String,
+    pub user_name: String,
+    pub user_email: String,
     pub public_key_path: String,
+    pub signing: Option<GpgSigning>,
 }
 
-impl HostSshKey {
+impl HostGitIdentity {
     /// Chave privada correspondente (mesmo caminho sem `.pub`). O Orquestra nunca lê o conteúdo dela.
     pub fn private_key_path(&self) -> String {
         private_key_path_of(&self.public_key_path)
     }
-}
 
-/// Identidade git própria do Orquestra: aplicada apenas nos comandos dos agentes, sem alterar o ~/.gitconfig.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GitProfile {
-    pub user_name: String,
-    pub user_email: String,
-    /// Uma chave por host de código conectado. Perfis gravados antes (com uma chave só, do GitLab) carregam sem chaves e
-    /// voltam à etapa do Git para escolhê-las.
-    #[serde(default)]
-    pub ssh_keys: Vec<HostSshKey>,
-    pub signing: Option<GpgSigning>,
-    pub verified_at: DateTime<Utc>,
-}
-
-impl GitProfile {
-    pub fn ssh_key(&self, kind: IntegrationKind) -> Option<&HostSshKey> {
-        self.ssh_keys.iter().find(|key| key.kind == kind)
-    }
-
-    /// Valor de `GIT_SSH_COMMAND` para o clone, o fetch e o push dos agentes: só as chaves escolhidas (a de cada host),
-    /// como no teste da configuração, e sem perguntar nada (`BatchMode`). O ssh oferece as chaves na ordem e o host aceita
-    /// a que está cadastrada nele. `ssh_program` é o mesmo cliente SSH do teste.
-    pub fn git_ssh_command(&self, ssh_program: &str) -> String {
-        let keys: Vec<String> =
-            self.ssh_keys.iter().map(|key| format!("-i \"{}\"", key.private_key_path().replace('\\', "/"))).collect();
-        format!("\"{}\" {} -o IdentitiesOnly=yes -o BatchMode=yes", ssh_program.replace('\\', "/"), keys.join(" "))
-    }
-
-    /// Configurações que valem nos comandos git dos agentes: identidade e assinatura deste perfil, por cima do
-    /// `~/.gitconfig` do usuário.
+    /// Configurações git da identidade: nome, e-mail e assinatura (desligada sem GPG, para não herdar a de outro host).
     pub fn git_config_overrides(&self) -> Vec<(String, String)> {
         let mut overrides = vec![
             ("user.name".to_string(), self.user_name.clone()),
             ("user.email".to_string(), self.user_email.clone()),
             ("commit.gpgsign".to_string(), self.signing.is_some().to_string()),
-            // Projetos com caminhos longos passam do limite de 260 caracteres do Windows.
-            ("core.longpaths".to_string(), "true".to_string()),
         ];
         if let Some(signing) = &self.signing {
             overrides.push(("user.signingkey".to_string(), signing.key_id.clone()));
@@ -140,11 +115,94 @@ impl GitProfile {
         overrides
     }
 
+    /// Arquivo de configuração git da identidade, incluído pelo git nos repositórios cujo remote é deste host.
+    pub fn git_config_file(&self) -> String {
+        let mut sections: Vec<(String, Vec<(String, String)>)> = Vec::new();
+        for (key, value) in self.git_config_overrides() {
+            let (section, name) = key.split_once('.').unwrap_or(("core", key.as_str()));
+            match sections.iter_mut().find(|(existing, _)| existing == section) {
+                Some((_, entries)) => entries.push((name.to_string(), value)),
+                None => sections.push((section.to_string(), vec![(name.to_string(), value)])),
+            }
+        }
+        sections
+            .into_iter()
+            .map(|(section, entries)| {
+                let lines: Vec<String> = entries.iter().map(|(name, value)| format!("\t{name} = {}", quote_git_config(value))).collect();
+                format!("[{section}]\n{}\n", lines.join("\n"))
+            })
+            .collect()
+    }
+
+    /// Remotes deste host, no formato do `includeIf "hasconfig:remote.*.url:..."`: SSH (`git@host:grupo/projeto`, com ou
+    /// sem `ssh://` e porta) e HTTPS. O `**` só atravessa pastas depois de uma `/`: na forma curta vem `*/**`.
+    pub fn remote_url_patterns(&self) -> Vec<String> {
+        let host = &self.host;
+        vec![format!("git@{host}:*/**"), format!("ssh://git@{host}/**"), format!("ssh://git@{host}:*/**"), format!("https://{host}/**")]
+    }
+
+    /// Nome do arquivo de configuração da identidade na pasta do app.
+    pub fn git_config_file_name(&self) -> String {
+        format!("{}.gitconfig", self.kind.tool_prefix())
+    }
+}
+
+/// Valor entre aspas, como o git lê: barra invertida e aspas escapadas.
+fn quote_git_config(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Identidade git própria do Orquestra: aplicada apenas nos comandos dos agentes, sem alterar o ~/.gitconfig.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitProfile {
+    /// Uma identidade por host de código conectado. Perfis gravados antes (com nome, e-mail e GPG únicos) carregam sem
+    /// identidades e voltam à etapa do Git.
+    #[serde(default)]
+    pub identities: Vec<HostGitIdentity>,
+    pub verified_at: DateTime<Utc>,
+}
+
+impl GitProfile {
+    pub fn identity(&self, kind: IntegrationKind) -> Option<&HostGitIdentity> {
+        self.identities.iter().find(|identity| identity.kind == kind)
+    }
+
+    /// Valor de `GIT_SSH_COMMAND` para o clone, o fetch e o push dos agentes: só as chaves escolhidas (a de cada host),
+    /// como no teste da configuração, e sem perguntar nada (`BatchMode`). O ssh oferece as chaves na ordem e o host aceita
+    /// a que está cadastrada nele. `ssh_program` é o mesmo cliente SSH do teste.
+    pub fn git_ssh_command(&self, ssh_program: &str) -> String {
+        let keys: Vec<String> = self
+            .identities
+            .iter()
+            .map(|identity| format!("-i \"{}\"", identity.private_key_path().replace('\\', "/")))
+            .collect();
+        format!("\"{}\" {} -o IdentitiesOnly=yes -o BatchMode=yes", ssh_program.replace('\\', "/"), keys.join(" "))
+    }
+
+    /// Configurações que valem nos comandos git dos agentes, por cima do `~/.gitconfig` do usuário: a identidade do
+    /// primeiro host vale em qualquer repositório e a de cada host entra, depois, nos repositórios com remote dele (pelo
+    /// arquivo da identidade em `config_dir`, incluído pelo git; sem a pasta, só a do primeiro). A ordem importa: o último
+    /// valor lido vence.
+    pub fn git_config_overrides(&self, config_dir: Option<&Path>) -> Vec<(String, String)> {
+        let mut overrides = self.identities.first().map(HostGitIdentity::git_config_overrides).unwrap_or_default();
+        // Projetos com caminhos longos passam do limite de 260 caracteres do Windows.
+        overrides.push(("core.longpaths".to_string(), "true".to_string()));
+        let Some(config_dir) = config_dir else { return overrides };
+        for identity in &self.identities {
+            let file = config_dir.join(identity.git_config_file_name()).to_string_lossy().replace('\\', "/");
+            for pattern in identity.remote_url_patterns() {
+                overrides.push((format!("includeIf.hasconfig:remote.*.url:{pattern}.path"), file.clone()));
+            }
+        }
+        overrides
+    }
+
     /// Variáveis de ambiente dos processos dos agentes: o git lê as configurações de `GIT_CONFIG_COUNT`/`_KEY_n`/
     /// `_VALUE_n` com prioridade sobre os arquivos de configuração, e o SSH de `GIT_SSH_COMMAND`. Nada pede senha no
     /// terminal (`GIT_TERMINAL_PROMPT=0`).
-    pub fn agent_git_env(&self, ssh_program: &str) -> Vec<(String, String)> {
-        let overrides = self.git_config_overrides();
+    pub fn agent_git_env(&self, ssh_program: &str, config_dir: Option<&Path>) -> Vec<(String, String)> {
+        let overrides = self.git_config_overrides(config_dir);
         let mut env = vec![("GIT_CONFIG_COUNT".to_string(), overrides.len().to_string())];
         for (index, (key, value)) in overrides.into_iter().enumerate() {
             env.push((format!("GIT_CONFIG_KEY_{index}"), key));
@@ -283,7 +341,7 @@ impl SetupState {
 
     /// Perfil git com uma chave SSH para cada host de código conectado (conectar outro depois pede a chave dele).
     pub fn is_git_done(&self) -> bool {
-        self.git.as_ref().is_some_and(|git| self.connected_code_hosts().iter().all(|kind| git.ssh_key(*kind).is_some()))
+        self.git.as_ref().is_some_and(|git| self.connected_code_hosts().iter().all(|kind| git.identity(*kind).is_some()))
     }
 
     /// Etapa opcional: vale concluída quando o usuário seguiu (com ou sem pastas) ou já indicou pastas.
@@ -414,17 +472,20 @@ mod tests {
     }
 
     fn profile(signing: Option<GpgSigning>) -> GitProfile {
-        GitProfile {
-            user_name: "Ana".into(),
-            user_email: "ana@empresa.com".into(),
-            ssh_keys: vec![key(IntegrationKind::Gitlab, "gitlab.empresa.com", "C:/Users/ana/.ssh/id_ed25519.pub")],
-            signing,
-            verified_at: Utc::now(),
-        }
+        let mut gitlab = identity(IntegrationKind::Gitlab, "gitlab.empresa.com", "C:/Users/ana/.ssh/id_ed25519.pub");
+        gitlab.signing = signing;
+        GitProfile { identities: vec![gitlab], verified_at: Utc::now() }
     }
 
-    fn key(kind: IntegrationKind, host: &str, public_key_path: &str) -> HostSshKey {
-        HostSshKey { kind, host: host.into(), public_key_path: public_key_path.into() }
+    fn identity(kind: IntegrationKind, host: &str, public_key_path: &str) -> HostGitIdentity {
+        HostGitIdentity {
+            kind,
+            host: host.into(),
+            user_name: "Ana".into(),
+            user_email: "ana@empresa.com".into(),
+            public_key_path: public_key_path.into(),
+            signing: None,
+        }
     }
 
     fn user() -> Option<UserProfile> {
@@ -448,8 +509,8 @@ mod tests {
         assert_eq!(state.current_step(), SetupStep::Git, "o GitHub sozinho basta");
 
         state.git = Some(profile(None));
-        assert_eq!(state.current_step(), SetupStep::Git, "falta a chave do GitHub");
-        state.git.as_mut().unwrap().ssh_keys.push(key(IntegrationKind::Github, "github.com", "C:/k/github.pub"));
+        assert_eq!(state.current_step(), SetupStep::Git, "falta a identidade do GitHub");
+        state.git.as_mut().unwrap().identities.push(identity(IntegrationKind::Github, "github.com", "C:/k/github.pub"));
         assert_eq!(state.current_step(), SetupStep::Repositories);
         state.repositories_step_done = true;
         assert_eq!(state.current_step(), SetupStep::Providers, "pular as pastas também conclui a etapa");
@@ -457,13 +518,13 @@ mod tests {
         state.upsert_provider(ProviderCredential { provider_id: "anthropic".into(), verified_at: Utc::now() });
         assert_eq!(state.current_step(), SetupStep::Done);
 
-        // Conectar o GitLab depois pede a chave dele de novo (a do perfil serve: está cadastrada para o GitLab).
-        state.git.as_mut().unwrap().ssh_keys.retain(|key| key.kind == IntegrationKind::Github);
+        // Conectar o GitLab depois pede a identidade dele.
+        state.git.as_mut().unwrap().identities.retain(|identity| identity.kind == IntegrationKind::Github);
         state.upsert_integration(connection(IntegrationKind::Gitlab));
         assert_eq!(state.current_step(), SetupStep::Git);
         assert_eq!(state.connected_code_hosts(), [IntegrationKind::Gitlab, IntegrationKind::Github]);
         state.git = Some(profile(None));
-        state.git.as_mut().unwrap().ssh_keys.push(key(IntegrationKind::Github, "github.com", "C:/k/github.pub"));
+        state.git.as_mut().unwrap().identities.push(identity(IntegrationKind::Github, "github.com", "C:/k/github.pub"));
         assert_eq!(state.current_step(), SetupStep::Done);
 
         // O único LLM era de um provedor que saiu do app: volta à etapa de provedores.
@@ -473,10 +534,10 @@ mod tests {
     }
 
     #[test]
-    fn a_git_profile_saved_with_a_single_key_loads_without_keys() {
-        let old = r#"{"userName":"Ana","userEmail":"ana@x.com","gitlabHost":"gitlab.x.com","sshPublicKeyPath":"C:/k/id.pub","signing":null,"verifiedAt":"2026-12-01T10:00:00Z"}"#;
+    fn a_git_profile_saved_with_a_single_identity_loads_without_identities() {
+        let old = r#"{"userName":"Ana","userEmail":"ana@x.com","sshKeys":[],"signing":null,"verifiedAt":"2026-12-01T10:00:00Z"}"#;
         let profile: GitProfile = serde_json::from_str(old).unwrap();
-        assert!(profile.ssh_keys.is_empty());
+        assert!(profile.identities.is_empty());
     }
 
     #[test]
@@ -499,22 +560,26 @@ mod tests {
     }
 
     #[test]
-    fn git_overrides_include_signing_only_when_configured() {
-        let unsigned = profile(None).git_config_overrides();
+    fn each_identity_signs_only_when_it_has_a_gpg_key() {
+        let unsigned = identity(IntegrationKind::Gitlab, "gitlab.empresa.com", "C:/k/id.pub").git_config_overrides();
         assert!(unsigned.contains(&("commit.gpgsign".into(), "false".into())));
         assert!(!unsigned.iter().any(|(key, _)| key == "user.signingkey"));
 
-        let signed = profile(Some(GpgSigning { key_id: "ABC123".into(), program: "gpg".into() })).git_config_overrides();
-        assert!(signed.contains(&("commit.gpgsign".into(), "true".into())));
-        assert!(signed.contains(&("user.signingkey".into(), "ABC123".into())));
-        assert!(signed.contains(&("gpg.program".into(), "gpg".into())));
+        let mut signed = identity(IntegrationKind::Github, "github.com", "C:/k/gh.pub");
+        signed.signing = Some(GpgSigning { key_id: "ABC123".into(), program: r"C:\Program Files\Git\usr\bin\gpg.exe".into() });
+        assert!(signed.git_config_overrides().contains(&("user.signingkey".into(), "ABC123".into())));
+        assert_eq!(
+            signed.git_config_file(),
+            "[user]\n\tname = \"Ana\"\n\temail = \"ana@empresa.com\"\n\tsigningkey = \"ABC123\"\n[commit]\n\tgpgsign = \"true\"\n\
+             [gpg]\n\tprogram = \"C:\\\\Program Files\\\\Git\\\\usr\\\\bin\\\\gpg.exe\"\n"
+        );
     }
 
     #[test]
     fn ssh_command_forces_the_chosen_keys() {
         let mut windows_path = profile(None);
-        windows_path.ssh_keys[0].public_key_path = r"C:\Users\ana\.ssh\id_ed25519.pub".into();
-        windows_path.ssh_keys.push(key(IntegrationKind::Github, "github.com", r"C:\Users\ana\.ssh\github.pub"));
+        windows_path.identities[0].public_key_path = r"C:\Users\ana\.ssh\id_ed25519.pub".into();
+        windows_path.identities.push(identity(IntegrationKind::Github, "github.com", r"C:\Users\ana\.ssh\github.pub"));
         assert_eq!(
             windows_path.git_ssh_command(r"C:\Windows\System32\OpenSSH\ssh.exe"),
             r#""C:/Windows/System32/OpenSSH/ssh.exe" -i "C:/Users/ana/.ssh/id_ed25519" -i "C:/Users/ana/.ssh/github" -o IdentitiesOnly=yes -o BatchMode=yes"#
@@ -522,19 +587,23 @@ mod tests {
     }
 
     #[test]
-    fn agent_env_carries_the_overrides_and_the_ssh_command() {
-        let env = profile(None).agent_git_env("ssh");
+    fn agent_env_uses_the_first_identity_and_includes_each_host_by_remote() {
+        let mut profile = profile(None);
+        profile.identities.push(identity(IntegrationKind::Github, "github.com", "C:/k/gh.pub"));
+        let env = profile.agent_git_env("ssh", Some(Path::new(r"C:\dados\git")));
         let value = |key: &str| env.iter().find(|(name, _)| name == key).map(|(_, value)| value.as_str());
-        assert_eq!(value("GIT_CONFIG_COUNT"), Some("4"));
-        assert_eq!((value("GIT_CONFIG_KEY_0"), value("GIT_CONFIG_VALUE_0")), (Some("user.name"), Some(profile(None).user_name.as_str())));
-        assert_eq!((value("GIT_CONFIG_KEY_2"), value("GIT_CONFIG_VALUE_2")), (Some("commit.gpgsign"), Some("false")));
+        assert_eq!(value("GIT_CONFIG_COUNT"), Some("12"), "3 da identidade padrão, longpaths e 4 remotes por host");
+        assert_eq!((value("GIT_CONFIG_KEY_0"), value("GIT_CONFIG_VALUE_0")), (Some("user.name"), Some("Ana")));
+        assert_eq!((value("GIT_CONFIG_KEY_3"), value("GIT_CONFIG_VALUE_3")), (Some("core.longpaths"), Some("true")));
+        assert_eq!(value("GIT_CONFIG_KEY_8"), Some("includeIf.hasconfig:remote.*.url:git@github.com:*/**.path"));
+        assert_eq!(value("GIT_CONFIG_VALUE_8"), Some("C:/dados/git/github.gitconfig"));
         assert!(value("GIT_SSH_COMMAND").unwrap().contains("IdentitiesOnly=yes"));
         assert_eq!(value("GIT_TERMINAL_PROMPT"), Some("0"));
     }
 
     #[test]
     fn private_key_path_drops_pub_suffix() {
-        assert_eq!(profile(None).ssh_keys[0].private_key_path(), "C:/Users/ana/.ssh/id_ed25519");
+        assert_eq!(profile(None).identities[0].private_key_path(), "C:/Users/ana/.ssh/id_ed25519");
         assert_eq!(private_key_path_of("id_rsa"), "id_rsa");
     }
 

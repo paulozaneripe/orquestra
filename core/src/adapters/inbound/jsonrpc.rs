@@ -21,7 +21,7 @@ use crate::application::merge_request_service::MergeRequestService;
 use crate::application::preferences_service::PreferencesService;
 use crate::application::ports::EventPublisher;
 use crate::application::repository_service::RepositoryService;
-use crate::application::setup_service::{SaveGitProfileCommand, SetupService};
+use crate::application::setup_service::{HostIdentityCommand, SaveGitProfileCommand, SetupService};
 use crate::application::run_overview_service::RunOverviewService;
 use crate::application::task_service::TaskService;
 use crate::application::tool_hub::ToolHub;
@@ -316,17 +316,17 @@ struct SaveUserProfileParams {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SaveGitProfileParams {
-    user_name: String,
-    user_email: String,
-    ssh_keys: Vec<HostKeyParams>,
-    signing_key_id: Option<String>,
+    identities: Vec<HostIdentityParams>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct HostKeyParams {
+struct HostIdentityParams {
     kind: IntegrationKind,
+    user_name: String,
+    user_email: String,
     public_key_path: String,
+    signing_key_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -714,16 +714,18 @@ impl JsonRpcServer {
             }
             "setup.saveGitProfile" => {
                 let p: SaveGitProfileParams = parse(params)?;
-                to_json(
-                    self.setup
-                        .save_git_profile(SaveGitProfileCommand {
-                            user_name: p.user_name,
-                            user_email: p.user_email,
-                            ssh_keys: p.ssh_keys.into_iter().map(|key| (key.kind, key.public_key_path)).collect(),
-                            signing_key_id: p.signing_key_id,
-                        })
-                        .await?,
-                )
+                let identities = p
+                    .identities
+                    .into_iter()
+                    .map(|identity| HostIdentityCommand {
+                        kind: identity.kind,
+                        user_name: identity.user_name,
+                        user_email: identity.user_email,
+                        public_key_path: identity.public_key_path,
+                        signing_key_id: identity.signing_key_id,
+                    })
+                    .collect();
+                to_json(self.setup.save_git_profile(SaveGitProfileCommand { identities }).await?)
             }
             "setup.finishRepositories" => to_json(self.setup.finish_repositories_step()?),
             "setup.connectIntegration" => {

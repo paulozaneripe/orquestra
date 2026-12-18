@@ -1,52 +1,87 @@
-import { Alert, Button, Group, Loader, Paper, Select, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconAlertCircle, IconAlertTriangle, IconCircleCheck } from '@tabler/icons-react';
+import { Alert, Button, Group, Loader, Stack, Text } from '@mantine/core';
+import { IconAlertCircle, IconCircleCheck } from '@tabler/icons-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
-import { CODE_HOSTS, INTEGRATION_LABEL } from '../../config/tools';
+import { CODE_HOSTS } from '../../config/tools';
 import { coreClient } from '../../core/coreClient';
-import type { CodeHost, GitEnvironment, SshCheck, SshKeyInfo } from '../../core/types';
+import type { CodeHost, GitEnvironment, HostGitIdentity, SshCheck, SshKeyInfo } from '../../core/types';
+import { useMessages } from '../../i18n';
 import { useSetupStore } from '../../stores/useSetupStore';
-import { GpgIcon, IntegrationIcon, SshKeyIcon } from '../atoms/ServiceIcons';
-import { ConnectionCheckAlert } from '../molecules/ConnectionCheckAlert';
 import { errorMessage } from '../../utils/errors';
-import { useMessages, type Messages } from '../../i18n';
+import { copyableIdentity, HostIdentityCard, isIdentityDraftComplete, type HostIdentityDraft } from '../molecules/HostIdentityCard';
 
 interface GitProfileFormProps {
   submitLabel: string;
   onSaved?: () => void;
 }
 
-const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+type ByHost<T> = Partial<Record<CodeHost, T>>;
 
-function sshKeyOption(key: SshKeyInfo, m: Messages) {
-  const details = [key.keyType, key.comment].filter(Boolean).join(' · ');
+/** Host do endereço da integração (`https://gitlab.empresa.com/` -> `gitlab.empresa.com`). */
+function hostOf(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return baseUrl;
+  }
+}
+
+/**
+ * Chave mais provável do host: a que cita o host no nome ou no comentário; senão, a primeira que não cita outro host de
+ * código; senão, a primeira com chave privada.
+ */
+function suggestedKey(environment: GitEnvironment, kind: CodeHost, host: string): string | null {
+  const usable = environment.sshKeys.filter((key) => key.hasPrivateKey);
+  const textOf = (key: SshKeyInfo) => `${key.publicKeyPath} ${key.comment}`.toLowerCase();
+  const hostWord = host.split('.')[0].toLowerCase();
+  const otherHosts = CODE_HOSTS.filter((other) => other !== kind);
+  const own = usable.find((key) => textOf(key).includes(kind) || (hostWord !== '' && textOf(key).includes(hostWord)));
+  const neutral = usable.find((key) => !otherHosts.some((other) => textOf(key).includes(other)));
+  return (own ?? neutral ?? usable[0])?.publicKeyPath ?? null;
+}
+
+/** Chave GPG do e-mail dos commits; senão, a primeira. */
+function suggestedSigningKey(environment: GitEnvironment, email: string): string | null {
+  const byEmail = email.trim() !== '' && environment.gpgKeys.find((key) => key.userId.toLowerCase().includes(email.trim().toLowerCase()));
+  return (byEmail || environment.gpgKeys[0])?.keyId ?? null;
+}
+
+/** Rascunho inicial de um host: a identidade salva dele; senão, as sugestões da máquina (~/.gitconfig e ~/.ssh). */
+function initialDraft(saved: HostGitIdentity | undefined, environment: GitEnvironment, kind: CodeHost, host: string): HostIdentityDraft {
+  if (saved) {
+    return {
+      userName: saved.userName,
+      userEmail: saved.userEmail,
+      publicKeyPath: saved.publicKeyPath,
+      useSigning: saved.signing !== null,
+      signingKeyId: saved.signing?.keyId ?? suggestedSigningKey(environment, saved.userEmail),
+    };
+  }
   return {
-    value: key.publicKeyPath,
-    label: `${fileName(key.publicKeyPath)}${details ? ` (${details})` : ''}${key.hasPrivateKey ? '' : m.settings.git.noPrivateKey}`,
-    disabled: !key.hasPrivateKey,
+    userName: environment.suggestedUserName ?? '',
+    userEmail: environment.suggestedUserEmail ?? '',
+    publicKeyPath: suggestedKey(environment, kind, host),
+    useSigning: false,
+    signingKeyId: suggestedSigningKey(environment, environment.suggestedUserEmail ?? ''),
   };
 }
 
-type ByHost<T> = Partial<Record<CodeHost, T>>;
-
 /**
- * Identidade git própria dos agentes: nome, e-mail, uma chave SSH por host de código conectado (obrigatória, testada nele)
- * e GPG (opcional).
+ * Identidade git dos agentes, um cartão por host de código conectado: nome, e-mail, chave SSH (obrigatória, testada no
+ * host) e assinatura GPG (opcional). Um host conectado depois aparece na hora, com as sugestões da máquina.
  */
 export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
   const profile = useSetupStore((s) => s.status?.git ?? null);
   const integrations = useSetupStore((s) => s.status?.integrations);
   const saveGitProfile = useSetupStore((s) => s.saveGitProfile);
-  const connectedHosts = CODE_HOSTS.filter((kind) => integrations?.some((integration) => integration.kind === kind));
+  const connectedHosts = CODE_HOSTS.flatMap((kind) => {
+    const connection = integrations?.find((integration) => integration.kind === kind);
+    return connection ? [{ kind, host: hostOf(connection.baseUrl) }] : [];
+  });
 
   const [environment, setEnvironment] = useState<GitEnvironment | null>(null);
-  const [userName, setUserName] = useState(profile?.userName ?? '');
-  const [userEmail, setUserEmail] = useState(profile?.userEmail ?? '');
-  const [sshKeys, setSshKeys] = useState<ByHost<string>>(() =>
-    Object.fromEntries((profile?.sshKeys ?? []).map((key) => [key.kind, key.publicKeyPath])),
-  );
-  const [useSigning, setUseSigning] = useState(Boolean(profile?.signing));
-  const [signingKeyId, setSigningKeyId] = useState<string | null>(profile?.signing?.keyId ?? null);
+  // Só o que a pessoa mudou; o resto vem do rascunho inicial de cada host.
+  const [drafts, setDrafts] = useState<ByHost<HostIdentityDraft>>({});
   const [sshChecks, setSshChecks] = useState<ByHost<SshCheck>>({});
   const [testingHost, setTestingHost] = useState<CodeHost | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -55,16 +90,8 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
   const m = useMessages();
   const t = m.settings.git;
 
-  // Sugestões da máquina (~/.gitconfig e ~/.ssh) só preenchem o que ainda está vazio; o ~/.gitconfig nunca é alterado.
   useEffect(() => {
-    void coreClient.detectGit().then((detected) => {
-      setEnvironment(detected);
-      setUserName((current) => current || detected.suggestedUserName || '');
-      setUserEmail((current) => current || detected.suggestedUserEmail || '');
-      const firstKey = detected.sshKeys.find((k) => k.hasPrivateKey)?.publicKeyPath;
-      if (firstKey) setSshKeys((current) => Object.fromEntries(CODE_HOSTS.map((kind) => [kind, current[kind] ?? firstKey])));
-      setSigningKeyId((current) => current ?? detected.gpgKeys[0]?.keyId ?? null);
-    });
+    void coreClient.detectGit().then(setEnvironment);
   }, []);
 
   if (!environment) {
@@ -86,17 +113,24 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
     );
   }
 
-  const hasSigningKeys = environment.gpgProgram !== null && environment.gpgKeys.length > 0;
-  const hasEveryKey = connectedHosts.length > 0 && connectedHosts.every((kind) => sshKeys[kind]);
-  const canSubmit = userName.trim() !== '' && userEmail.trim() !== '' && hasEveryKey && (!useSigning || signingKeyId !== null);
+  const draftOf = (kind: CodeHost, host: string) =>
+    drafts[kind] ??
+    initialDraft(
+      profile?.identities.find((identity) => identity.kind === kind),
+      environment,
+      kind,
+      host,
+    );
+  const canSubmit = connectedHosts.length > 0 && connectedHosts.every(({ kind, host }) => isIdentityDraftComplete(draftOf(kind, host)));
 
-  const chooseKey = (kind: CodeHost, path: string | null) => {
-    setSshKeys((current) => ({ ...current, [kind]: path ?? undefined }));
-    setSshChecks((current) => ({ ...current, [kind]: undefined }));
+  const change = (kind: CodeHost, host: string, changes: Partial<HostIdentityDraft>) => {
+    setDrafts((current) => ({ ...current, [kind]: { ...(current[kind] ?? draftOf(kind, host)), ...changes } }));
+    if ('publicKeyPath' in changes) setSshChecks((current) => ({ ...current, [kind]: undefined }));
+    setIsSaved(false);
   };
 
-  const testSsh = async (kind: CodeHost) => {
-    const path = sshKeys[kind];
+  const testSsh = async (kind: CodeHost, host: string) => {
+    const path = draftOf(kind, host).publicKeyPath;
     if (!path) return;
     setTestingHost(kind);
     setSshChecks((current) => ({ ...current, [kind]: undefined }));
@@ -118,10 +152,16 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
     setIsSaved(false);
     try {
       await saveGitProfile({
-        userName,
-        userEmail,
-        sshKeys: connectedHosts.map((kind) => ({ kind, publicKeyPath: sshKeys[kind] ?? '' })),
-        signingKeyId: useSigning ? signingKeyId : null,
+        identities: connectedHosts.map(({ kind, host }) => {
+          const draft = draftOf(kind, host);
+          return {
+            kind,
+            userName: draft.userName,
+            userEmail: draft.userEmail,
+            publicKeyPath: draft.publicKeyPath ?? '',
+            signingKeyId: draft.useSigning ? draft.signingKeyId : null,
+          };
+        }),
       });
       setIsSaved(true);
       onSaved?.();
@@ -132,101 +172,34 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
     }
   };
 
+  const [first] = connectedHosts;
+
   return (
     <Stack component="form" gap="md" onSubmit={submit} data-testid="git-profile-form">
-      <Group grow align="flex-start">
-        <TextInput label={t.userName} value={userName} onChange={(e) => setUserName(e.currentTarget.value)} required />
-        <TextInput label={t.userEmail} value={userEmail} onChange={(e) => setUserEmail(e.currentTarget.value)} required />
-      </Group>
+      {connectedHosts.length === 0 && (
+        <Text size="sm" c="dimmed">
+          {t.noCodeHost}
+        </Text>
+      )}
+      {connectedHosts.map(({ kind, host }) => (
+        <HostIdentityCard
+          key={kind}
+          kind={kind}
+          host={host}
+          draft={draftOf(kind, host)}
+          environment={environment}
+          check={sshChecks[kind]}
+          isTesting={testingHost === kind}
+          copySource={first && first.kind !== kind ? first.kind : undefined}
+          onChange={(changes) => change(kind, host, changes)}
+          onCopy={() => first && change(kind, host, copyableIdentity(draftOf(first.kind, first.host)))}
+          onTestSsh={() => void testSsh(kind, host)}
+        />
+      ))}
 
-      <Paper p="md" radius="md" withBorder bg="var(--o-main-bg)">
-        <Group gap="sm" mb="sm" wrap="nowrap">
-          <SshKeyIcon />
-          <div>
-            <Text fw={600} size="sm">
-              {t.sshTitle}
-            </Text>
-            <Text size="xs" c="dimmed">
-              {t.sshDescription}
-            </Text>
-          </div>
-        </Group>
-        <Stack gap="md">
-          {connectedHosts.length === 0 && (
-            <Text size="xs" c="dimmed">
-              {t.noCodeHost}
-            </Text>
-          )}
-          {connectedHosts.map((kind) => {
-            const check = sshChecks[kind];
-            return (
-              <Stack key={kind} gap="xs" data-testid={`ssh-key-${kind}`}>
-                <Group gap="xs" align="flex-end" wrap="nowrap">
-                  <IntegrationIcon kind={kind} />
-                  <Select
-                    size="xs"
-                    style={{ flex: 1 }}
-                    label={t.keyFor(INTEGRATION_LABEL[kind])}
-                    placeholder={environment.sshKeys.length ? t.selectKey : t.noSshKeys}
-                    data={environment.sshKeys.map((key) => sshKeyOption(key, m))}
-                    value={sshKeys[kind] ?? null}
-                    onChange={(value) => chooseKey(kind, value)}
-                    allowDeselect={false}
-                  />
-                  <Button
-                    variant="default"
-                    size="xs"
-                    onClick={() => testSsh(kind)}
-                    loading={testingHost === kind}
-                    disabled={!sshKeys[kind]}
-                  >
-                    {m.settings.connection.test}
-                  </Button>
-                </Group>
-                {check && <ConnectionCheckAlert check={check} />}
-              </Stack>
-            );
-          })}
-          {environment.sshKeys.length === 0 && (
-            <Text size="xs" c="dimmed">
-              {t.noSshKeysHint}
-            </Text>
-          )}
-        </Stack>
-      </Paper>
-
-      <Paper p="md" radius="md" withBorder bg="var(--o-main-bg)">
-        <Group justify="space-between" wrap="nowrap">
-          <Group gap="sm" wrap="nowrap">
-            <GpgIcon />
-            <div>
-              <Text fw={600} size="sm">
-                {t.gpgTitle}
-              </Text>
-              <Text size="xs" c="dimmed">
-                {t.gpgDescription}
-              </Text>
-            </div>
-          </Group>
-          <Switch checked={useSigning} onChange={(e) => setUseSigning(e.currentTarget.checked)} disabled={!hasSigningKeys} />
-        </Group>
-        {useSigning && hasSigningKeys && (
-          <Select
-            mt="sm"
-            size="xs"
-            label={t.gpgKey}
-            data={environment.gpgKeys.map((k) => ({ value: k.keyId, label: `${k.keyId} · ${k.userId}` }))}
-            value={signingKeyId}
-            onChange={setSigningKeyId}
-            allowDeselect={false}
-          />
-        )}
-        {!useSigning && (
-          <Alert mt="sm" color="yellow" variant="light" p="xs" icon={<IconAlertTriangle size={16} />}>
-            <Text size="xs">{hasSigningKeys ? t.unsignedWarning : t.noGpgKeys}</Text>
-          </Alert>
-        )}
-      </Paper>
+      <Text size="xs" c="dimmed">
+        {environment.sshKeys.length === 0 ? t.noSshKeysHint : t.sshNote}
+      </Text>
 
       {error && (
         <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />}>

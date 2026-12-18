@@ -15,6 +15,8 @@ export function UserIdentity() {
   const m = useMessages();
   const user = useSetupStore((s) => s.status?.user ?? null);
   const git = useSetupStore((s) => s.status?.git ?? null);
+  // Nome git do primeiro host (o mesmo que vale nos repositórios sem remote de um host conectado).
+  const gitName = git?.identities[0]?.userName;
   const saveUserProfile = useSetupStore((s) => s.saveUserProfile);
   const [isPickerOpen, setPickerOpen] = useState(false);
   const name = user?.name ?? m.chat.user.you;
@@ -67,7 +69,7 @@ export function UserIdentity() {
           <Text size="sm" fw={500} truncate="end" data-testid="user-name">
             {name}
           </Text>
-          {git?.signing && (
+          {git?.identities.some((identity) => identity.signing) && (
             <Tooltip label={m.chat.user.signedCommits} openDelay={300}>
               <span style={{ display: 'inline-flex' }} data-testid="user-signed-commits">
                 <SignedCommitIcon size={16} />
@@ -75,9 +77,9 @@ export function UserIdentity() {
             </Tooltip>
           )}
         </Group>
-        {git && (
+        {gitName && (
           <Text size="xs" c="dimmed" truncate="end" data-testid="user-git-name">
-            @{git.userName}
+            @{gitName}
           </Text>
         )}
       </div>

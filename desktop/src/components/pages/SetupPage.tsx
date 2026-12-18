@@ -132,17 +132,18 @@ function SetupSummary({ status }: { status: SetupStatus }) {
       </div>
       <Stack gap="xs" w="100%" maw={560}>
         {status.user && <SummaryRow label={summary.you} value={status.user.name} />}
-        {git && (
+        {git?.identities.map((identity) => (
           <SummaryRow
-            label="Git"
+            key={identity.kind}
+            label={`Git · ${INTEGRATION_LABEL[identity.kind]}`}
             value={summary.git(
-              git.userName,
-              git.userEmail,
-              git.sshKeys.map((key) => key.host).join(', '),
-              git.signing ? summary.gpg(git.signing.keyId) : summary.noGpg,
+              identity.userName,
+              identity.userEmail,
+              identity.host,
+              identity.signing ? summary.gpg(identity.signing.keyId) : summary.noGpg,
             )}
           />
-        )}
+        ))}
         <SummaryRow label={summary.repositories} value={roots.length > 0 ? roots.join(', ') : summary.noRepositories} />
         {status.integrations.map((integration) => (
           <SummaryRow

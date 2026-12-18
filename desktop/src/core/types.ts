@@ -623,11 +623,15 @@ export type CodeHost = 'gitlab' | 'github';
 export type IntegrationKind = CodeHost | 'youtrack';
 
 /** Chave SSH dos agentes num host de código conectado. */
-export interface HostSshKey {
+/** Identidade git dos agentes num host de código: nome, e-mail, chave SSH e assinatura GPG próprios. */
+export interface HostGitIdentity {
   kind: CodeHost;
   /** Host SSH, tirado da URL da integração. */
   host: string;
+  userName: string;
+  userEmail: string;
   publicKeyPath: string;
+  signing: GpgSigning | null;
 }
 
 export interface GpgSigning {
@@ -644,10 +648,8 @@ export interface UserProfile {
 
 /** Identidade git própria do Orquestra, usada só nos comandos dos agentes. */
 export interface GitProfile {
-  userName: string;
-  userEmail: string;
-  sshKeys: HostSshKey[];
-  signing: GpgSigning | null;
+  /** Uma por host de código conectado. */
+  identities: HostGitIdentity[];
   verifiedAt: string;
 }
 
@@ -732,10 +734,7 @@ export interface SetupConnectionCheck extends ConnectionCheck {
 }
 
 export interface SaveGitProfileParams {
-  userName: string;
-  userEmail: string;
-  sshKeys: { kind: CodeHost; publicKeyPath: string }[];
-  signingKeyId: string | null;
+  identities: { kind: CodeHost; userName: string; userEmail: string; publicKeyPath: string; signingKeyId: string | null }[];
 }
 
 /** O que o modelo está fazendo durante a resposta (espelha ActivityKind do núcleo). */

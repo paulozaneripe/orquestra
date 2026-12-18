@@ -251,23 +251,22 @@ export const settings: typeof Source = {
     noPrivateKey: ' - no private key',
     userName: 'Commit name',
     userEmail: 'Commit email',
-    sshTitle: 'SSH keys (required)',
-    sshDescription:
-      'One for each connected code host, used by the agents to clone and push. Only the .pub file is read; the private key never leaves your machine.',
-    keyFor: (host: string) => `${host} key`,
-    noCodeHost: 'Connect GitLab or GitHub in the integrations to choose the SSH key.',
+    sshKey: 'SSH key',
+    sshNote: "Only each key's .pub file is read; the private key never leaves your machine.",
+    sshOk: 'SSH ok',
+    sshFailed: 'SSH failed',
+    copyFrom: (host: string) => `Copy from ${host}`,
+    copyFromHint: "Copies the name, email and GPG signing. The SSH key stays this host's own.",
+    noCodeHost: 'Connect GitLab or GitHub in the integrations to set up the git identity.',
     selectKey: 'Select',
     noSshKeys: 'No key found in ~/.ssh',
     noSshKeysHint:
       'Create one with ssh-keygen -t ed25519, add the .pub to GitLab (Preferences > SSH Keys) or GitHub (Settings > SSH and GPG keys) and reopen this step.',
-    gpgTitle: 'GPG signing (optional)',
-    gpgDescription: "Signs the agents' commits with your key.",
+    signCommits: 'Sign commits with GPG',
     gpgKey: 'GPG key',
-    unsignedWarning:
-      'Without signing, commits do not show the Verified badge on GitLab and GitHub and may be rejected by projects that require signed commits.',
-    noGpgKeys:
-      'No GPG key found. Commits will be unsigned (no Verified badge and rejected by projects that require signing). To sign, create a key with gpg --full-generate-key and reopen this step.',
-    saved: 'Profile saved. The SSH connection to each host was confirmed.',
+    unsignedWarning: 'Unsigned: no Verified badge, and projects that require signed commits reject the push.',
+    noGpgKeys: 'No GPG key found: commits will be unsigned. To sign, create a key with gpg --full-generate-key and reopen this step.',
+    saved: 'Identities saved. The SSH connection to each host was confirmed.',
   },
   repositories: {
     title: 'Repository folders',
@@ -323,7 +322,7 @@ export const settings: typeof Source = {
         description: 'Identity, SSH and GPG',
         title: "The agents' git identity",
         intro:
-          "Orquestra's own profile: applied only to the agents' commits and pushes, without changing your ~/.gitconfig. The SSH key is tested on each host connected in the previous step.",
+          "One identity for each connected host: commit name and email, SSH key (tested on the host) and GPG signing. It applies only to the agents' commits and pushes, without changing your ~/.gitconfig.",
       },
       repositories: {
         label: 'Repositories',

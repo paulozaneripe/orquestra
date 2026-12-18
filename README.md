@@ -200,9 +200,10 @@ flowchart TD
   deixa editar a branch e a base antes de aprovar, e um projeto sem pasta local é clonado. Ao aprovar, cada projeto
   ganha uma cópia isolada (git worktree) na pasta oculta `.orquestra`, ao lado do repositório, já na branch. A próxima
   mensagem da conversa continua na mesma branch e na mesma cópia.
-- **Perfil git do Orquestra:** os comandos git dos agentes usam a identidade, a assinatura GPG e a chave SSH escolhidas
-  na configuração inicial (uma chave SSH por host conectado), sem tocar no seu `~/.gitconfig`. Commit, título e descrição do MR seguem o padrão do seu
-  AGENTS.md; sem padrão lá, o commit segue o histórico do repositório.
+- **Perfil git do Orquestra:** cada host conectado tem a sua identidade (nome, e-mail, chave SSH e assinatura GPG),
+  escolhida na configuração inicial. Os commits dos agentes usam a do host do remote do repositório, sem tocar no seu
+  `~/.gitconfig`. Commit, título e descrição do MR seguem o padrão do seu AGENTS.md; sem padrão lá, o commit segue o
+  histórico do repositório.
 - **Barra da conversa:** em conversas de fila com repositórios, uma barra vertical à direita alterna entre o chat e:
   - **MRs:** os MRs (e, no GitHub, os pull requests) das branches da conversa, com threads abertas por tipo
     (bloqueantes, avisos, sugestões), a pipeline (no GitHub, as execuções do Actions) em estágios clicáveis como no GitLab, a versão do snapshot (copiável), rodar a pipeline ou o snapshot manual e
@@ -229,8 +230,8 @@ flowchart TD
   1. **Você:** nome e cor do avatar.
   2. **Integrações:** o YouTrack e o GitLab ou o GitHub (pelo menos um dos dois), com tokens validados nas APIs e
      guardados no Gerenciador de Credenciais do Windows.
-  3. **Git:** perfil próprio do Orquestra, com uma chave SSH por host conectado (testada nele) e GPG opcional. O seu
-     `~/.gitconfig` não é alterado.
+  3. **Git:** um cartão por host conectado, com nome e e-mail dos commits, chave SSH (testada no host) e GPG opcional.
+     O seu `~/.gitconfig` não é alterado.
   4. **Repositórios** (opcional): as pastas dos seus projetos.
   5. **Pelo menos um LLM** conectado pela CLI.
 

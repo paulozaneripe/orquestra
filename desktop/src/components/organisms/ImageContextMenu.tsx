@@ -1,5 +1,4 @@
 import { Box, Menu } from '@mantine/core';
-import { notifications } from '@mantine/notifications';
 import { IconCopy } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 
@@ -34,7 +33,6 @@ export function ImageContextMenu() {
     if (!point) return;
     try {
       await coreClient.copyImageAt(point.x, point.y);
-      notifications.show({ color: 'teal', message: m.copied, autoClose: 1500 });
     } catch (error) {
       notifyError(m.copyFailed, error);
     }
