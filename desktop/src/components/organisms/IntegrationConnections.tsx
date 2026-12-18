@@ -25,6 +25,7 @@ export function IntegrationConnections({ withTools = false }: { withTools?: bool
   const status = useSetupStore((s) => s.status);
   const connectIntegration = useSetupStore((s) => s.connectIntegration);
   const testIntegration = useSetupStore((s) => s.testIntegration);
+  const removeIntegration = useSetupStore((s) => s.removeIntegration);
   const loadCatalog = useToolStore((s) => s.loadCatalog);
   const integrations = status?.integrations;
   const m = useMessages();
@@ -49,6 +50,11 @@ export function IntegrationConnections({ withTools = false }: { withTools?: bool
             url={{ label: t.serverUrl, placeholder: t.urlPlaceholders[kind], initialValue: connection?.baseUrl ?? DEFAULT_URL[kind] ?? '' }}
             onConnect={(token, baseUrl) => connectIntegration(kind, baseUrl, token)}
             onTest={() => testIntegration(kind)}
+            remove={
+              status?.removableIntegrations.includes(kind)
+                ? { hint: t.removeHint(INTEGRATION_LABEL[kind]), onRemove: () => removeIntegration(kind) }
+                : undefined
+            }
           >
             {withTools && <IntegrationTools integration={kind} />}
           </CredentialConnectCard>

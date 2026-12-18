@@ -193,6 +193,7 @@ export const coreClient = {
   connectIntegration: (kind: IntegrationKind, baseUrl: string, token: string) =>
     invoke<SetupStatus>('setup.connectIntegration', { kind, baseUrl, token }),
   testIntegration: (kind: IntegrationKind) => invoke<SetupConnectionCheck>('setup.testIntegration', { kind }),
+  removeIntegration: (kind: IntegrationKind) => invoke<SetupStatus>('setup.removeIntegration', { kind }),
   testProvider: (providerId: string) => invoke<SetupConnectionCheck>('setup.testProvider', { providerId }),
   /** `null` = login cancelado (nada mudou). */
   signInProvider: (providerId: string) => invoke<SetupConnectionCheck | null>('setup.signInProvider', { providerId }),

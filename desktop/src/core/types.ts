@@ -674,6 +674,8 @@ export interface ProviderCredential {
 export interface SetupStatus {
   completed: boolean;
   currentStep: SetupStep;
+  /** Integrações que o "Remover" aceita agora: um host de código enquanto o outro continua conectado. */
+  removableIntegrations: IntegrationKind[];
   /** Ausente nas configurações gravadas antes de a etapa do nome existir. */
   user: UserProfile | null;
   git: GitProfile | null;

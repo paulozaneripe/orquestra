@@ -1,0 +1,12 @@
+/* Assinatura GPG em controle segmentado: com "Verified" escolhido, o realce fica no verde claro do selo. */
+.signedIndicator {
+  background: var(--mantine-color-green-light);
+}
+
+.signingLabel[data-active] {
+  color: var(--mantine-color-green-light-color);
+}
+
+.signingLabel:not([data-active]) {
+  color: var(--mantine-color-dimmed);
+}

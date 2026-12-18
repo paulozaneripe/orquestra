@@ -215,6 +215,9 @@ export const settings: typeof Source = {
   },
   integrations: {
     connectedAs: (username: string) => `Connected as ${username}`,
+    remove: 'Remove',
+    confirmRemove: 'Confirm removal',
+    removeHint: (label: string) => `The ${label} token leaves the vault along with its git identity; the other host stays with the agents.`,
     serverUrl: 'Server address',
     urlPlaceholders: {
       gitlab: 'https://gitlab.yourcompany.com',
@@ -263,7 +266,7 @@ export const settings: typeof Source = {
       'Create one with ssh-keygen -t ed25519, add the .pub to GitLab (Preferences > SSH Keys) or GitHub (Settings > SSH and GPG keys) and reopen this step.',
     signCommits: 'Sign commits with GPG',
     gpgKey: 'GPG key',
-    signedHint: 'Commits go out with the Verified badge.',
+    unsigned: 'Unsigned',
     unsignedHint: 'No Verified badge: projects that require signed commits reject the push.',
     noGpgKeys: 'No GPG key found: commits will be unsigned. To sign, create a key with gpg --full-generate-key and reopen this step.',
     saved: 'Identities saved. The SSH connection to each host was confirmed.',

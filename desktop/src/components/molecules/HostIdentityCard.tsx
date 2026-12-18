@@ -1,13 +1,14 @@
-import { Button, Group, Paper, Select, SimpleGrid, Stack, Switch, Text, TextInput, ThemeIcon } from '@mantine/core';
-import { IconRosette } from '@tabler/icons-react';
+import { Button, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { IconRosetteDiscountCheck } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
 
 import { INTEGRATION_LABEL } from '../../config/tools';
 import type { CodeHost, GitEnvironment, SshCheck } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { GpgIcon, IntegrationIcon, SshKeyIcon } from '../atoms/ServiceIcons';
-import { SignedCommitIcon } from '../atoms/SignedCommitIcon';
 import { ConnectionCheckAlert } from './ConnectionCheckAlert';
 import { ConnectionStatusBadge } from './ConnectionStatusBadge';
+import classes from './HostIdentityCard.module.css';
 
 /** O que a pessoa escolhe para um host na etapa do Git. */
 export interface HostIdentityDraft {
@@ -41,42 +42,63 @@ interface HostIdentityCardProps {
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-interface SigningSettingRowProps {
+interface SigningControlProps {
   kind: CodeHost;
   isSigned: boolean;
   hasSigningKeys: boolean;
   onChange: (isSigned: boolean) => void;
+  /** Escolha da chave GPG, mostrada ao lado quando assina. */
+  keyField: ReactNode;
+}
+
+type SigningChoice = 'unsigned' | 'signed';
+
+/** Opção "Verified" do controle da assinatura: a roseta e o nome, como o selo aparece no GitLab e no GitHub. */
+function VerifiedOption() {
+  return (
+    <Group gap={6} wrap="nowrap" justify="center">
+      <IconRosetteDiscountCheck size={14} />
+      <span>Verified</span>
+    </Group>
+  );
 }
 
 /**
- * Linha de configuração da assinatura GPG: a roseta num quadrado (acesa quando assina), o título, a frase do que acontece com
- * o selo Verified e o switch verde à direita. Sem chave GPG na máquina, fica desligada e explica como criar uma.
+ * Assinatura GPG de um host em controle segmentado: "Sem assinatura" ou "Verified" (o selo dos commits assinados, em verde
+ * claro quando escolhido). Assinando, a chave GPG vem ao lado; sem assinar, o aviso do push. Sem chave GPG na máquina, fica
+ * desativado e explica como criar uma.
  */
-function SigningSettingRow({ kind, isSigned, hasSigningKeys, onChange }: SigningSettingRowProps) {
+function SigningControl({ kind, isSigned, hasSigningKeys, onChange, keyField }: SigningControlProps) {
   const t = useMessages().settings.git;
-  const switchId = `git-signing-${kind}`;
-  const hint = hasSigningKeys ? (isSigned ? t.signedHint : t.unsignedHint) : t.noGpgKeys;
+  const hint = hasSigningKeys ? t.unsignedHint : t.noGpgKeys;
   return (
-    <Group gap="sm" wrap="nowrap" align="center">
-      <ThemeIcon size={28} radius="md" variant="light" color={isSigned ? 'green' : 'gray'}>
-        {isSigned ? <SignedCommitIcon size={16} /> : <IconRosette size={16} />}
-      </ThemeIcon>
-      <label htmlFor={switchId} style={{ flex: 1, minWidth: 0, cursor: hasSigningKeys ? 'pointer' : undefined }}>
-        <Text size="sm">{t.signCommits}</Text>
-        <Text size="xs" c={isSigned ? 'green.6' : 'dimmed'}>
-          {hint}
-        </Text>
-      </label>
-      <Switch
-        id={switchId}
-        size="sm"
-        color="green"
-        checked={isSigned}
-        onChange={(e) => onChange(e.currentTarget.checked)}
-        disabled={!hasSigningKeys}
-        data-testid={switchId}
-      />
-    </Group>
+    <Stack gap={4}>
+      <Text size="xs" fw={500}>
+        {t.signCommits}
+      </Text>
+      <Group gap="xs" wrap="nowrap" align="center">
+        <SegmentedControl
+          size="xs"
+          value={isSigned ? 'signed' : 'unsigned'}
+          onChange={(value) => onChange((value as SigningChoice) === 'signed')}
+          disabled={!hasSigningKeys}
+          classNames={{ indicator: isSigned ? classes.signedIndicator : undefined, label: isSigned ? classes.signingLabel : undefined }}
+          data={[
+            { value: 'unsigned', label: t.unsigned },
+            { value: 'signed', label: <VerifiedOption /> },
+          ]}
+          style={{ flexShrink: 0 }}
+          data-testid={`git-signing-${kind}`}
+        />
+        {isSigned ? (
+          <div style={{ flex: 1, minWidth: 0 }}>{keyField}</div>
+        ) : (
+          <Text size="xs" c="dimmed">
+            {hint}
+          </Text>
+        )}
+      </Group>
+    </Stack>
   );
 }
 
@@ -161,14 +183,12 @@ export function HostIdentityCard({
         </Group>
         {check && <ConnectionCheckAlert check={check} testId={`git-identity-${kind}-check`} />}
 
-        <Stack gap="xs">
-          <SigningSettingRow
-            kind={kind}
-            isSigned={isSigned}
-            hasSigningKeys={hasSigningKeys}
-            onChange={(useSigning) => onChange({ useSigning })}
-          />
-          {isSigned && (
+        <SigningControl
+          kind={kind}
+          isSigned={isSigned}
+          hasSigningKeys={hasSigningKeys}
+          onChange={(useSigning) => onChange({ useSigning })}
+          keyField={
             <Select
               size="xs"
               aria-label={t.gpgKey}
@@ -178,8 +198,8 @@ export function HostIdentityCard({
               onChange={(value) => onChange({ signingKeyId: value })}
               allowDeselect={false}
             />
-          )}
-        </Stack>
+          }
+        />
       </Stack>
     </Paper>
   );

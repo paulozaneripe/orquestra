@@ -217,6 +217,9 @@ export const settings = {
   },
   integrations: {
     connectedAs: (username: string) => `Conectado como ${username}`,
+    remove: 'Remover',
+    confirmRemove: 'Confirmar remoção',
+    removeHint: (label: string) => `Sai o token do ${label} do cofre e a identidade git dele; o outro host continua com os agentes.`,
     serverUrl: 'Endereço do servidor',
     urlPlaceholders: {
       gitlab: 'https://gitlab.suaempresa.com.br',
@@ -267,7 +270,7 @@ export const settings = {
       'Gere uma com ssh-keygen -t ed25519, cadastre o .pub no GitLab (Preferences > SSH Keys) ou no GitHub (Settings > SSH and GPG keys) e reabra esta etapa.',
     signCommits: 'Assinar os commits com GPG',
     gpgKey: 'Chave GPG',
-    signedHint: 'Os commits saem com o selo Verified.',
+    unsigned: 'Sem assinatura',
     unsignedHint: 'Sem o selo Verified: projetos que exigem commits assinados recusam o push.',
     noGpgKeys:
       'Nenhuma chave GPG encontrada: os commits saem sem assinatura. Para assinar, gere uma chave com gpg --full-generate-key e reabra esta etapa.',

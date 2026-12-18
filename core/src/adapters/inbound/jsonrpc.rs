@@ -732,6 +732,10 @@ impl JsonRpcServer {
                 let p: ConnectIntegrationParams = parse(params)?;
                 to_json(self.setup.connect_integration(p.kind, &p.base_url, &p.token).await?)
             }
+            "setup.removeIntegration" => {
+                let p: IntegrationKindParams = parse(params)?;
+                to_json(self.setup.remove_integration(p.kind)?)
+            }
             "setup.testIntegration" => {
                 let p: IntegrationKindParams = parse(params)?;
                 to_json(self.setup.test_integration(p.kind).await?)

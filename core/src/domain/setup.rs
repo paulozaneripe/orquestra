@@ -362,6 +362,21 @@ impl SetupState {
         IntegrationKind::CODE_HOSTS.into_iter().filter(|kind| self.integration(*kind).is_some()).collect()
     }
 
+    /// Integrações que podem sair: um host de código, enquanto o outro continua conectado (o mínimo é o YouTrack e um host).
+    /// O YouTrack nunca sai.
+    pub fn removable_integrations(&self) -> Vec<IntegrationKind> {
+        let code_hosts = self.connected_code_hosts();
+        if code_hosts.len() > 1 { code_hosts } else { Vec::new() }
+    }
+
+    /// Tira a integração e, de um host de código, a identidade git dele (reconectar pede a identidade de novo).
+    pub fn remove_integration(&mut self, kind: IntegrationKind) {
+        self.integrations.retain(|connection| connection.kind != kind);
+        if let Some(git) = self.git.as_mut() {
+            git.identities.retain(|identity| identity.kind != kind);
+        }
+    }
+
     /// Host SSH de um host de código conectado (o da URL da integração).
     pub fn ssh_host(&self, kind: IntegrationKind) -> Option<String> {
         self.integration(kind).and_then(|connection| normalize_host(&connection.base_url).ok())

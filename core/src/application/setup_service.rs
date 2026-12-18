@@ -40,6 +40,8 @@ pub struct SetupConnectionCheck {
 pub struct SetupStatus {
     pub completed: bool,
     pub current_step: SetupStep,
+    /// Integrações que o "Remover" aceita agora (um host de código enquanto o outro continua conectado).
+    pub removable_integrations: Vec<IntegrationKind>,
     #[serde(flatten)]
     pub state: SetupState,
 }
@@ -93,7 +95,8 @@ impl SetupService {
     pub fn status(&self) -> SetupStatus {
         let state = self.state.lock().unwrap().clone();
         let current_step = state.current_step();
-        SetupStatus { completed: current_step == SetupStep::Done, current_step, state }
+        let removable_integrations = state.removable_integrations();
+        SetupStatus { completed: current_step == SetupStep::Done, current_step, removable_integrations, state }
     }
 
     pub async fn detect_git(&self) -> GitEnvironment {
@@ -199,6 +202,26 @@ impl SetupService {
 
         let connection = IntegrationConnection { kind, base_url, username, verified_at: Utc::now() };
         self.update(|state| state.upsert_integration(connection))
+    }
+
+    /// Remove um host de código enquanto o outro continua conectado (o YouTrack e o último host não saem): a conexão, a
+    /// identidade git do host e, depois de gravado, o token do cofre.
+    pub fn remove_integration(&self, kind: IntegrationKind) -> Result<SetupStatus, AppError> {
+        let is_removable = self.state.lock().unwrap().removable_integrations().contains(&kind);
+        if !is_removable {
+            return Err(AppError::InvalidParams(match locale() {
+                Locale::PtBr => format!(
+                    "O {} não pode ser removido: o YouTrack e pelo menos um host de código (GitLab ou GitHub) continuam conectados.",
+                    kind.label()
+                ),
+                Locale::En => {
+                    format!("{} can't be removed: YouTrack and at least one code host (GitLab or GitHub) stay connected.", kind.label())
+                }
+            }));
+        }
+        let status = self.update(|state| state.remove_integration(kind))?;
+        self.secrets.delete(kind.secret_name()).map_err(AppError::Internal)?;
+        Ok(status)
     }
 
     /// "Testar conexão" de uma integração conectada: o token guardado no cofre é conferido de novo no serviço. Passando, a
@@ -673,6 +696,31 @@ mod tests {
         let not_connected = h.service.test_ssh(IntegrationKind::Gitlab, &h._keys.public_key).await;
         assert!(matches!(not_connected, Err(AppError::SetupStepPending(_))), "o GitLab não está conectado");
         assert!(h.service.test_ssh(IntegrationKind::Github, &h._keys.public_key).await.unwrap().ok);
+    }
+
+    #[tokio::test]
+    async fn a_code_host_is_removed_only_while_the_other_stays_connected() {
+        let h = harness(true);
+        h.service.connect_integration(IntegrationKind::Youtrack, "youtrack.empresa.com", "valido").await.unwrap();
+        h.service.connect_integration(IntegrationKind::Gitlab, "gitlab.empresa.com", "valido").await.unwrap();
+        let status = h.service.connect_integration(IntegrationKind::Github, "github.com", "valido").await.unwrap();
+        assert_eq!(status.removable_integrations, vec![IntegrationKind::Gitlab, IntegrationKind::Github]);
+        let identities = vec![identity_command(&h, IntegrationKind::Gitlab, None), identity_command(&h, IntegrationKind::Github, None)];
+        h.service.save_git_profile(SaveGitProfileCommand { identities }).await.unwrap();
+
+        let status = h.service.remove_integration(IntegrationKind::Github).unwrap();
+        let kinds: Vec<_> = status.state.integrations.iter().map(|connection| connection.kind).collect();
+        assert_eq!(kinds, vec![IntegrationKind::Youtrack, IntegrationKind::Gitlab]);
+        let identities: Vec<_> = status.state.git.as_ref().unwrap().identities.iter().map(|identity| identity.kind).collect();
+        assert_eq!(identities, vec![IntegrationKind::Gitlab], "a identidade do GitHub sai junto");
+        assert_eq!(status.current_step, SetupStep::Repositories, "o GitLab segue com a identidade dele");
+        assert_eq!(h.secrets.get("integration:github").unwrap(), None);
+
+        assert!(status.removable_integrations.is_empty(), "o GitLab é o último host");
+        for kind in [IntegrationKind::Gitlab, IntegrationKind::Youtrack] {
+            assert!(matches!(h.service.remove_integration(kind), Err(AppError::InvalidParams(_))), "{kind:?}");
+        }
+        assert!(h.secrets.get("integration:gitlab").unwrap().is_some());
     }
 
     #[tokio::test]
