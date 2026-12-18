@@ -238,7 +238,11 @@ export function SetupPage() {
             <Stepper.Step label={steps.git.label} description={steps.git.description} allowStepSelect={reachedIndex >= step('git')}>
               <Stack gap="lg" mt="lg">
                 <StepIntro title={steps.git.title} description={steps.git.intro} />
-                <GitProfileForm submitLabel={setup.saveAndContinue} onSaved={() => setActive(step('repositories'))} />
+                <GitProfileForm
+                  submitLabel={setup.saveAndContinue}
+                  onSaved={() => setActive(step('repositories'))}
+                  onBack={() => setActive(step('integrations'))}
+                />
               </Stack>
             </Stepper.Step>
             <Stepper.Step

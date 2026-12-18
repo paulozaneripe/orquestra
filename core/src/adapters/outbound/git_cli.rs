@@ -135,6 +135,7 @@ impl GitToolkit for CliGitToolkit {
                     "Could not run ssh, or the connection took too long.",
                 )
                 .into(),
+                account: None,
             },
             Some(output) => interpret_ssh_output(&format!("{}\n{}", output.stdout, output.stderr), service),
         }
@@ -176,7 +177,14 @@ fn parse_gpg_secret_keys(output: &str) -> Vec<GpgKeyInfo> {
 /// O host responde com uma saudação quando a chave é aceita (o ssh -T não abre shell); `service` = GitLab ou GitHub.
 fn interpret_ssh_output(output: &str, service: &str) -> SshCheck {
     if let Some(welcome) = output.lines().find(|line| SSH_WELCOMES.iter().any(|welcome| line.contains(welcome))) {
-        return SshCheck { ok: true, message: welcome.trim().to_string() };
+        let account = greeted_account(welcome);
+        let message = match (locale(), &account) {
+            (Locale::PtBr, Some(account)) => format!("Conexão OK: o {service} reconheceu a chave como {account}."),
+            (Locale::PtBr, None) => format!("Conexão OK: o {service} aceitou a chave."),
+            (Locale::En, Some(account)) => format!("Connection OK: {service} recognized the key as {account}."),
+            (Locale::En, None) => format!("Connection OK: {service} accepted the key."),
+        };
+        return SshCheck { ok: true, message, account };
     }
     let message = match (locale(), output) {
         (Locale::PtBr, o) if o.contains("Permission denied") => format!(
@@ -211,7 +219,17 @@ fn interpret_ssh_output(output: &str, service: &str) -> SshCheck {
             }
         }
     };
-    SshCheck { ok: false, message }
+    SshCheck { ok: false, message, account: None }
+}
+
+/// Conta da saudação do host: `Welcome to GitLab, @ana!` -> `@ana`; `Hi ana! You've successfully authenticated...` -> `ana`.
+fn greeted_account(welcome: &str) -> Option<String> {
+    let welcome = welcome.trim();
+    let name = match welcome.strip_prefix("Hi ") {
+        Some(rest) => rest.split('!').next(),
+        None => welcome.split_once(", ").map(|(_, rest)| rest.trim_end_matches('!')),
+    };
+    name.map(str::trim).filter(|name| !name.is_empty() && !name.contains(' ')).map(String::from)
 }
 
 #[cfg(test)]
@@ -260,7 +278,8 @@ mod tests {
     fn interprets_gitlab_and_github_ssh_responses() {
         let ok = interpret_ssh_output("Welcome to GitLab, @ana!\n", "GitLab");
         assert!(ok.ok);
-        assert_eq!(ok.message, "Welcome to GitLab, @ana!");
+        let expected = ("Conexão OK: o GitLab reconheceu a chave como @ana.", Some("@ana"));
+        assert_eq!((ok.message.as_str(), ok.account.as_deref()), expected);
 
         let denied = interpret_ssh_output("git@gitlab.empresa.com: Permission denied (publickey).", "GitLab");
         assert!(!denied.ok);
@@ -271,6 +290,8 @@ mod tests {
 
         let github = interpret_ssh_output("Hi ana! You've successfully authenticated, but GitHub does not provide shell access.", "GitHub");
         assert!(github.ok);
-        assert!(github.message.starts_with("Hi ana!"));
+        assert_eq!(github.message, "Conexão OK: o GitHub reconheceu a chave como ana.");
+        assert_eq!(github.account.as_deref(), Some("ana"));
+        assert_eq!(denied.account, None);
     }
 }

@@ -14,6 +14,8 @@ import { HostIdentityCard, isIdentityDraftComplete, type HostIdentityDraft } fro
 interface GitProfileFormProps {
   submitLabel: string;
   onSaved?: () => void;
+  /** Na configuração inicial: volta para a etapa anterior, à esquerda, como nas outras etapas. */
+  onBack?: () => void;
 }
 
 type ByHost<T> = Partial<Record<CodeHost, T>>;
@@ -90,7 +92,7 @@ function HostTabLabel({ kind, isComplete }: { kind: CodeHost; isComplete: boolea
  * cada um): nome, e-mail, chave SSH (obrigatória, testada no host) e assinatura GPG (opcional). Um host conectado depois
  * aparece na hora, com as sugestões da máquina; salvar grava todos.
  */
-export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
+export function GitProfileForm({ submitLabel, onSaved, onBack }: GitProfileFormProps) {
   const profile = useSetupStore((s) => s.status?.git ?? null);
   const integrations = useSetupStore((s) => s.status?.integrations);
   const saveGitProfile = useSetupStore((s) => s.saveGitProfile);
@@ -193,6 +195,16 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
     }
   };
 
+  // Conectado pelo último teste da chave; sem teste, pela identidade salva com a mesma chave (testada ao salvar).
+  const connectedLabelOf = (kind: CodeHost, host: string): string | null => {
+    const check = sshChecks[kind];
+    const saved = profile?.identities.find((identity) => identity.kind === kind);
+    const isKeyAccepted = check ? check.ok : saved?.publicKeyPath === draftOf(kind, host).publicKeyPath;
+    if (!isKeyAccepted) return null;
+    const account = check ? check.account : saved?.sshAccount;
+    return account ? m.settings.integrations.connectedAs(account) : m.settings.connection.connected;
+  };
+
   // A aba escolhida, se o host ainda está conectado; senão, a do primeiro.
   const active = connectedHosts.find(({ kind }) => kind === chosenHost) ?? connectedHosts[0];
 
@@ -222,6 +234,7 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
           kind={active.kind}
           host={active.host}
           draft={draftOf(active.kind, active.host)}
+          connectedLabel={connectedLabelOf(active.kind, active.host)}
           environment={environment}
           check={sshChecks[active.kind]}
           isTesting={testingHost === active.kind}
@@ -242,11 +255,19 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
         </Alert>
       )}
 
-      <Group justify="space-between" align="center" wrap="nowrap" gap="md">
+      {environment.sshKeys.length === 0 && (
         <Text size="xs" c="dimmed">
-          {environment.sshKeys.length === 0 ? t.noSshKeysHint : t.sshNote}
+          {t.noSshKeysHint}
         </Text>
-        <Button type="submit" loading={isSaving} disabled={!canSubmit} style={{ flexShrink: 0 }} data-testid="git-profile-submit">
+      )}
+
+      <Group justify={onBack ? 'space-between' : 'flex-end'}>
+        {onBack && (
+          <Button variant="default" onClick={onBack}>
+            {m.common.actions.back}
+          </Button>
+        )}
+        <Button type="submit" loading={isSaving} disabled={!canSubmit} data-testid="git-profile-submit">
           {submitLabel}
         </Button>
       </Group>

@@ -424,6 +424,8 @@ pub struct GitEnvironment {
 pub struct SshCheck {
     pub ok: bool,
     pub message: String,
+    /// Conta que o host reconheceu pela chave (`@ana` no GitLab, `ana` no GitHub), quando a saudação diz.
+    pub account: Option<String>,
 }
 
 /// Ferramentas de linha de comando (git, ssh, gpg) da máquina do usuário.

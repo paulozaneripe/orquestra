@@ -74,6 +74,7 @@ export const settings = {
   connection: {
     test: 'Testar conexão',
     pending: 'Pendente',
+    connected: 'Conectado',
   },
   agentsMd: {
     globalTitle: 'AGENTS.md global',
@@ -256,9 +257,6 @@ export const settings = {
     userName: 'Nome nos commits',
     userEmail: 'E-mail nos commits',
     sshKey: 'Chave SSH',
-    sshNote: 'Só o arquivo .pub de cada chave é lido; a chave privada nunca sai da sua máquina.',
-    sshOk: 'SSH ok',
-    sshFailed: 'SSH falhou',
     hostTabsLabel: 'Host da identidade',
     hostComplete: 'Identidade completa',
     hostIncomplete: 'Falta preencher',
@@ -269,8 +267,8 @@ export const settings = {
       'Gere uma com ssh-keygen -t ed25519, cadastre o .pub no GitLab (Preferences > SSH Keys) ou no GitHub (Settings > SSH and GPG keys) e reabra esta etapa.',
     signCommits: 'Assinar os commits com GPG',
     gpgKey: 'Chave GPG',
-    /** O selo Verified (com o nome que o GitLab e o GitHub mostram) aparece entre as duas partes. */
-    unsignedWarning: { before: 'Sem assinatura: sem o selo', after: ', e projetos que exigem commits assinados recusam o push.' },
+    signedHint: 'Os commits saem com o selo Verified.',
+    unsignedHint: 'Sem o selo Verified: projetos que exigem commits assinados recusam o push.',
     noGpgKeys:
       'Nenhuma chave GPG encontrada: os commits saem sem assinatura. Para assinar, gere uma chave com gpg --full-generate-key e reabra esta etapa.',
     saved: 'Identidades salvas. A conexão SSH com cada host foi confirmada.',

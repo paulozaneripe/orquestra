@@ -1,5 +1,5 @@
-import { Alert, Anchor, Badge, Button, Group, Paper, PasswordInput, Stack, Text, TextInput } from '@mantine/core';
-import { IconAlertCircle, IconArrowsExchange, IconCircleCheck, IconKey } from '@tabler/icons-react';
+import { Alert, Anchor, Button, Group, Paper, PasswordInput, Stack, Text, TextInput } from '@mantine/core';
+import { IconAlertCircle, IconArrowsExchange, IconKey } from '@tabler/icons-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
 import type { CredentialGuide } from '../../config/credentialGuides';
@@ -7,6 +7,7 @@ import type { ConnectionCheck } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { errorMessage } from '../../utils/errors';
 import { ConnectionCheckAlert } from './ConnectionCheckAlert';
+import { ConnectionStatusBadge } from './ConnectionStatusBadge';
 
 interface CredentialConnectCardProps {
   icon: ReactNode;
@@ -90,15 +91,7 @@ export function CredentialConnectCard({
             {title}
           </Text>
         </Group>
-        {connectedLabel !== null ? (
-          <Badge color="green" variant="light" leftSection={<IconCircleCheck size={12} />} tt="none">
-            {connectedLabel}
-          </Badge>
-        ) : (
-          <Badge color="gray" variant="light">
-            {m.settings.connection.pending}
-          </Badge>
-        )}
+        <ConnectionStatusBadge connectedLabel={connectedLabel} />
       </Group>
 
       {!isEditing && (

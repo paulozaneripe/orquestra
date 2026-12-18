@@ -3,7 +3,6 @@ import githubLogo from 'simple-icons/icons/github.svg?raw';
 import gitlabLogo from 'simple-icons/icons/gitlab.svg?raw';
 
 import type { CodeHost, IntegrationKind } from '../../core/types';
-import { BRAND_ACCENT } from '../../theme/themes';
 import { useActiveTheme } from '../../theme/useActiveTheme';
 import { CircleIcon } from './CircleIcon';
 import { VectorGlyph } from './VectorGlyph';
@@ -63,18 +62,13 @@ export function CustomMcpIcon() {
   );
 }
 
+/** Ícones da chave SSH e da assinatura GPG dentro de um campo (o `leftSection` dos selects da etapa do Git): só o desenho, colorido. */
+const FIELD_GLYPH_SIZE = 16;
+
 export function SshKeyIcon() {
-  return (
-    <CircleIcon size={CARD_ICON_SIZE} background={BRAND_ACCENT}>
-      <IconKey size={CARD_GLYPH_SIZE} />
-    </CircleIcon>
-  );
+  return <IconKey size={FIELD_GLYPH_SIZE} color="var(--mantine-color-blue-5)" />;
 }
 
 export function GpgIcon() {
-  return (
-    <CircleIcon size={CARD_ICON_SIZE} background="#1A7F37">
-      <IconRosetteDiscountCheck size={CARD_GLYPH_SIZE} />
-    </CircleIcon>
-  );
+  return <IconRosetteDiscountCheck size={FIELD_GLYPH_SIZE} color="var(--mantine-color-green-6)" />;
 }

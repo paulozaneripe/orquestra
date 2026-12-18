@@ -635,6 +635,8 @@ export interface HostGitIdentity {
   userName: string;
   userEmail: string;
   publicKeyPath: string;
+  /** Conta que o host reconheceu pela chave ao salvar (`@ana`); ausente em identidades salvas antes de 18/12. */
+  sshAccount?: string | null;
   signing: GpgSigning | null;
 }
 
@@ -730,7 +732,10 @@ export interface ConnectionCheck {
   message: string;
 }
 
-export type SshCheck = ConnectionCheck;
+/** Teste da chave SSH num host: com a conta que o host reconheceu (`@ana` no GitLab, `ana` no GitHub). */
+export interface SshCheck extends ConnectionCheck {
+  account?: string | null;
+}
 
 /** "Testar conexão" de um provedor de LLM: o resultado e a configuração depois do teste. */
 export interface SetupConnectionCheck extends ConnectionCheck {

@@ -351,6 +351,7 @@ pub(crate) mod tests {
             user_name: "Ana".into(),
             user_email: "ana@x.com".into(),
             public_key_path: public_key_path.into(),
+            ssh_account: None,
             signing: None,
         }
     }

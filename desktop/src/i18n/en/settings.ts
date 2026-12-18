@@ -73,6 +73,7 @@ export const settings: typeof Source = {
   connection: {
     test: 'Test connection',
     pending: 'Pending',
+    connected: 'Connected',
   },
   agentsMd: {
     globalTitle: 'Global AGENTS.md',
@@ -252,9 +253,6 @@ export const settings: typeof Source = {
     userName: 'Commit name',
     userEmail: 'Commit email',
     sshKey: 'SSH key',
-    sshNote: "Only each key's .pub file is read; the private key never leaves your machine.",
-    sshOk: 'SSH ok',
-    sshFailed: 'SSH failed',
     hostTabsLabel: 'Identity host',
     hostComplete: 'Identity complete',
     hostIncomplete: 'Missing fields',
@@ -265,8 +263,8 @@ export const settings: typeof Source = {
       'Create one with ssh-keygen -t ed25519, add the .pub to GitLab (Preferences > SSH Keys) or GitHub (Settings > SSH and GPG keys) and reopen this step.',
     signCommits: 'Sign commits with GPG',
     gpgKey: 'GPG key',
-    /** The Verified badge (named as GitLab and GitHub show it) goes between the two parts. */
-    unsignedWarning: { before: 'Unsigned: no', after: ' badge, and projects that require signed commits reject the push.' },
+    signedHint: 'Commits go out with the Verified badge.',
+    unsignedHint: 'No Verified badge: projects that require signed commits reject the push.',
     noGpgKeys: 'No GPG key found: commits will be unsigned. To sign, create a key with gpg --full-generate-key and reopen this step.',
     saved: 'Identities saved. The SSH connection to each host was confirmed.',
   },

@@ -165,6 +165,7 @@ impl SetupService {
                 user_name: chosen.user_name.trim().to_string(),
                 user_email: chosen.user_email.trim().to_string(),
                 public_key_path: chosen.public_key_path.clone(),
+                ssh_account: ssh.account,
                 signing,
             });
         }
@@ -488,7 +489,8 @@ mod tests {
         }
         async fn test_ssh(&self, _: &str, _: &str, _: &str) -> SshCheck {
             self.ssh_calls.fetch_add(1, Ordering::SeqCst);
-            SshCheck { ok: self.ssh_ok, message: if self.ssh_ok { "ok".into() } else { "Permission denied (publickey).".into() } }
+            let message = if self.ssh_ok { "ok".into() } else { "Permission denied (publickey).".into() };
+            SshCheck { ok: self.ssh_ok, message, account: self.ssh_ok.then(|| "@ana".into()) }
         }
     }
 

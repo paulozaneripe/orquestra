@@ -1,12 +1,13 @@
-import { Badge, Button, Group, Paper, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconCircleCheck, IconCircleX } from '@tabler/icons-react';
+import { Button, Group, Paper, Select, SimpleGrid, Stack, Switch, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { IconRosette } from '@tabler/icons-react';
 
 import { INTEGRATION_LABEL } from '../../config/tools';
 import type { CodeHost, GitEnvironment, SshCheck } from '../../core/types';
 import { useMessages } from '../../i18n';
-import { IntegrationIcon } from '../atoms/ServiceIcons';
+import { GpgIcon, IntegrationIcon, SshKeyIcon } from '../atoms/ServiceIcons';
 import { SignedCommitIcon } from '../atoms/SignedCommitIcon';
 import { ConnectionCheckAlert } from './ConnectionCheckAlert';
+import { ConnectionStatusBadge } from './ConnectionStatusBadge';
 
 /** O que a pessoa escolhe para um host na etapa do Git. */
 export interface HostIdentityDraft {
@@ -29,6 +30,8 @@ interface HostIdentityCardProps {
   /** Host da integração (`gitlab.empresa.com`). */
   host: string;
   draft: HostIdentityDraft;
+  /** "Conectado como @ana" quando a chave foi aceita no host (no último teste ou ao salvar); `null` enquanto pendente. */
+  connectedLabel: string | null;
   environment: GitEnvironment;
   check: SshCheck | undefined;
   isTesting: boolean;
@@ -38,22 +41,62 @@ interface HostIdentityCardProps {
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-/** Selo "Verified" dos commits assinados, como o GitLab e o GitHub o chamam: a roseta e a palavra em verde. */
-function VerifiedLabel() {
+interface SigningSettingRowProps {
+  kind: CodeHost;
+  isSigned: boolean;
+  hasSigningKeys: boolean;
+  onChange: (isSigned: boolean) => void;
+}
+
+/**
+ * Linha de configuração da assinatura GPG: a roseta num quadrado (acesa quando assina), o título, a frase do que acontece com
+ * o selo Verified e o switch verde à direita. Sem chave GPG na máquina, fica desligada e explica como criar uma.
+ */
+function SigningSettingRow({ kind, isSigned, hasSigningKeys, onChange }: SigningSettingRowProps) {
+  const t = useMessages().settings.git;
+  const switchId = `git-signing-${kind}`;
+  const hint = hasSigningKeys ? (isSigned ? t.signedHint : t.unsignedHint) : t.noGpgKeys;
   return (
-    <Text span inherit c="green.6" fw={500} style={{ whiteSpace: 'nowrap' }}>
-      <SignedCommitIcon size={14} style={{ verticalAlign: -3, marginRight: 3 }} />
-      Verified
-    </Text>
+    <Group gap="sm" wrap="nowrap" align="center">
+      <ThemeIcon size={28} radius="md" variant="light" color={isSigned ? 'green' : 'gray'}>
+        {isSigned ? <SignedCommitIcon size={16} /> : <IconRosette size={16} />}
+      </ThemeIcon>
+      <label htmlFor={switchId} style={{ flex: 1, minWidth: 0, cursor: hasSigningKeys ? 'pointer' : undefined }}>
+        <Text size="sm">{t.signCommits}</Text>
+        <Text size="xs" c={isSigned ? 'green.6' : 'dimmed'}>
+          {hint}
+        </Text>
+      </label>
+      <Switch
+        id={switchId}
+        size="sm"
+        color="green"
+        checked={isSigned}
+        onChange={(e) => onChange(e.currentTarget.checked)}
+        disabled={!hasSigningKeys}
+        data-testid={switchId}
+      />
+    </Group>
   );
 }
 
 /** Identidade git dos agentes num host: nome, e-mail, chave SSH (testada no host) e assinatura GPG. */
-export function HostIdentityCard({ kind, host, draft, environment, check, isTesting, onChange, onTestSsh }: HostIdentityCardProps) {
+export function HostIdentityCard({
+  kind,
+  host,
+  draft,
+  connectedLabel,
+  environment,
+  check,
+  isTesting,
+  onChange,
+  onTestSsh,
+}: HostIdentityCardProps) {
   const m = useMessages();
   const t = m.settings.git;
   const label = INTEGRATION_LABEL[kind];
   const hasSigningKeys = environment.gpgProgram !== null && environment.gpgKeys.length > 0;
+  const isSigned = draft.useSigning && hasSigningKeys;
 
   const keyOptions = environment.sshKeys.map((key) => {
     const details = [key.keyType, key.comment].filter(Boolean).join(' · ');
@@ -78,16 +121,7 @@ export function HostIdentityCard({ kind, host, draft, environment, check, isTest
             </Text>
           </div>
         </Group>
-        {check && (
-          <Badge
-            size="sm"
-            variant="light"
-            color={check.ok ? 'green' : 'red'}
-            leftSection={check.ok ? <IconCircleCheck size={12} /> : <IconCircleX size={12} />}
-          >
-            {check.ok ? t.sshOk : t.sshFailed}
-          </Badge>
-        )}
+        <ConnectionStatusBadge connectedLabel={connectedLabel} testId={`git-identity-${kind}-status`} />
       </Group>
 
       <Stack gap="sm">
@@ -113,6 +147,7 @@ export function HostIdentityCard({ kind, host, draft, environment, check, isTest
             size="xs"
             style={{ flex: 1 }}
             label={t.sshKey}
+            leftSection={<SshKeyIcon />}
             placeholder={environment.sshKeys.length ? t.selectKey : t.noSshKeys}
             data={keyOptions}
             value={draft.publicKeyPath}
@@ -124,36 +159,25 @@ export function HostIdentityCard({ kind, host, draft, environment, check, isTest
             {m.settings.connection.test}
           </Button>
         </Group>
-        {check && !check.ok && <ConnectionCheckAlert check={check} />}
+        {check && <ConnectionCheckAlert check={check} testId={`git-identity-${kind}-check`} />}
 
-        <Stack gap={6}>
-          <Switch
-            size="sm"
-            label={t.signCommits}
-            checked={draft.useSigning && hasSigningKeys}
-            onChange={(e) => onChange({ useSigning: e.currentTarget.checked })}
-            disabled={!hasSigningKeys}
+        <Stack gap="xs">
+          <SigningSettingRow
+            kind={kind}
+            isSigned={isSigned}
+            hasSigningKeys={hasSigningKeys}
+            onChange={(useSigning) => onChange({ useSigning })}
           />
-          {draft.useSigning && hasSigningKeys ? (
+          {isSigned && (
             <Select
               size="xs"
               aria-label={t.gpgKey}
+              leftSection={<GpgIcon />}
               data={environment.gpgKeys.map((key) => ({ value: key.keyId, label: `${key.keyId} · ${key.userId}` }))}
               value={draft.signingKeyId}
               onChange={(value) => onChange({ signingKeyId: value })}
               allowDeselect={false}
             />
-          ) : (
-            <Text size="xs" c="dimmed">
-              {hasSigningKeys ? (
-                <>
-                  {t.unsignedWarning.before} <VerifiedLabel />
-                  {t.unsignedWarning.after}
-                </>
-              ) : (
-                t.noGpgKeys
-              )}
-            </Text>
           )}
         </Stack>
       </Stack>

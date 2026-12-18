@@ -92,6 +92,9 @@ pub struct HostGitIdentity {
     pub user_name: String,
     pub user_email: String,
     pub public_key_path: String,
+    /// Conta que o host reconheceu pela chave no teste ao salvar (`@ana`), para o "Conectado como". Gravada a partir de 18/12.
+    #[serde(default)]
+    pub ssh_account: Option<String>,
     pub signing: Option<GpgSigning>,
 }
 
@@ -484,6 +487,7 @@ mod tests {
             user_name: "Ana".into(),
             user_email: "ana@empresa.com".into(),
             public_key_path: public_key_path.into(),
+            ssh_account: None,
             signing: None,
         }
     }
