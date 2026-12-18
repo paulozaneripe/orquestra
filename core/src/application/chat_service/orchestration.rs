@@ -258,6 +258,12 @@ impl ChatService {
     fn redirect_run(&self, conversation: &Conversation, agent_id: Option<&str>, after: AfterRecipient) -> Result<Run, AppError> {
         let latest = conversation.run.clone().filter(Run::is_stopped).ok_or_else(|| AppError::RuleViolated(run_not_stopped().into()))?;
         let latest = self.with_current_after_publication(conversation, latest);
+        // Tarefa pronta para publicar, esperando o Publicar: a mensagem ao Publicador, seguindo a fila, é a publicação com o
+        // pedido dela (e quem vem depois dele atua com o MR confirmado, como no botão).
+        let is_to_publisher = agent_id.is_some_and(|id| self.is_publisher(id));
+        if after == AfterRecipient::FollowQueue && is_to_publisher && latest.kind == RunKind::Task && latest.can_deliver() {
+            return self.delivery_run(conversation, &latest);
+        }
         // Um agente que não está no pedido (o Publicador ou quem vem depois dele) recebe sobre a publicação anterior, se o
         // pedido parou antes de mudar algo.
         let mut run = match agent_id {
@@ -348,19 +354,25 @@ impl ChatService {
             .map_err(AppError::Internal)?
             .ok_or_else(|| conversation_not_found(conversation_id))?;
         let previous = conversation.run.clone().filter(Run::can_deliver).ok_or_else(|| AppError::RuleViolated(nothing_to_deliver().into()))?;
+        let run = self.delivery_run(&conversation, &previous)?;
+        self.save_run(conversation_id, &run)?;
+        self.spawn_run(reservation, run.clone());
+        Ok(run)
+    }
+
+    /// A publicação da execução pronta para publicar (`Run::can_deliver`), com o Publicador e quem vem depois dele prontos.
+    /// É sempre ele, esteja ou não na fila da conversa.
+    fn delivery_run(&self, conversation: &Conversation, previous: &Run) -> Result<Run, AppError> {
         if self.repositories.is_none() {
             return Err(AppError::RuleViolated(
                 tr("Os repositórios não estão disponíveis para a publicação.", "The repositories are not available for publishing.").into(),
             ));
         }
         let publisher = self.agents.publisher();
-        let after_publication = self.after_publication_agent_ids(&self.queue_of(&conversation)?);
+        let after_publication = self.after_publication_agent_ids(&self.queue_of(conversation)?);
         let acting: Vec<String> = std::iter::once(publisher.id.clone()).chain(after_publication.iter().cloned()).collect();
         self.ready_agents(&acting)?;
-        let run = Run::delivering(publisher.id, after_publication, &previous);
-        self.save_run(conversation_id, &run)?;
-        self.spawn_run(reservation, run.clone());
-        Ok(run)
+        Ok(Run::delivering(publisher.id, after_publication, previous))
     }
 
     /// A tarefa terminou pronta para publicar (`Run::can_deliver`) numa fila que publica sozinha.

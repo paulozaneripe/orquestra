@@ -59,7 +59,8 @@ export const isStoppedRun = (run: Run) => run.status !== 'running' && !isWaiting
 
 /**
  * Agentes que podem receber a mensagem com a execução parada. Mesma regra de `can_receive` no núcleo: no pedido, qualquer
- * um dela, seguindo a fila ou com volta; na publicação por confirmar, só o Publicador, seguindo a fila; confirmada, a
+ * um dela, seguindo a fila ou com volta, e, pronto para publicar (esperando o Publicar), também o Publicador, seguindo a
+ * fila: a mensagem a ele é a publicação com o pedido dela; na publicação por confirmar, só o Publicador, seguindo a fila; confirmada, a
  * publicação não é refeita: o Publicador só recebe com volta (ex.: tratar as threads do MR), os demais nos dois modos. Um
  * pedido parado antes de mudar algo não esconde a publicação anterior (`previousPublicationAgentIds`). Na publicação
  * confirmada, depois do Publicador vêm os agentes da fila de hoje (`publicationAgentIds`: o Publicador e os seguintes nela).
@@ -67,7 +68,10 @@ export const isStoppedRun = (run: Run) => run.status !== 'running' && !isWaiting
 export function recipientAgentIds(run: Run, agents: AgentProfile[], after: AfterRecipient, publicationAgentIds: string[]): string[] {
   if (!isStoppedRun(run)) return [];
   const isPublisher = (id: string) => agents.some((agent) => agent.id === id && agent.role === 'publisher');
-  if (run.kind === 'task') return [...run.agentIds, ...previousPublicationAgentIds(run, isPublisher, after, publicationAgentIds)];
+  if (run.kind === 'task') {
+    const publisherToDeliver = canDeliver(run) && after === 'followQueue' ? publicationAgentIds.filter(isPublisher) : [];
+    return [...run.agentIds, ...previousPublicationAgentIds(run, isPublisher, after, publicationAgentIds), ...publisherToDeliver];
+  }
   if (run.isPublished) {
     const agentIds = withCurrentPublication(run.agentIds, isPublisher, publicationAgentIds);
     return after === 'returnToPrevious' ? agentIds : agentIds.filter((id) => !isPublisher(id));
@@ -157,12 +161,12 @@ export const RUN_AGENT_STATE_COLOR: Record<RunAgentState, MantineColor> = {
 };
 
 /** Filtros do painel Acompanhar execuções, na ordem da barra (nulo = todas). O núcleo decide a situação (`Run::activity`). */
-export const RUN_ACTIVITY_FILTERS: (RunActivity | null)[] = [null, 'running', 'waitingForUser', 'done', 'stopped'];
-
-/** Nome e descrição de um filtro do painel Acompanhar execuções. */
-export const runActivityFilterText = (activity: RunActivity | null) => messages().runs.activityFilters[activity ?? 'all'];
 /** Execuções por página em Acompanhar execuções: as opções do seletor e a padrão. */
 export const RUN_OVERVIEW_PAGE_SIZES = [5, 10, 20] as const;
 export type RunOverviewPageSize = (typeof RUN_OVERVIEW_PAGE_SIZES)[number];
 export const DEFAULT_RUN_OVERVIEW_PAGE_SIZE: RunOverviewPageSize = 10;
 
+export const RUN_ACTIVITY_FILTERS: (RunActivity | null)[] = [null, 'running', 'waitingForUser', 'done', 'stopped'];
+
+/** Nome e descrição de um filtro do painel Acompanhar execuções. */
+export const runActivityFilterText = (activity: RunActivity | null) => messages().runs.activityFilters[activity ?? 'all'];

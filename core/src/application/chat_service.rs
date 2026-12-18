@@ -1754,6 +1754,25 @@ mod tests {
         assert!(!conversation.messages.iter().any(|m| m.content.contains("A publicação não começou sozinha")));
         assert!(service.deliver(&receipt.conversation_id).is_err());
         let _ = std::fs::remove_dir_all(&root);
+        // Parada esperando o Publicar, a mensagem ao Publicador (seguindo a fila) é a publicação, com o pedido dela; com
+        // volta, não (publicar não volta). Numa conversa à parte, para a de cima seguir como estava.
+        let waiting = service.send(queue_command(None, "crie outra função")).unwrap().conversation_id;
+        assert_eq!(settled_run(&service, &waiting).await.run.map(|r| r.status), Some(RunStatus::Approved));
+        let to_publisher = |after: AfterRecipient| {
+            let mut command = queue_command(Some(waiting.clone()), "use o título 'Validação de CPF' no MR");
+            command.resume_agent_id = Some("publisher".into());
+            command.after_recipient = after;
+            command
+        };
+        assert!(matches!(service.send(to_publisher(AfterRecipient::ReturnToPrevious)), Err(AppError::RuleViolated(_))));
+        service.send(to_publisher(AfterRecipient::FollowQueue)).unwrap();
+        let conversation = settled_run(&service, &waiting).await;
+        let published = conversation.run.clone().unwrap();
+        assert_eq!((published.kind, published.status), (RunKind::Delivery, RunStatus::Delivered), "{:?}", steps(&conversation));
+        assert_eq!(steps(&conversation).last().map(|(step, _)| *step), Some("delivery"));
+        let request = conversation.messages.iter().rev().find(|m| m.role == crate::domain::conversation::Role::User).unwrap();
+        assert!(request.content.contains("Validação de CPF"), "o pedido fica na conversa, para o Publicador");
+
     }
 
     #[tokio::test]
