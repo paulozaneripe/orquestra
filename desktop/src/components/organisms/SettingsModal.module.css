@@ -24,8 +24,9 @@
 .panel {
   flex: 1;
   min-width: 0;
-  /* Cabe em janelas baixas: a modal não passa da tela, e o conteúdo rola. */
-  height: min(600px, calc(100dvh - 180px));
+  /* Altura para as três integrações conectadas (YouTrack, GitLab e GitHub) sem mostrar o começo de Outros servidores.
+     Cabe em janelas baixas: a modal não passa da tela, e o conteúdo rola. */
+  height: min(552px, calc(100dvh - 180px));
   overflow-y: auto;
   padding: 20px 24px;
 }

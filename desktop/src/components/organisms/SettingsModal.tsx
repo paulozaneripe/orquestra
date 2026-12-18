@@ -299,7 +299,8 @@ export function SettingsModal() {
       onClose={closeSettings}
       closeOnEscape={!isStackedEditorOpen}
       title={m.settings.modal.title}
-      size={960}
+      // Na medida do rodapé de um servidor MCP com Confirmar remoção, sem reticências (ver .panel para a altura).
+      size={892}
       radius="lg"
       centered
       classNames={{ content: classes.content, header: classes.header, body: classes.body }}
