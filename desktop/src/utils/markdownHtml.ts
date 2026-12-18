@@ -28,6 +28,34 @@ const DARK_COLOR_NAME =
   /^(black|navy|maroon|purple|indigo|teal|green|olive|brown|dark|dim|midnightblue|firebrick|crimson|red|blue|slate|gray|grey)/;
 /** Texto de um fundo claro sem cor definida: escuro, como no YouTrack, para não sumir no tema escuro. */
 const TEXT_ON_LIGHT_BACKGROUND = '#1f2328';
+/** Nomes de cor quase brancos e quase pretos: os que somem num dos temas (ver `textTone`). */
+const NEAR_WHITE_NAMES = new Set([
+  'white',
+  'aliceblue',
+  'ghostwhite',
+  'snow',
+  'ivory',
+  'azure',
+  'honeydew',
+  'mintcream',
+  'lavenderblush',
+  'seashell',
+  'floralwhite',
+  'oldlace',
+  'linen',
+  'whitesmoke',
+  'lightyellow',
+  'lightcyan',
+  'cornsilk',
+  'beige',
+]);
+const NEAR_BLACK_NAMES = new Set(['black', 'navy', 'midnightblue', 'darkslategray', 'darkslategrey']);
+/** Luminância relativa (WCAG) acima da qual o texto é quase branco e abaixo da qual é quase preto. */
+const NEAR_WHITE_LUMINANCE = 0.7;
+const NEAR_BLACK_LUMINANCE = 0.03;
+
+/** Tom de uma cor de texto que some num dos temas: quase branca no claro, quase preta nos escuros. */
+export type TextTone = 'near-white' | 'near-black';
 
 /** Canais RGB (0 a 255) de uma cor hexadecimal ou rgb()/rgba(); nulo para as demais. */
 function rgbChannels(color: string): number[] | null {
@@ -46,6 +74,27 @@ function rgbChannels(color: string): number[] | null {
     : null;
 }
 
+/** Luminância relativa (WCAG 2) dos canais RGB de 0 a 255. */
+function relativeLuminance([red, green, blue]: number[]): number {
+  const linear = (channel: number) => {
+    const value = channel / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+}
+
+/** Cor de texto quase branca ou quase preta (que some no fundo de um dos temas); nulo para as demais. */
+export function textTone(color: string): TextTone | null {
+  const channels = rgbChannels(color);
+  if (!channels) {
+    if (NEAR_WHITE_NAMES.has(color)) return 'near-white';
+    return NEAR_BLACK_NAMES.has(color) ? 'near-black' : null;
+  }
+  const luminance = relativeLuminance(channels);
+  if (luminance > NEAR_WHITE_LUMINANCE) return 'near-white';
+  return luminance < NEAR_BLACK_LUMINANCE ? 'near-black' : null;
+}
+
 const isLightColor = (color: string) => {
   const channels = rgbChannels(color);
   if (!channels) return !DARK_COLOR_NAME.test(color);
@@ -55,9 +104,10 @@ const isLightColor = (color: string) => {
 
 /**
  * O estilo seguro de um `<span style="...">`: só cor e cor de fundo válidas; nulo se não sobra nenhuma. Fundo claro sem
- * cor de texto ganha texto escuro.
+ * cor de texto ganha texto escuro. Sem fundo, uma cor de texto quase branca ou quase preta leva o tom, para o tema em que
+ * ela some usar a cor de texto dele (`MarkdownContent.module.css`).
  */
-function safeStyle(declarations: string): string | null {
+function safeStyle(declarations: string): Record<string, string> | null {
   const allowed = new Map(
     declarations
       .split(';')
@@ -68,7 +118,11 @@ function safeStyle(declarations: string): string | null {
   const background = allowed.get('background-color');
   if (background && !allowed.has('color') && isLightColor(background)) allowed.set('color', TEXT_ON_LIGHT_BACKGROUND);
   if (allowed.size === 0) return null;
-  return [...allowed].map(([property, value]) => `${property}: ${value}`).join('; ');
+  const properties: Record<string, string> = { style: [...allowed].map(([property, value]) => `${property}: ${value}`).join('; ') };
+  const color = allowed.get('color');
+  const tone = color && !background ? textTone(color) : null;
+  if (tone) properties['data-text-tone'] = tone;
+  return properties;
 }
 
 /** A tag de abertura aceita, com as propriedades que ela leva; nulo se não é uma delas. */
@@ -76,8 +130,8 @@ export function allowedOpening(token: string): AllowedElement | null {
   const tag = token.trim();
   const style = SPAN_WITH_STYLE.exec(tag)?.[2];
   if (style !== undefined) {
-    const safe = safeStyle(style);
-    return safe ? { tag: 'span', properties: { style: safe } } : null;
+    const properties = safeStyle(style);
+    return properties ? { tag: 'span', properties } : null;
   }
   if (DETAILS_OPEN.test(tag)) return { tag: 'details', properties: { open: true } };
   const plain = PLAIN_OPENING.exec(tag)?.[1];

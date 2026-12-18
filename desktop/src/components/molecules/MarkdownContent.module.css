@@ -124,3 +124,10 @@
     margin: 0 0 12px;
   }
 }
+
+/* Cor de texto escrita no comentário (`<span style="color:...">`) que some no fundo do tema: a quase branca no claro e a
+   quase preta nos escuros passam à cor de texto do tema. O !important vence o estilo inline, que vale nos outros temas. */
+:global([data-mantine-color-scheme='light']) .markdown span[data-text-tone='near-white'],
+:global([data-mantine-color-scheme='dark']) .markdown span[data-text-tone='near-black'] {
+  color: var(--o-text) !important;
+}
