@@ -83,10 +83,12 @@
   opacity: 0;
   transition:
     opacity 120ms ease,
-    background 120ms ease;
+    background 120ms ease,
+    color 120ms ease;
   border: 2px solid var(--o-surface);
-  /* Vermelho no hover, como os outros botões de remover. */
-  --ai-hover: var(--mantine-color-red-filled);
+  /* No hover, o tom dos outros botões de remover (vermelho-claro com o × vermelho), opaco por ficar sobre a borda do cartão. */
+  --remove-hover-bg: color-mix(in srgb, var(--mantine-color-red-filled) 18%, var(--o-surface));
+  --ai-hover: var(--remove-hover-bg);
 
   .chip:hover &,
   &:focus-visible {
@@ -94,7 +96,7 @@
   }
 
   &:hover {
-    background: var(--mantine-color-red-filled);
-    color: var(--mantine-color-white);
+    background: var(--remove-hover-bg);
+    color: var(--mantine-color-red-filled);
   }
 }

@@ -215,8 +215,8 @@ export function SetupPage() {
             >
               <Stack gap="lg" mt="lg">
                 <StepIntro title={steps.profile.title} description={steps.profile.intro} />
-                {/* Segue para a próxima etapa pendente: numa configuração antiga, que só não tinha o nome, vai direto ao fim. */}
-                <UserProfileForm submitLabel={setup.saveAndContinue} onSaved={(next) => setActive(SETUP_STEPS.indexOf(next.currentStep))} />
+                {/* Como nas outras etapas, segue para a seguinte, mesmo com as próximas já preenchidas. */}
+                <UserProfileForm submitLabel={setup.saveAndContinue} onSaved={() => setActive(step('integrations'))} />
               </Stack>
             </Stepper.Step>
             <Stepper.Step
