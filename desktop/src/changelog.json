@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.1.17",
+    "date": "2026-12-18",
+    "improvements": [
+      {
+        "pt-BR": "A modal de Configurações ficou mais compacta: na aba Integrações MCP, cabem as três integrações conectadas, e o Confirmar remoção de um servidor aparece inteiro.",
+        "en": "The Settings dialog is more compact: in the MCP integrations tab, the three connected integrations fit, and a server's Confirm removal shows in full."
+      }
+    ]
+  },
+  {
     "version": "0.1.16",
     "date": "2026-12-18",
     "features": [

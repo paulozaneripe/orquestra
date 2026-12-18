@@ -1,6 +1,6 @@
 [package]
 name = "orquestra-core"
-version = "0.1.16"
+version = "0.1.17"
 edition = "2021"
 description = "Núcleo do Orquestra: orquestração de agentes e integrações (arquitetura hexagonal)"
 
