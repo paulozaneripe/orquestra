@@ -28,3 +28,14 @@
   overflow-y: auto;
   padding: 20px 24px;
 }
+
+/* No claro, as camadas da janela: o menu no cinza da lateral e o conteúdo no cinza do fundo, com campos e cartões brancos. */
+:global([data-mantine-color-scheme='light']) {
+  .tabList {
+    background: var(--o-sidebar-bg);
+  }
+
+  .panel {
+    background: var(--o-main-bg);
+  }
+}

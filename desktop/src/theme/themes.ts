@@ -37,8 +37,9 @@ export const THEMES: AppThemeDefinition[] = [
     label: (m) => m.settings.appearance.themeNames.light,
     scheme: 'light',
     palette: {
-      sidebar: '#F9F9F9', main: '#FFFFFF', surface: '#FFFFFF', surfaceHover: '#ECECEC', bubble: '#F1F1F1',
-      border: '#E3E3E3', text: '#0D0D0D', textDimmed: '#6B6B6B', accent: BRAND_ACCENT, codeBg: '#F6F8FA',
+      // Fundo cinza com cartões, campos e bolhas brancos: cada bloco se destaca do fundo.
+      sidebar: '#E8E8E8', main: '#F3F3F3', surface: '#FFFFFF', surfaceHover: '#DEDEDE', bubble: '#FFFFFF',
+      border: '#D7D7D7', text: '#111111', textDimmed: '#585858', accent: BRAND_ACCENT, codeBg: '#FAFAFA',
     },
   },
   {
@@ -65,7 +66,7 @@ export const THEMES: AppThemeDefinition[] = [
     scheme: 'dark',
     palette: {
       sidebar: '#21252B', main: '#282C34', surface: '#2F343D', surfaceHover: '#353B45', bubble: '#3E4451',
-      border: '#3E4451', text: '#ABB2BF', textDimmed: '#7F848E', accent: '#61AFEF', codeBg: '#1E2227',
+      border: '#3E4451', text: '#C0C5CF', textDimmed: '#92969F', accent: '#61AFEF', codeBg: '#1E2227',
     },
   },
   {
@@ -83,7 +84,7 @@ export const THEMES: AppThemeDefinition[] = [
     scheme: 'dark',
     palette: {
       sidebar: '#16161E', main: '#1A1B26', surface: '#24283B', surfaceHover: '#292E42', bubble: '#292E42',
-      border: '#2F3549', text: '#C0CAF5', textDimmed: '#7A83AE', accent: '#7AA2F7', codeBg: '#13131A',
+      border: '#2F3549', text: '#D0D7F7', textDimmed: '#8E96BA', accent: '#7AA2F7', codeBg: '#13131A',
     },
   },
   {

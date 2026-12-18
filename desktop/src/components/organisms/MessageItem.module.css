@@ -11,6 +11,7 @@
   padding: 10px 18px;
   border-radius: 22px;
   background: var(--o-bubble-bg);
+  border: 1px solid var(--o-bubble-border);
   color: var(--o-text);
   font-size: 15px;
   line-height: 1.6;

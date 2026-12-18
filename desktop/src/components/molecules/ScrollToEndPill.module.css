@@ -9,6 +9,17 @@
   box-shadow: var(--o-floating-shadow);
 }
 
+/* Trabalhando, o círculo fica parado sobre o texto da resposta: o fundo é um pouco translúcido (com um leve desfoque do
+   que passa por baixo) para atrapalhar menos a leitura; os pontos e a borda continuam opacos, e o hover o deixa sólido. */
+.pill[data-working] {
+  background: color-mix(in srgb, var(--o-surface) 70%, transparent);
+  backdrop-filter: blur(1px);
+
+  &:hover {
+    background: var(--o-surface);
+  }
+}
+
 /* Os pontos de trabalhando, que dão lugar à seta ao passar o mouse. */
 .dots {
   display: inline-flex;

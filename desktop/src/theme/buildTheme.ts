@@ -1,4 +1,11 @@
-import { Alert, createTheme, type CSSVariablesResolver, type MantineColorsTuple, type MantineThemeOverride } from '@mantine/core';
+import {
+  Alert,
+  createTheme,
+  SegmentedControl,
+  type CSSVariablesResolver,
+  type MantineColorsTuple,
+  type MantineThemeOverride,
+} from '@mantine/core';
 
 import type { AppThemeDefinition, ThemePalette } from './themes';
 
@@ -59,6 +66,14 @@ export function buildMantineTheme(definition: AppThemeDefinition): MantineThemeO
     components: {
       // O ícone (20px) fica no topo por padrão; com mensagens curtas o texto ficava desalinhado dele.
       Alert: Alert.extend({ styles: { wrapper: { alignItems: 'center' } } }),
+      // No claro, o trilho padrão (quase branco e sem borda) some no fundo: cinza da lateral, com borda.
+      ...(definition.scheme === 'light'
+        ? {
+            SegmentedControl: SegmentedControl.extend({
+              styles: { root: { background: palette.sidebar, border: `1px solid ${palette.border}` } },
+            }),
+          }
+        : {}),
     },
   });
 }
@@ -77,6 +92,8 @@ export function buildCssVariablesResolver(definition: AppThemeDefinition): CSSVa
     '--o-text-dimmed': p.textDimmed,
     '--o-accent': p.accent,
     '--o-code-bg': p.codeBg,
+    // A bolha branca do claro precisa de borda para sair do fundo cinza; nos escuros ela já contrasta pela cor.
+    '--o-bubble-border': definition.scheme === 'light' ? p.border : 'transparent',
     // Raio do campo de mensagem: a coluna da conversa fica dentro da parte reta dele, sem passar sob os cantos.
     '--o-composer-radius': '28px',
     '--o-composer-shadow': definition.scheme === 'light' ? '0 4px 16px rgba(0,0,0,.06), 0 0 1px rgba(0,0,0,.25)' : 'none',
@@ -89,6 +106,16 @@ export function buildCssVariablesResolver(definition: AppThemeDefinition): CSSVa
     '--mantine-color-text': p.text,
     '--mantine-color-dimmed': p.textDimmed,
     '--mantine-color-default-border': p.border,
+    // No claro, as cores do Mantine somem no branco: os ícones cinza (botões "subtle" e selos "light") ficam no preto do
+    // texto, como ficam brancos nos escuros; os avisos em amarelo (LLM não definido, contexto quase cheio) e o verde dos
+    // selos e opções "light" (Conectado, Verified) ficam mais escuros.
+    ...(definition.scheme === 'light'
+      ? {
+          '--mantine-color-gray-light-color': p.text,
+          '--mantine-color-yellow-text': '#9A6700',
+          '--mantine-color-green-light-color': '#237A35',
+        }
+      : {}),
   };
   return () => ({ variables: {}, light: variables, dark: variables });
 }
