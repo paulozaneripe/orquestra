@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.1.14",
+    "date": "2026-12-18",
+    "fixes": [
+      {
+        "pt-BR": "**Agentes no Codex voltam a responder.** A partir da versão 0.179 da CLI do Codex, todo agente no Codex falhava com \"unknown configuration field `hooks.PostToolUseFailure`\". O Orquestra não manda mais ao Codex esse evento, que só existe no Claude Code.",
+        "en": "**Agents on Codex respond again.** Starting with version 0.179 of the Codex CLI, every agent on Codex failed with \"unknown configuration field `hooks.PostToolUseFailure`\". Orquestra no longer sends Codex that event, which only exists in Claude Code."
+      }
+    ]
+  },
+  {
     "version": "0.1.13",
     "date": "2026-12-18",
     "features": [
