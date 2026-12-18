@@ -9,10 +9,11 @@
   box-shadow: var(--o-floating-shadow);
 }
 
-/* Trabalhando, o círculo fica parado sobre o texto da resposta: o fundo é um pouco translúcido (com um leve desfoque do
-   que passa por baixo) para atrapalhar menos a leitura; os pontos e a borda continuam opacos, e o hover o deixa sólido. */
-.pill[data-working] {
-  background: color-mix(in srgb, var(--o-surface) 70%, transparent);
+/* A pílula e o círculo de trabalhando ficam parados sobre o texto da resposta: o fundo é translúcido (com um leve desfoque
+   do que passa por baixo) para atrapalhar menos a leitura; o conteúdo e a borda continuam opacos, e o hover os deixa
+   sólidos. */
+.pill[data-variant='default'] {
+  background: color-mix(in srgb, var(--o-surface) 58%, transparent);
   backdrop-filter: blur(1px);
 
   &:hover {

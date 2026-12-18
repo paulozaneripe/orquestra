@@ -29,13 +29,8 @@
   padding: 20px 24px;
 }
 
-/* No claro, as camadas da janela: o menu no cinza da lateral e o conteúdo no cinza do fundo, com campos e cartões brancos. */
-:global([data-mantine-color-scheme='light']) {
-  .tabList {
-    background: var(--o-sidebar-bg);
-  }
-
-  .panel {
-    background: var(--o-main-bg);
-  }
+/* No claro, a seção sob o mouse não ganha fundo: o cinza do hover pesava no branco. Menu e conteúdo ficam no branco do
+   cabeçalho, como nos escuros; só os contêineres (as notificações, por exemplo) usam o cinza do fundo. */
+:global([data-mantine-color-scheme='light']) .tab:hover:not([data-active]) {
+  background: transparent;
 }

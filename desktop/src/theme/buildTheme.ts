@@ -66,7 +66,8 @@ export function buildMantineTheme(definition: AppThemeDefinition): MantineThemeO
     components: {
       // O ícone (20px) fica no topo por padrão; com mensagens curtas o texto ficava desalinhado dele.
       Alert: Alert.extend({ styles: { wrapper: { alignItems: 'center' } } }),
-      // No claro, o trilho padrão (quase branco e sem borda) some no fundo: cinza da lateral, com borda.
+      // No claro, o trilho padrão (quase branco e sem borda) some no fundo: cinza da lateral, com borda (o do switch
+      // desligado está no global.css).
       ...(definition.scheme === 'light'
         ? {
             SegmentedControl: SegmentedControl.extend({

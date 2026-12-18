@@ -38,3 +38,18 @@ body {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* No claro, o botão de ícone desabilitado do Mantine (fundo gray-1, ícone gray-5) some no fundo cinza dos contêineres:
+   fundo e ícone um pouco mais fechados, com borda, continuando claramente apagado. */
+:where([data-mantine-color-scheme='light']) .mantine-ActionIcon-root:where(:disabled, [data-disabled]):not([data-loading]) {
+  background-color: #e6e6e6;
+  border-color: #d2d2d2;
+  color: #8c8c8c;
+}
+
+/* No claro, o trilho do switch desligado (gray-2) some no fundo cinza dos contêineres: um cinza mais fechado. Ligado, ele
+   continua na cor do destaque. */
+:where([data-mantine-color-scheme='light']) .mantine-Switch-input:not(:checked) + .mantine-Switch-track {
+  --switch-bg: #d2d2d2;
+  --switch-bd: #bdbdbd;
+}

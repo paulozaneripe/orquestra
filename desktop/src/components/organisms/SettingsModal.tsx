@@ -310,7 +310,7 @@ export function SettingsModal() {
         value={settingsTab ?? 'general'}
         onChange={(value) => value && openSettings(value as SettingsTab)}
         variant="pills"
-        classNames={{ list: classes.tabList, panel: classes.panel }}
+        classNames={{ list: classes.tabList, panel: classes.panel, tab: classes.tab }}
         keepMounted={false}
       >
         <Tabs.List>
