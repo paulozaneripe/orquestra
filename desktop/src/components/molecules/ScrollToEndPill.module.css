@@ -13,7 +13,7 @@
    do que passa por baixo) para atrapalhar menos a leitura; o conteúdo e a borda continuam opacos, e o hover os deixa
    sólidos. */
 .pill[data-variant='default'] {
-  background: color-mix(in srgb, var(--o-surface) 66%, transparent);
+  background: color-mix(in srgb, var(--o-surface) 86%, transparent);
   backdrop-filter: blur(1px);
 
   &:hover {
