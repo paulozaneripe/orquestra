@@ -1,0 +1,149 @@
+/* Caixa do editor de comentário, como a do YouTrack: barra em cima, texto no meio e os botões embaixo. */
+.editor {
+  border: 1px solid var(--o-border);
+  border-radius: 10px;
+  background: var(--o-surface);
+  overflow: hidden;
+
+  &:focus-within {
+    border-color: var(--mantine-primary-color-filled);
+  }
+}
+
+.toolbar {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--o-border);
+  flex-wrap: wrap;
+}
+
+.toolbarSpacer {
+  flex: 1;
+}
+
+/* Visual/Markdown sempre à direita da barra. */
+.modes {
+  margin-left: auto;
+}
+
+.blockType {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--o-text);
+
+  &:hover {
+    background: var(--o-surface-hover);
+  }
+}
+
+.separator {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--o-border);
+}
+
+.content {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+/* O texto do Visual usa a tipografia das mensagens (`MarkdownContent`), com o espaço da caixa. */
+.prose {
+  min-height: 96px;
+  padding: 10px 14px;
+  outline: none;
+
+  & p:global(.is-editor-empty):first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    color: var(--o-text-dimmed);
+    pointer-events: none;
+  }
+
+  /* O editor põe cada item de lista num parágrafo: sem a margem dele, os itens ficam juntos como nas mensagens. */
+  & li > p {
+    margin: 0;
+  }
+
+  & ul[data-type='taskList'] {
+    list-style: none;
+    padding-left: 4px;
+
+    & li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+
+      & > label {
+        margin-top: 4px;
+      }
+
+      & > div {
+        flex: 1;
+      }
+    }
+  }
+}
+
+.markdownInput {
+  padding: 10px 14px;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.footer {
+  padding: 6px 8px;
+  border-top: 1px solid var(--o-border);
+}
+
+/* Menção no Visual: o nome em destaque, como no YouTrack. */
+.mention {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--mantine-primary-color-filled) 16%, transparent);
+  color: var(--mantine-primary-color-filled);
+  white-space: nowrap;
+}
+
+.mentionList {
+  position: fixed;
+  z-index: 400;
+  min-width: 240px;
+  max-width: 360px;
+  padding: 4px;
+  border: 1px solid var(--o-border);
+  background: var(--o-surface);
+}
+
+.mentionItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+
+  &[data-active] {
+    background: var(--o-surface-hover);
+  }
+}
+
+.mentionName {
+  color: var(--o-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mentionLogin {
+  margin-left: auto;
+  color: var(--o-text-dimmed);
+  font-size: 12px;
+}

@@ -5,10 +5,11 @@ import {
   IconArrowsMaximize,
   IconExternalLink,
   IconMessage2Share,
+  IconPencil,
   IconRobot,
   IconTrash,
 } from '@tabler/icons-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
 
 import {
   DEV_IA_REVIEW_COMMAND,
@@ -33,6 +34,9 @@ import { UserAvatar } from '../atoms/UserAvatar';
 import { ConversationPanelFrame, type StickyHeaderState } from '../molecules/ConversationPanelFrame';
 import { MarkdownContent } from '../molecules/MarkdownContent';
 import classes from './TaskPanel.module.css';
+
+/** O editor (TipTap) pesa: vem num pedaço à parte, carregado só quando a aba Tarefa mostra a caixa de comentário. */
+const CommentEditor = lazy(() => import('./commentEditor/CommentEditor').then((module) => ({ default: module.CommentEditor })));
 
 interface TaskPanelProps {
   conversationId: string;
@@ -227,7 +231,25 @@ function IssueCard({ conversationId, issue, onDraftToChat }: IssueCardProps) {
           imageName={devIaReviewImageName(issue.key)}
         />
       ))}
+      <NewComment conversationId={conversationId} />
     </Stack>
+  );
+}
+
+/** Caixa de comentário novo no fim da aba: comenta na tarefa em nome do usuário, com menções por @. */
+function NewComment({ conversationId }: { conversationId: string }) {
+  const m = useMessages().panels.task;
+  const apply = useTaskStore((s) => s.apply);
+  return (
+    <Suspense fallback={<Loader size="xs" />}>
+      <CommentEditor
+        placeholder={m.commentPlaceholder}
+        submitLabel={m.addComment}
+        submitError={m.addCommentError}
+        onSubmit={(text) => apply(conversationId, (id) => coreClient.addTaskComment(id, text))}
+        testId="new-comment"
+      />
+    </Suspense>
   );
 }
 
@@ -307,7 +329,9 @@ interface CommentItemProps {
  */
 function CommentItem({ conversationId, comment, onReviewToChat, imageName }: CommentItemProps) {
   const m = useMessages().panels.task;
+  const apply = useTaskStore((s) => s.apply);
   const [isWideOpen, setIsWideOpen] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const reviewToChat = async () => {
@@ -352,6 +376,22 @@ function CommentItem({ conversationId, comment, onReviewToChat, imageName }: Com
               <IconArrowsMaximize size={14} />
             </ActionIcon>
           </Tooltip>
+          {comment.isMine && !isEditing && (
+            <Tooltip label={m.editComment} openDelay={400}>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                size="sm"
+                className={classes.expand}
+                onClick={() => setIsEditing(true)}
+                aria-label={m.editComment}
+                data-testid="comment-edit"
+                {...{ [CAPTURE_HIDDEN_ATTRIBUTE]: true }}
+              >
+                <IconPencil size={14} />
+              </ActionIcon>
+            </Tooltip>
+          )}
           {comment.isMine && <DeleteCommentButton conversationId={conversationId} comment={comment} />}
           {onReviewToChat && (
             <Tooltip label={m.reviewToChatHint} openDelay={400} withArrow multiline w={260}>
@@ -370,7 +410,25 @@ function CommentItem({ conversationId, comment, onReviewToChat, imageName }: Com
             </Tooltip>
           )}
         </Group>
-        <MarkdownContent content={comment.text} />
+        {isEditing ? (
+          <Suspense fallback={<Loader size="xs" />}>
+            <CommentEditor
+              initialValue={comment.text}
+              placeholder={m.commentPlaceholder}
+              submitLabel={m.saveComment}
+              submitError={m.editCommentError}
+              onSubmit={async (text) => {
+                await apply(conversationId, (id) => coreClient.editTaskComment(id, comment.id, text));
+                setIsEditing(false);
+              }}
+              onCancel={() => setIsEditing(false)}
+              autoFocus
+              testId="edit-comment"
+            />
+          </Suspense>
+        ) : (
+          <MarkdownContent content={comment.text} />
+        )}
       </Stack>
       <Modal
         opened={isWideOpen}

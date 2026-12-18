@@ -19,6 +19,7 @@ import type {
   ConversationSearchHit,
   ConversationSummary,
   ConversationTask,
+  IssueUser,
   ConversationView,
   CoreEvent,
   CoreStatus,
@@ -155,6 +156,10 @@ export const coreClient = {
   findTask: (conversationId: string) => invoke<ConversationTask>('task.find', { conversationId }),
   /** Comenta `/dev-ia-review` na tarefa (revisão dos MRs por IA na empresa) e devolve a tarefa atualizada. */
   requestTaskReview: (conversationId: string) => invoke<ConversationTask>('task.requestReview', { conversationId }),
+  addTaskComment: (conversationId: string, text: string) => invoke<ConversationTask>('task.addComment', { conversationId, text }),
+  editTaskComment: (conversationId: string, commentId: string, text: string) =>
+    invoke<ConversationTask>('task.editComment', { conversationId, commentId, text }),
+  searchTaskUsers: (query: string) => invoke<IssueUser[]>('task.searchUsers', { query }),
   deleteTaskComment: (conversationId: string, commentId: string) =>
     invoke<ConversationTask>('task.deleteComment', { conversationId, commentId }),
   /** Plano descartado: a execução termina cancelada; a próxima mensagem começa outra. */

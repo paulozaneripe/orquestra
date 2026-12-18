@@ -94,6 +94,53 @@ impl IssueTracker for YoutrackIssueTracker {
         }
     }
 
+    async fn update_comment(&self, access: &IntegrationAccess, key: &str, comment_id: &str, text: &str) -> Result<(), String> {
+        let base_url = access.base_url.trim_end_matches('/');
+        let response = self
+            .client
+            .post(format!("{base_url}/api/issues/{key}/comments/{comment_id}"))
+            .query(&[("fields", "id")])
+            .bearer_auth(&access.token)
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({ "text": text }))
+            .send()
+            .await
+            .map_err(unreachable_youtrack)?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(tr(
+                "O YouTrack recusou a edição: o token não pode editar este comentário.",
+                "YouTrack refused the edit: the token cannot edit this comment.",
+            )
+            .into()),
+            status if !status.is_success() => Err(match locale() {
+                Locale::PtBr => format!("O YouTrack respondeu {status} ao editar o comentário da tarefa {key}."),
+                Locale::En => format!("YouTrack responded {status} when editing the comment on the task {key}."),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    async fn search_users(&self, access: &IntegrationAccess, query: &str) -> Result<Vec<IssueUser>, String> {
+        let base_url = access.base_url.trim_end_matches('/');
+        let response = self
+            .client
+            .get(format!("{base_url}/api/users"))
+            .query(&[("fields", "login,fullName,banned"), ("query", query), ("$top", USER_SUGGESTIONS)])
+            .bearer_auth(&access.token)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(unreachable_youtrack)?;
+        if !response.status().is_success() {
+            return Err(match locale() {
+                Locale::PtBr => format!("O YouTrack respondeu {} ao buscar usuários.", response.status()),
+                Locale::En => format!("YouTrack responded {} when searching users.", response.status()),
+            });
+        }
+        let body: Value = response.json().await.map_err(|error| error.to_string())?;
+        Ok(parse_users(&body))
+    }
+
     async fn delete_comment(&self, access: &IntegrationAccess, key: &str, comment_id: &str) -> Result<(), String> {
         let base_url = access.base_url.trim_end_matches('/');
         // Marca como apagado em vez de apagar de vez: o comentário fica na lixeira do YouTrack e pode ser restaurado lá.
@@ -173,11 +220,13 @@ fn parse_issue(issue: &Value, base_url: &str, me: Option<&str>) -> Option<IssueD
         .map(|comment| {
             let author = comment.get("author").and_then(parse_user);
             let is_mine = matches!((&author, me), (Some(author), Some(me)) if author.login == me);
+            let raw_text = text_of(comment, "text").unwrap_or_default();
             IssueComment {
                 id: text_of(comment, "id").unwrap_or_default(),
                 author,
                 is_mine,
-            text: without_html_comments(&text_of(comment, "text").unwrap_or_default()),
+                text: without_html_comments(&raw_text),
+                hidden_markers: html_comments(&raw_text),
                 created_at: timestamp(comment.get("created")),
             }
         })
@@ -230,10 +279,31 @@ fn parse_color(color: &Value) -> Option<FieldColor> {
     Some(FieldColor { background: text_of(color, "background")?, foreground: text_of(color, "foreground")? })
 }
 
+/// Quantos usuários a menção sugere por busca.
+const USER_SUGGESTIONS: &str = "8";
+
+/// Usuários de uma busca, sem os banidos (não podem ser mencionados).
+fn parse_users(body: &Value) -> Vec<IssueUser> {
+    let users = body.as_array().map(Vec::as_slice).unwrap_or_default();
+    users.iter().filter(|user| user.get("banned").and_then(Value::as_bool) != Some(true)).filter_map(parse_user).collect()
+}
+
 fn parse_user(user: &Value) -> Option<IssueUser> {
     let login = text_of(user, "login")?;
     let name = text_of(user, "fullName").unwrap_or_else(|| login.clone());
     Some(IssueUser { login, name })
+}
+
+/// Os comentários HTML (`<!-- marcador -->`) do texto, um por linha, na ordem em que aparecem.
+fn html_comments(markdown: &str) -> String {
+    let mut comments = Vec::new();
+    let mut rest = markdown;
+    while let Some(start) = rest.find("<!--") {
+        let Some(end) = rest[start..].find("-->") else { break };
+        comments.push(&rest[start..start + end + 3]);
+        rest = &rest[start + end + 3..];
+    }
+    comments.join("\n")
 }
 
 /// O YouTrack esconde os comentários HTML (`<!-- marcador -->`) do Markdown; a aba, que não interpreta HTML, também.
@@ -327,9 +397,22 @@ mod tests {
         let ids_and_mine: Vec<(&str, bool)> = issue.comments.iter().map(|c| (c.id.as_str(), c.is_mine)).collect();
         assert_eq!(ids_and_mine, [("4-10", false), ("4-12", true)], "só o do usuário do token é dele");
         assert!(parse_issue(&body, "https://youtrack.x.com", None).unwrap().comments.iter().all(|c| !c.is_mine), "sem o login, nenhum");
+        assert_eq!(issue.comments[0].hidden_markers, "<!-- dev-ia-worker -->", "o marcador escondido fica guardado para a edição");
         assert_eq!(issue.comments[0].text, "Também no CNPJ?", "o marcador HTML some, como no YouTrack");
         assert_eq!(issue.comments[0].author.as_ref().map(|a| a.name.as_str()), Some("maria"), "sem nome completo, o login");
         assert_eq!(issue.tags, ["frontend"]);
+    }
+
+    #[test]
+    fn user_search_skips_banned_users_and_uses_the_login_without_a_name() {
+        let body = json!([
+            { "login": "ana", "fullName": "Ana Lima" },
+            { "login": "ex", "fullName": "Ex", "banned": true },
+            { "login": "bot" }
+        ]);
+        let users: Vec<(String, String)> = parse_users(&body).into_iter().map(|user| (user.login, user.name)).collect();
+        assert_eq!(users, [("ana".to_string(), "Ana Lima".to_string()), ("bot".to_string(), "bot".to_string())]);
+        assert_eq!(html_comments("a <!-- x --> b <!-- y -->"), "<!-- x -->\n<!-- y -->");
     }
 
     #[test]

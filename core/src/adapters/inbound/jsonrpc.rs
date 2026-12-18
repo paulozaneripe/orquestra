@@ -148,6 +148,26 @@ struct ConversationIdParams {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct TaskCommentTextParams {
+    conversation_id: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TaskCommentEditParams {
+    conversation_id: String,
+    comment_id: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct QueryParams {
+    query: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct TaskCommentParams {
     conversation_id: String,
     comment_id: String,
@@ -688,6 +708,18 @@ impl JsonRpcServer {
             "task.requestReview" => {
                 let p: ConversationIdParams = parse(params)?;
                 to_json(self.tasks.request_review(&p.conversation_id).await?)
+            }
+            "task.addComment" => {
+                let p: TaskCommentTextParams = parse(params)?;
+                to_json(self.tasks.add_comment(&p.conversation_id, &p.text).await?)
+            }
+            "task.editComment" => {
+                let p: TaskCommentEditParams = parse(params)?;
+                to_json(self.tasks.edit_comment(&p.conversation_id, &p.comment_id, &p.text).await?)
+            }
+            "task.searchUsers" => {
+                let p: QueryParams = parse(params)?;
+                to_json(self.tasks.search_users(&p.query).await?)
             }
             "task.deleteComment" => {
                 let p: TaskCommentParams = parse(params)?;

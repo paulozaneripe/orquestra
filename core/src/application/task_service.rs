@@ -9,7 +9,7 @@ use crate::application::ports::{ConversationRepository, IssueTracker};
 use crate::application::tool_hub::IntegrationCredentials;
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::conversation::{Conversation, Role};
-use crate::domain::issue::{find_issue_keys, IssueDetails, DEV_IA_REVIEW_COMMAND, MAX_ISSUE_LOOKUPS};
+use crate::domain::issue::{find_issue_keys, IssueComment, IssueDetails, IssueUser, DEV_IA_REVIEW_COMMAND, MAX_ISSUE_LOOKUPS};
 use crate::domain::orchestration::StepKind;
 use crate::domain::setup::IntegrationKind;
 
@@ -71,24 +71,43 @@ impl TaskService {
         self.find(conversation_id).await
     }
 
-    /// Apaga um comentário do usuário na tarefa da conversa e devolve a tarefa atualizada. Só um comentário que ainda está
-    /// na tarefa e que é dele (`IssueComment::is_mine`): a mesma regra que mostra o botão.
+    /// Comenta na tarefa da conversa o texto que o usuário escreveu na aba e devolve a tarefa atualizada.
+    pub async fn add_comment(&self, conversation_id: &str, text: &str) -> Result<ConversationTask, AppError> {
+        let text = filled_comment(text)?;
+        let task = self.find(conversation_id).await?;
+        let issue = task.issue.as_ref().ok_or_else(without_task)?;
+        let access = self.youtrack_access()?;
+        self.tracker.add_comment(&access, &issue.key, text).await.map_err(AppError::RuleViolated)?;
+        self.find(conversation_id).await
+    }
+
+    /// Troca o texto de um comentário do usuário e devolve a tarefa atualizada. Os marcadores escondidos do comentário
+    /// (`IssueComment::hidden_markers`) voltam ao fim do texto novo.
+    pub async fn edit_comment(&self, conversation_id: &str, comment_id: &str, text: &str) -> Result<ConversationTask, AppError> {
+        let text = filled_comment(text)?;
+        let task = self.find(conversation_id).await?;
+        let issue = task.issue.as_ref().ok_or_else(without_task)?;
+        let comment = own_comment(issue, comment_id)?;
+        let text = if comment.hidden_markers.is_empty() { text.to_string() } else { format!("{text}\n{}", comment.hidden_markers) };
+        let access = self.youtrack_access()?;
+        self.tracker.update_comment(&access, &issue.key, comment_id, &text).await.map_err(AppError::RuleViolated)?;
+        self.find(conversation_id).await
+    }
+
+    /// Apaga um comentário do usuário na tarefa da conversa e devolve a tarefa atualizada.
     pub async fn delete_comment(&self, conversation_id: &str, comment_id: &str) -> Result<ConversationTask, AppError> {
         let task = self.find(conversation_id).await?;
         let issue = task.issue.as_ref().ok_or_else(without_task)?;
-        let comment = issue.comments.iter().find(|comment| !comment.id.is_empty() && comment.id == comment_id).ok_or_else(|| {
-            AppError::RuleViolated(
-                tr("O comentário não está mais na tarefa: atualize a aba.", "The comment is no longer on the task: refresh the tab.").into(),
-            )
-        })?;
-        if !comment.is_mine {
-            return Err(AppError::RuleViolated(
-                tr("Só dá para apagar os seus comentários.", "You can only delete your own comments.").into(),
-            ));
-        }
+        own_comment(issue, comment_id)?;
         let access = self.youtrack_access()?;
         self.tracker.delete_comment(&access, &issue.key, comment_id).await.map_err(AppError::RuleViolated)?;
         self.find(conversation_id).await
+    }
+
+    /// Usuários do YouTrack para mencionar com @ num comentário.
+    pub async fn search_users(&self, query: &str) -> Result<Vec<IssueUser>, AppError> {
+        let access = self.youtrack_access()?;
+        self.tracker.search_users(&access, query.trim()).await.map_err(AppError::RuleViolated)
     }
 
     fn youtrack_access(&self) -> Result<crate::application::ports::IntegrationAccess, AppError> {
@@ -102,6 +121,31 @@ impl TaskService {
             )
         })
     }
+}
+
+/// Um comentário que ainda está na tarefa e que é do usuário (`IssueComment::is_mine`): a mesma regra que mostra os
+/// botões de editar e apagar.
+fn own_comment<'a>(issue: &'a IssueDetails, comment_id: &str) -> Result<&'a IssueComment, AppError> {
+    let comment = issue.comments.iter().find(|comment| !comment.id.is_empty() && comment.id == comment_id).ok_or_else(|| {
+        AppError::RuleViolated(
+            tr("O comentário não está mais na tarefa: atualize a aba.", "The comment is no longer on the task: refresh the tab.").into(),
+        )
+    })?;
+    if !comment.is_mine {
+        return Err(AppError::RuleViolated(
+            tr("Só dá para editar e apagar os seus comentários.", "You can only edit and delete your own comments.").into(),
+        ));
+    }
+    Ok(comment)
+}
+
+/// O texto de um comentário, sem os espaços das pontas; vazio não vai ao YouTrack.
+fn filled_comment(text: &str) -> Result<&str, AppError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AppError::RuleViolated(tr("Escreva o comentário antes de enviar.", "Write the comment before sending it.").into()));
+    }
+    Ok(text)
 }
 
 fn without_task() -> AppError {
@@ -126,7 +170,6 @@ mod tests {
     use crate::adapters::outbound::storage::sqlite_conversations::SqliteConversationRepository;
     use crate::application::ports::IntegrationAccess;
     use crate::domain::conversation::Message;
-    use crate::domain::issue::IssueComment;
     use crate::domain::orchestration::Run;
     use crate::domain::repository::{RunRepository, WorkCopyState};
 
@@ -152,6 +195,7 @@ mod tests {
                 is_mine: *is_mine,
                 text: text.clone(),
                 created_at: None,
+                hidden_markers: if *is_mine { "<!-- marcador -->".into() } else { String::new() },
             });
             let comments = comments.collect();
             Ok((key == "CLOUD-2").then(|| IssueDetails {
@@ -172,6 +216,17 @@ mod tests {
             assert_eq!(key, "CLOUD-2");
             self.1.lock().unwrap().push((text.into(), true));
             Ok(())
+        }
+
+        async fn update_comment(&self, _: &IntegrationAccess, key: &str, comment_id: &str, text: &str) -> Result<(), String> {
+            assert_eq!(key, "CLOUD-2");
+            let index: usize = comment_id.trim_start_matches('c').parse().unwrap();
+            self.1.lock().unwrap()[index].0 = text.into();
+            Ok(())
+        }
+
+        async fn search_users(&self, _: &IntegrationAccess, query: &str) -> Result<Vec<IssueUser>, String> {
+            Ok(vec![IssueUser { login: query.into(), name: query.into() }])
         }
 
         async fn delete_comment(&self, _: &IntegrationAccess, key: &str, comment_id: &str) -> Result<(), String> {
@@ -253,6 +308,25 @@ mod tests {
         let task = service.delete_comment(&conversation.id, "c1").await.unwrap();
         let texts: Vec<String> = task.issue.unwrap().comments.into_iter().map(|comment| comment.text).collect();
         assert_eq!(texts, ["De outra pessoa"], "devolve a tarefa já sem o comentário");
+    }
+
+
+    #[tokio::test]
+    async fn comments_are_added_and_only_your_own_are_edited_keeping_the_hidden_markers() {
+        let conversations = Arc::new(SqliteConversationRepository::open_in_memory());
+        let tracker = Arc::new(FakeTracker::default());
+        let service = TaskService::new(conversations.clone(), Arc::new(Connected), tracker.clone());
+        let conversation = saved(&conversations, Some("feature/CLOUD-2"), "Resolva");
+
+        assert!(matches!(service.add_comment(&conversation.id, "  \n ").await, Err(AppError::RuleViolated(_))), "vazio não vai");
+        let task = service.add_comment(&conversation.id, "  Feito, @ana.  ").await.unwrap();
+        assert_eq!(task.issue.unwrap().comments[0].text, "Feito, @ana.", "sem os espaços das pontas");
+
+        tracker.1.lock().unwrap().push(("De outra pessoa".into(), false));
+        assert!(matches!(service.edit_comment(&conversation.id, "c1", "Mudei").await, Err(AppError::RuleViolated(_))), "o alheio não");
+        service.edit_comment(&conversation.id, "c0", "Feito e revisado.").await.unwrap();
+        assert_eq!(tracker.1.lock().unwrap()[0].0, "Feito e revisado.\n<!-- marcador -->", "o marcador escondido volta ao fim");
+        assert_eq!(service.search_users(" ana ").await.unwrap()[0].login, "ana");
     }
 
 }

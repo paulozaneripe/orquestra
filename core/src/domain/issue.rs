@@ -57,6 +57,10 @@ pub struct IssueComment {
     /// Markdown do YouTrack.
     pub text: String,
     pub created_at: Option<DateTime<Utc>>,
+    /// Comentários HTML (`<!-- marcador -->`) que o texto mostrado esconde: voltam ao fim do texto ao editar, para quem os
+    /// procura (ex.: o worker que marca os próprios comentários) continuar achando.
+    #[serde(skip)]
+    pub hidden_markers: String,
 }
 
 /// A tarefa como a aba mostra: título, campos, descrição e comentários.
@@ -164,7 +168,14 @@ mod tests {
             tags: Vec::new(),
             comments: comments
                 .iter()
-                .map(|text| IssueComment { id: String::new(), author: None, is_mine: false, text: (*text).into(), created_at: None })
+                .map(|text| IssueComment {
+                    id: String::new(),
+                    author: None,
+                    is_mine: false,
+                    text: (*text).into(),
+                    created_at: None,
+                    hidden_markers: String::new(),
+                })
                 .collect(),
         };
         let resolution = "## MRs\n* [pedidos-backend | CLOUD-1234](https://gitlab/grupo/x/-/merge_requests/1105)";

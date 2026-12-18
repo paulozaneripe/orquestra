@@ -16,7 +16,7 @@ use crate::domain::agent::{AgentProfile, ModelRef, ModelSource};
 use crate::domain::attachment::{AttachmentInfo, AttachmentKind};
 use crate::domain::changes::{BranchCommit, ChangedFile};
 use crate::domain::effort::Effort;
-use crate::domain::issue::IssueDetails;
+use crate::domain::issue::{IssueDetails, IssueUser};
 use crate::domain::conversation::{
     Conversation, ConversationCursor, ConversationPage, ConversationSearchHit, ConversationView, MessagePage, Role,
 };
@@ -610,6 +610,10 @@ pub trait IssueTracker: Send + Sync {
     async fn add_comment(&self, access: &IntegrationAccess, key: &str, text: &str) -> Result<(), String>;
     /// Apaga um comentário da tarefa (vai para a lixeira do YouTrack, de onde pode ser restaurado), só a pedido do usuário.
     async fn delete_comment(&self, access: &IntegrationAccess, key: &str, comment_id: &str) -> Result<(), String>;
+    /// Troca o texto de um comentário da tarefa, só a pedido do usuário.
+    async fn update_comment(&self, access: &IntegrationAccess, key: &str, comment_id: &str, text: &str) -> Result<(), String>;
+    /// Usuários do YouTrack cujo nome ou login combina com a busca (para mencionar com @ num comentário).
+    async fn search_users(&self, access: &IntegrationAccess, query: &str) -> Result<Vec<IssueUser>, String>;
 }
 
 /// Endereço e token de uma integração conectada, para as ferramentas falarem com o serviço.
