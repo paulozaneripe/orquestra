@@ -52,6 +52,12 @@ export const panels = {
     autoRefresh: 'Com pipeline rodando, a lista se atualiza sozinha.',
     loading: 'Lendo os MRs...',
     empty: 'Nenhum MR aberto nas branches desta conversa. Ao clicar em Publicar, o Publicador abre os MRs.',
+    /** Filtros da aba: os em andamento, os concluídos (mergeados ou fechados) e todos. */
+    filters: { open: 'Abertos', done: 'Mergeados', all: 'Todos' } as Record<'open' | 'done' | 'all', string>,
+    filterEmpty: { open: 'Nenhum MR aberto nas branches desta conversa.', done: 'Nenhum MR mergeado ou fechado ainda.', all: '' } as Record<
+      'open' | 'done' | 'all',
+      string
+    >,
     /** Estado do MR (o do GitHub vem no mesmo vocabulário). */
     states: {
       opened: 'Aberto',
@@ -179,6 +185,10 @@ export const panels = {
     commentsCount: (n: number) => `Comentários (${n})`,
     someone: 'Alguém',
     fullScreen: 'Ver em tela cheia',
+    deleteComment: 'Apagar comentário',
+    deleteCommentConfirm: 'Confirmar',
+    deleteCommentHint: 'O comentário vai para a lixeira do YouTrack, de onde pode ser restaurado.',
+    deleteCommentError: 'Não foi possível apagar o comentário',
     commentFullScreenAriaLabel: (author: string) => `Ver o comentário de ${author} em tela cheia`,
     scrollToEnd: 'Ir ao fim',
     scrollToTop: 'Subir ao topo',

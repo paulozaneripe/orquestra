@@ -554,7 +554,11 @@ export interface IssueUser {
 }
 
 export interface IssueComment {
+  /** Identificador no YouTrack (para apagar). */
+  id: string;
   author: IssueUser | null;
+  /** Escrito pelo usuário do token: só esses ganham o botão de apagar. */
+  isMine: boolean;
   /** Markdown do YouTrack. */
   text: string;
   createdAt: string | null;

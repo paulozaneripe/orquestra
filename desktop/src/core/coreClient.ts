@@ -155,6 +155,8 @@ export const coreClient = {
   findTask: (conversationId: string) => invoke<ConversationTask>('task.find', { conversationId }),
   /** Comenta `/dev-ia-review` na tarefa (revisão dos MRs por IA na empresa) e devolve a tarefa atualizada. */
   requestTaskReview: (conversationId: string) => invoke<ConversationTask>('task.requestReview', { conversationId }),
+  deleteTaskComment: (conversationId: string, commentId: string) =>
+    invoke<ConversationTask>('task.deleteComment', { conversationId, commentId }),
   /** Plano descartado: a execução termina cancelada; a próxima mensagem começa outra. */
   discardPlan: (conversationId: string) => invoke<Run>('orchestration.discardPlan', { conversationId }),
   /** Encerra a execução parada à espera da resposta sobre um bloqueio (termina cancelada). */

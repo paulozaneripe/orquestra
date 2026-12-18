@@ -146,6 +146,13 @@ struct ConversationIdParams {
     conversation_id: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TaskCommentParams {
+    conversation_id: String,
+    comment_id: String,
+}
+
 /// `ranges`: intervalo do diff por projeto; sem ele (pedidos antigos), da base até a versão atual.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -681,6 +688,10 @@ impl JsonRpcServer {
             "task.requestReview" => {
                 let p: ConversationIdParams = parse(params)?;
                 to_json(self.tasks.request_review(&p.conversation_id).await?)
+            }
+            "task.deleteComment" => {
+                let p: TaskCommentParams = parse(params)?;
+                to_json(self.tasks.delete_comment(&p.conversation_id, &p.comment_id).await?)
             }
             "mergeRequests.runJob" => {
                 let p: RunJobParams = parse(params)?;

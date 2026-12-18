@@ -49,7 +49,11 @@ pub struct IssueUser {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IssueComment {
+    /// Identificador do comentário no YouTrack (para apagá-lo).
+    pub id: String,
     pub author: Option<IssueUser>,
+    /// Escrito pelo usuário do token: só esses a aba deixa apagar.
+    pub is_mine: bool,
     /// Markdown do YouTrack.
     pub text: String,
     pub created_at: Option<DateTime<Utc>>,
@@ -158,7 +162,10 @@ mod tests {
             updated_at: None,
             fields: Vec::new(),
             tags: Vec::new(),
-            comments: comments.iter().map(|text| IssueComment { author: None, text: (*text).into(), created_at: None }).collect(),
+            comments: comments
+                .iter()
+                .map(|text| IssueComment { id: String::new(), author: None, is_mine: false, text: (*text).into(), created_at: None })
+                .collect(),
         };
         let resolution = "## MRs\n* [pedidos-backend | CLOUD-1234](https://gitlab/grupo/x/-/merge_requests/1105)";
         assert!(issue(&["Sem MR ainda", resolution]).can_request_review());

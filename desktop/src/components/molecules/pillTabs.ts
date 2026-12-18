@@ -6,3 +6,6 @@ export const PILL_TABS_PROPS = {
   radius: 'xl',
   classNames: { list: classes.list, tab: classes.tab },
 } as const;
+
+/** Classe da contagem ao lado do rótulo de uma aba em pílula (`rightSection`). */
+export const PILL_TAB_COUNT_CLASS = classes.count;

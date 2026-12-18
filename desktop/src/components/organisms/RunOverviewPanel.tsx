@@ -8,7 +8,7 @@ import { useChatStore } from '../../stores/useChatStore';
 import { useCoreStore } from '../../stores/useCoreStore';
 import { selectRunOverviewPageSize, useRunOverviewStore } from '../../stores/useRunOverviewStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
-import { PILL_TABS_PROPS } from '../molecules/pillTabs';
+import { PILL_TAB_COUNT_CLASS, PILL_TABS_PROPS } from '../molecules/pillTabs';
 import { RunOverviewRow } from '../molecules/RunOverviewRow';
 import classes from './RunOverviewPanel.module.css';
 
@@ -58,7 +58,7 @@ export function RunOverviewPanel() {
               <Tabs.Tab
                 key={filter ?? ALL}
                 value={filter ?? ALL}
-                rightSection={<span className={classes.count}>{countOf(filter)}</span>}
+                rightSection={<span className={PILL_TAB_COUNT_CLASS}>{countOf(filter)}</span>}
                 data-testid={`run-overview-filter-${filter ?? ALL}`}
               >
                 {runActivityFilterText(filter).label}

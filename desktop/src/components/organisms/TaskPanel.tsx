@@ -1,5 +1,13 @@
 import { ActionIcon, Alert, Anchor, Button, Divider, Group, Loader, Modal, Popover, Stack, Text, Tooltip } from '@mantine/core';
-import { IconAlertCircle, IconArrowUp, IconArrowsMaximize, IconExternalLink, IconMessage2Share, IconRobot } from '@tabler/icons-react';
+import {
+  IconAlertCircle,
+  IconArrowUp,
+  IconArrowsMaximize,
+  IconExternalLink,
+  IconMessage2Share,
+  IconRobot,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 
 import {
@@ -66,7 +74,7 @@ export function TaskPanel({ conversationId, entry, onDraftToChat }: TaskPanelPro
           {m.notFound(entry.result.keys.join(', ') || m.thisConversation)}
         </Text>
       )}
-      {issue && <IssueCard issue={issue} onDraftToChat={onDraftToChat} />}
+      {issue && <IssueCard conversationId={conversationId} issue={issue} onDraftToChat={onDraftToChat} />}
     </ConversationPanelFrame>
   );
 }
@@ -172,12 +180,13 @@ function IssueHeader({ issue, reviewAction, isStuck, scrollToTop }: IssueHeaderP
 }
 
 interface IssueCardProps {
+  conversationId: string;
   issue: IssueDetails;
   onDraftToChat: (draft: DevIaReviewChatDraft) => void;
 }
 
 /** O corpo da tarefa abaixo do cabeçalho: campos, descrição e comentários. */
-function IssueCard({ issue, onDraftToChat }: IssueCardProps) {
+function IssueCard({ conversationId, issue, onDraftToChat }: IssueCardProps) {
   const m = useMessages().panels.task;
   const fields = [...issue.fields].sort((a, b) => ISSUE_FIELD_ORDER.indexOf(a.kind) - ISSUE_FIELD_ORDER.indexOf(b.kind));
   return (
@@ -208,7 +217,8 @@ function IssueCard({ issue, onDraftToChat }: IssueCardProps) {
       </Text>
       {issue.comments.map((comment, index) => (
         <CommentItem
-          key={index}
+          key={comment.id || index}
+          conversationId={conversationId}
           comment={comment}
           onReviewToChat={
             isDevIaReviewResult(comment.text) ? (image) => onDraftToChat(devIaReviewChatDraft(image, comment.text)) : undefined
@@ -232,7 +242,64 @@ function FieldChip({ field }: { field: IssueField }) {
   );
 }
 
+/**
+ * Apagar um comentário seu em dois passos, como nas integrações: a lixeira (que aparece ao passar o mouse) vira
+ * "Confirmar" e sair do botão desiste. O comentário vai para a lixeira do YouTrack, de onde pode ser restaurado.
+ */
+function DeleteCommentButton({ conversationId, comment }: { conversationId: string; comment: IssueComment }) {
+  const m = useMessages().panels.task;
+  const apply = useTaskStore((s) => s.apply);
+  const [isConfirming, setIsConfirming] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const remove = async () => {
+    setIsDeleting(true);
+    try {
+      await apply(conversationId, (id) => coreClient.deleteTaskComment(id, comment.id));
+    } catch (error) {
+      notifyError(m.deleteCommentError, error);
+      setIsDeleting(false);
+      setIsConfirming(false);
+    }
+  };
+  if (!isConfirming)
+    return (
+      <Tooltip label={m.deleteComment} openDelay={400} withArrow>
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          size="sm"
+          className={classes.expand}
+          onClick={() => setIsConfirming(true)}
+          aria-label={m.deleteComment}
+          data-testid="comment-delete"
+          {...{ [CAPTURE_HIDDEN_ATTRIBUTE]: true }}
+        >
+          <IconTrash size={14} />
+        </ActionIcon>
+      </Tooltip>
+    );
+  return (
+    <Tooltip label={m.deleteCommentHint} withArrow multiline w={260} opened>
+      <Button
+        size="compact-xs"
+        color="red"
+        leftSection={<IconTrash size={12} />}
+        loading={isDeleting}
+        autoFocus
+        onClick={() => void remove()}
+        onBlur={() => !isDeleting && setIsConfirming(false)}
+        style={{ flexShrink: 0 }}
+        data-testid="comment-delete-confirm"
+        {...{ [CAPTURE_HIDDEN_ATTRIBUTE]: true }}
+      >
+        {m.deleteCommentConfirm}
+      </Button>
+    </Tooltip>
+  );
+}
+
 interface CommentItemProps {
+  conversationId: string;
   comment: IssueComment;
   /** Só no resultado da revisão por IA: recebe a imagem do comentário (null se a captura falhou). */
   onReviewToChat?: (image: File | null) => void;
@@ -243,7 +310,7 @@ interface CommentItemProps {
  * Um comentário: autor, quando e o texto; o botão abre o comentário na largura da janela (tabelas largas, relatórios). O
  * resultado da revisão por IA tem também o botão que o leva ao chat como imagem, com a formatação (tabelas, código).
  */
-function CommentItem({ comment, onReviewToChat, imageName }: CommentItemProps) {
+function CommentItem({ conversationId, comment, onReviewToChat, imageName }: CommentItemProps) {
   const m = useMessages().panels.task;
   const [isWideOpen, setIsWideOpen] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
@@ -290,6 +357,7 @@ function CommentItem({ comment, onReviewToChat, imageName }: CommentItemProps) {
               <IconArrowsMaximize size={14} />
             </ActionIcon>
           </Tooltip>
+          {comment.isMine && <DeleteCommentButton conversationId={conversationId} comment={comment} />}
           {onReviewToChat && (
             <Tooltip label={m.reviewToChatHint} openDelay={400} withArrow multiline w={260}>
               <Button

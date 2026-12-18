@@ -11,6 +11,27 @@ export const pipelineCommandKey = (mr: Pick<MergeRequestOverview, 'project' | 'i
 export const mergeRequestActionKey = (mr: Pick<MergeRequestOverview, 'project' | 'iid'>, action: 'draft' | 'close') =>
   `${mergeRequestKey(mr)}#${action}`;
 
+/** Filtros da aba MRs: os em andamento, os concluídos (mergeados ou fechados sem merge) ou todos. */
+export type MergeRequestFilter = 'open' | 'done' | 'all';
+export const MERGE_REQUEST_FILTERS: MergeRequestFilter[] = ['open', 'done', 'all'];
+
+/** Em andamento: aberto (ou travado, que ainda não foi aceito nem fechado). */
+export const isOpenMergeRequest = (mr: Pick<MergeRequestOverview, 'state'>) => mr.state === 'opened' || mr.state === 'locked';
+
+export function matchesMergeRequestFilter(mr: Pick<MergeRequestOverview, 'state'>, filter: MergeRequestFilter): boolean {
+  if (filter === 'all') return true;
+  return isOpenMergeRequest(mr) === (filter === 'open');
+}
+
+/** Filtro com que a aba abre: os abertos, a não ser que só haja MRs concluídos. */
+export function defaultMergeRequestFilter(mergeRequests: Pick<MergeRequestOverview, 'state'>[]): MergeRequestFilter {
+  return mergeRequests.length > 0 && !mergeRequests.some(isOpenMergeRequest) ? 'done' : 'open';
+}
+
+/** Os abertos primeiro; a ordem do núcleo vale dentro de cada grupo. */
+export const openMergeRequestsFirst = <T extends Pick<MergeRequestOverview, 'state'>>(mergeRequests: T[]) =>
+  [...mergeRequests].sort((a, b) => Number(isOpenMergeRequest(b)) - Number(isOpenMergeRequest(a)));
+
 /** A branch do projeto já foi aceita: algum MR que sai dela está mergeado no host. */
 export function isBranchMerged(mergeRequests: MergeRequestOverview[], project: string, branch: string): boolean {
   return mergeRequests.some(

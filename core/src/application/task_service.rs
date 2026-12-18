@@ -1,5 +1,5 @@
 //! Caso de uso da aba Tarefa: acha a chave da tarefa nas branches da execução, no plano ou no pedido e traz a tarefa do
-//! YouTrack. A única escrita é o `/dev-ia-review`, pelo botão da aba.
+//! YouTrack. As escritas são só pelos botões da aba: o `/dev-ia-review` e apagar um comentário do próprio usuário.
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -58,7 +58,6 @@ impl TaskService {
     /// atualizada. Só quando algum comentário cita um MR da tarefa: a mesma regra que mostra o botão.
     pub async fn request_review(&self, conversation_id: &str) -> Result<ConversationTask, AppError> {
         let task = self.find(conversation_id).await?;
-        let without_task = || AppError::RuleViolated(tr("A conversa não tem uma tarefa do YouTrack.", "The conversation has no YouTrack task.").into());
         let issue = task.issue.as_ref().ok_or_else(without_task)?;
         if !task.can_request_review {
             let key = &issue.key;
@@ -69,6 +68,26 @@ impl TaskService {
         }
         let access = self.youtrack_access()?;
         self.tracker.add_comment(&access, &issue.key, DEV_IA_REVIEW_COMMAND).await.map_err(AppError::RuleViolated)?;
+        self.find(conversation_id).await
+    }
+
+    /// Apaga um comentário do usuário na tarefa da conversa e devolve a tarefa atualizada. Só um comentário que ainda está
+    /// na tarefa e que é dele (`IssueComment::is_mine`): a mesma regra que mostra o botão.
+    pub async fn delete_comment(&self, conversation_id: &str, comment_id: &str) -> Result<ConversationTask, AppError> {
+        let task = self.find(conversation_id).await?;
+        let issue = task.issue.as_ref().ok_or_else(without_task)?;
+        let comment = issue.comments.iter().find(|comment| !comment.id.is_empty() && comment.id == comment_id).ok_or_else(|| {
+            AppError::RuleViolated(
+                tr("O comentário não está mais na tarefa: atualize a aba.", "The comment is no longer on the task: refresh the tab.").into(),
+            )
+        })?;
+        if !comment.is_mine {
+            return Err(AppError::RuleViolated(
+                tr("Só dá para apagar os seus comentários.", "You can only delete your own comments.").into(),
+            ));
+        }
+        let access = self.youtrack_access()?;
+        self.tracker.delete_comment(&access, &issue.key, comment_id).await.map_err(AppError::RuleViolated)?;
         self.find(conversation_id).await
     }
 
@@ -83,6 +102,10 @@ impl TaskService {
             )
         })
     }
+}
+
+fn without_task() -> AppError {
+    AppError::RuleViolated(tr("A conversa não tem uma tarefa do YouTrack.", "The conversation has no YouTrack task.").into())
 }
 
 /// Onde a chave costuma estar, do mais certo ao menos: as branches da execução, o plano e os pedidos do usuário.
@@ -114,15 +137,23 @@ mod tests {
         }
     }
 
-    /// Só a CLOUD-2 existe; guarda as chaves consultadas e os comentários feitos nela.
+    /// Só a CLOUD-2 existe; guarda as chaves consultadas e os comentários dela (o texto e se é do usuário do token).
     #[derive(Default)]
-    struct FakeTracker(Mutex<Vec<String>>, Mutex<Vec<String>>);
+    struct FakeTracker(Mutex<Vec<String>>, Mutex<Vec<(String, bool)>>);
 
     #[async_trait]
     impl IssueTracker for FakeTracker {
         async fn issue(&self, _: &IntegrationAccess, key: &str) -> Result<Option<IssueDetails>, String> {
             self.0.lock().unwrap().push(key.into());
-            let comments = self.1.lock().unwrap().iter().map(|text| IssueComment { author: None, text: text.clone(), created_at: None }).collect();
+            let saved = self.1.lock().unwrap();
+            let comments = saved.iter().enumerate().map(|(index, (text, is_mine))| IssueComment {
+                id: format!("c{index}"),
+                author: None,
+                is_mine: *is_mine,
+                text: text.clone(),
+                created_at: None,
+            });
+            let comments = comments.collect();
             Ok((key == "CLOUD-2").then(|| IssueDetails {
                 key: key.into(),
                 summary: "Validar CPF".into(),
@@ -139,7 +170,14 @@ mod tests {
 
         async fn add_comment(&self, _: &IntegrationAccess, key: &str, text: &str) -> Result<(), String> {
             assert_eq!(key, "CLOUD-2");
-            self.1.lock().unwrap().push(text.into());
+            self.1.lock().unwrap().push((text.into(), true));
+            Ok(())
+        }
+
+        async fn delete_comment(&self, _: &IntegrationAccess, key: &str, comment_id: &str) -> Result<(), String> {
+            assert_eq!(key, "CLOUD-2");
+            let index: usize = comment_id.trim_start_matches('c').parse().unwrap();
+            self.1.lock().unwrap().remove(index);
             Ok(())
         }
     }
@@ -193,9 +231,28 @@ mod tests {
         assert!(matches!(service.request_review(&conversation.id).await, Err(AppError::RuleViolated(_))), "sem MR, não comenta");
         assert!(tracker.1.lock().unwrap().is_empty());
 
-        tracker.1.lock().unwrap().push("* [caixa | CLOUD-2](https://gitlab/cloud/caixa/-/merge_requests/7)".into());
+        tracker.1.lock().unwrap().push(("* [caixa | CLOUD-2](https://gitlab/cloud/caixa/-/merge_requests/7)".into(), false));
         let task = service.request_review(&conversation.id).await.unwrap();
-        assert_eq!(tracker.1.lock().unwrap().last().map(String::as_str), Some(DEV_IA_REVIEW_COMMAND));
+        assert_eq!(tracker.1.lock().unwrap().last().map(|(text, _)| text.as_str()), Some(DEV_IA_REVIEW_COMMAND));
         assert_eq!(task.issue.unwrap().comments.len(), 2, "devolve a tarefa já com o comentário");
     }
+
+    #[tokio::test]
+    async fn only_your_own_comment_still_on_the_task_is_deleted() {
+        let conversations = Arc::new(SqliteConversationRepository::open_in_memory());
+        let tracker = Arc::new(FakeTracker::default());
+        let service = TaskService::new(conversations.clone(), Arc::new(Connected), tracker.clone());
+        let conversation = saved(&conversations, Some("feature/CLOUD-2"), "Resolva");
+        tracker.1.lock().unwrap().extend([("De outra pessoa".to_string(), false), ("Meu".to_string(), true)]);
+
+        let refused = service.delete_comment(&conversation.id, "c0").await;
+        assert!(matches!(refused, Err(AppError::RuleViolated(_))), "o de outra pessoa não se apaga");
+        assert!(matches!(service.delete_comment(&conversation.id, "c9").await, Err(AppError::RuleViolated(_))), "nem um que não está lá");
+        assert_eq!(tracker.1.lock().unwrap().len(), 2);
+
+        let task = service.delete_comment(&conversation.id, "c1").await.unwrap();
+        let texts: Vec<String> = task.issue.unwrap().comments.into_iter().map(|comment| comment.text).collect();
+        assert_eq!(texts, ["De outra pessoa"], "devolve a tarefa já sem o comentário");
+    }
+
 }

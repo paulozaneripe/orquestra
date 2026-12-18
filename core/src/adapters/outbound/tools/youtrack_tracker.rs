@@ -16,7 +16,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// Só o que a aba mostra.
 const ISSUE_FIELDS: &str = "idReadable,summary,description,created,updated,reporter(login,fullName),tags(name),\
 customFields(name,$type,value(name,login,fullName,presentation,text,color(background,foreground)),projectCustomField(field(fieldType(id)))),\
-comments(text,created,deleted,author(login,fullName))";
+comments(id,text,created,deleted,author(login,fullName))";
 
 pub struct YoutrackIssueTracker {
     client: Client,
@@ -32,15 +32,16 @@ impl YoutrackIssueTracker {
 impl IssueTracker for YoutrackIssueTracker {
     async fn issue(&self, access: &IntegrationAccess, key: &str) -> Result<Option<IssueDetails>, String> {
         let base_url = access.base_url.trim_end_matches('/');
-        let response = self
+        let request = self
             .client
             .get(format!("{base_url}/api/issues/{key}"))
             .query(&[("fields", ISSUE_FIELDS)])
             .bearer_auth(&access.token)
             .header("Accept", "application/json")
-            .send()
-            .await
-            .map_err(unreachable_youtrack)?;
+            .send();
+        // Quem é o usuário do token, junto com a tarefa: marca os comentários dele.
+        let (response, me) = tokio::join!(request, self.token_login(access));
+        let response = response.map_err(unreachable_youtrack)?;
         match response.status() {
             StatusCode::NOT_FOUND => return Ok(None),
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
@@ -64,7 +65,7 @@ impl IssueTracker for YoutrackIssueTracker {
             .map_err(|_| {
                 tr("O YouTrack respondeu algo que não é uma tarefa.", "YouTrack responded with something that is not a task.").to_string()
             })?;
-        Ok(parse_issue(&body, base_url))
+        Ok(parse_issue(&body, base_url, me.as_deref()))
     }
 
     async fn add_comment(&self, access: &IntegrationAccess, key: &str, text: &str) -> Result<(), String> {
@@ -92,6 +93,64 @@ impl IssueTracker for YoutrackIssueTracker {
             _ => Ok(()),
         }
     }
+
+    async fn delete_comment(&self, access: &IntegrationAccess, key: &str, comment_id: &str) -> Result<(), String> {
+        let base_url = access.base_url.trim_end_matches('/');
+        // Marca como apagado em vez de apagar de vez: o comentário fica na lixeira do YouTrack e pode ser restaurado lá.
+        let response = self
+            .client
+            .post(format!("{base_url}/api/issues/{key}/comments/{comment_id}"))
+            .query(&[("fields", "id,deleted")])
+            .bearer_auth(&access.token)
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({ "deleted": true }))
+            .send()
+            .await
+            .map_err(unreachable_youtrack)?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                return Err(tr(
+                    "O YouTrack recusou apagar o comentário: o token não tem permissão para isso nesta tarefa.",
+                    "YouTrack refused to delete the comment: the token is not allowed to on this task.",
+                )
+                .into());
+            }
+            status if !status.is_success() => {
+                return Err(match locale() {
+                    Locale::PtBr => format!("O YouTrack respondeu {status} ao apagar o comentário da tarefa {key}."),
+                    Locale::En => format!("YouTrack responded {status} when deleting the comment on the task {key}."),
+                });
+            }
+            _ => {}
+        }
+        let body: Value = response.json().await.unwrap_or(Value::Null);
+        if body.get("deleted").and_then(Value::as_bool) == Some(true) {
+            Ok(())
+        } else {
+            Err(tr("O YouTrack não marcou o comentário como apagado.", "YouTrack did not mark the comment as deleted.").into())
+        }
+    }
+}
+
+impl YoutrackIssueTracker {
+    /// Login do usuário do token, ou `None` se o YouTrack não responder: sem ele, nenhum comentário é dado como seu.
+    async fn token_login(&self, access: &IntegrationAccess) -> Option<String> {
+        let base_url = access.base_url.trim_end_matches('/');
+        let response = self
+            .client
+            .get(format!("{base_url}/api/users/me"))
+            .query(&[("fields", "login")])
+            .bearer_auth(&access.token)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let body: Value = response.json().await.ok()?;
+        text_of(&body, "login")
+    }
 }
 
 fn unreachable_youtrack(error: reqwest::Error) -> String {
@@ -101,8 +160,8 @@ fn unreachable_youtrack(error: reqwest::Error) -> String {
     }
 }
 
-/// Monta a tarefa a partir da resposta da API. Campos vazios ficam de fora.
-fn parse_issue(issue: &Value, base_url: &str) -> Option<IssueDetails> {
+/// Monta a tarefa a partir da resposta da API. Campos vazios ficam de fora. `me`: o login do usuário do token.
+fn parse_issue(issue: &Value, base_url: &str, me: Option<&str>) -> Option<IssueDetails> {
     let key = issue.get("idReadable")?.as_str()?.to_string();
     let fields = issue.get("customFields").and_then(Value::as_array).into_iter().flatten().filter_map(parse_field).collect();
     let comments = issue
@@ -111,10 +170,16 @@ fn parse_issue(issue: &Value, base_url: &str) -> Option<IssueDetails> {
         .into_iter()
         .flatten()
         .filter(|comment| !comment.get("deleted").and_then(Value::as_bool).unwrap_or(false))
-        .map(|comment| IssueComment {
-            author: comment.get("author").and_then(parse_user),
+        .map(|comment| {
+            let author = comment.get("author").and_then(parse_user);
+            let is_mine = matches!((&author, me), (Some(author), Some(me)) if author.login == me);
+            IssueComment {
+                id: text_of(comment, "id").unwrap_or_default(),
+                author,
+                is_mine,
             text: without_html_comments(&text_of(comment, "text").unwrap_or_default()),
-            created_at: timestamp(comment.get("created")),
+                created_at: timestamp(comment.get("created")),
+            }
         })
         .collect();
     let tags = issue.get("tags").and_then(Value::as_array).into_iter().flatten().filter_map(|tag| text_of(tag, "name")).collect();
@@ -237,11 +302,12 @@ mod tests {
                 { "name": "Movidesk", "$type": "SimpleIssueCustomField", "value": null }
             ],
             "comments": [
-                { "text": "Também no CNPJ?\n<!-- dev-ia-worker -->", "created": 1_762_776_000_000_i64, "deleted": false, "author": { "login": "maria" } },
-                { "text": "apagado", "deleted": true }
+                { "id": "4-10", "text": "Também no CNPJ?\n<!-- dev-ia-worker -->", "created": 1_762_776_000_000_i64, "deleted": false, "author": { "login": "maria" } },
+                { "id": "4-11", "text": "apagado", "deleted": true },
+                { "id": "4-12", "text": "Feito.", "author": { "login": "paulo", "fullName": "Paulo" } }
             ]
         });
-        let issue = parse_issue(&body, "https://youtrack.x.com").unwrap();
+        let issue = parse_issue(&body, "https://youtrack.x.com", Some("paulo")).unwrap();
         assert_eq!(issue.url, "https://youtrack.x.com/issue/CLOUD-1");
         let fields: Vec<(&str, &str, IssueFieldKind)> = issue.fields.iter().map(|f| (f.name.as_str(), f.value.as_str(), f.kind)).collect();
         assert_eq!(
@@ -257,7 +323,10 @@ mod tests {
             "vazios ficam de fora"
         );
         assert_eq!(issue.fields[0].color.as_ref().map(|c| c.foreground.as_str()), Some("#1a5b2c"));
-        assert_eq!(issue.comments.len(), 1, "comentário apagado não aparece");
+        assert_eq!(issue.comments.len(), 2, "comentário apagado não aparece");
+        let ids_and_mine: Vec<(&str, bool)> = issue.comments.iter().map(|c| (c.id.as_str(), c.is_mine)).collect();
+        assert_eq!(ids_and_mine, [("4-10", false), ("4-12", true)], "só o do usuário do token é dele");
+        assert!(parse_issue(&body, "https://youtrack.x.com", None).unwrap().comments.iter().all(|c| !c.is_mine), "sem o login, nenhum");
         assert_eq!(issue.comments[0].text, "Também no CNPJ?", "o marcador HTML some, como no YouTrack");
         assert_eq!(issue.comments[0].author.as_ref().map(|a| a.name.as_str()), Some("maria"), "sem nome completo, o login");
         assert_eq!(issue.tags, ["frontend"]);

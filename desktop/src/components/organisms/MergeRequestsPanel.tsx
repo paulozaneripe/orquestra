@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Box, Button, Code, Group, Loader, Popover, Stack, Text, Tooltip } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Button, Code, Group, Loader, Popover, Stack, Tabs, Text, Tooltip } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import {
   IconAlertCircle,
@@ -11,6 +11,7 @@ import {
   IconPlayerPlay,
   IconRefreshAlert,
 } from '@tabler/icons-react';
+import { useState } from 'react';
 
 import {
   gitlabStatusColor,
@@ -27,10 +28,19 @@ import type { JobAction, MergeRequestOverview, PipelineJob, PipelineSummary, Sna
 import { useMessages } from '../../i18n';
 import { useMergeRequestStore, type MergeRequestsEntry } from '../../stores/useMergeRequestStore';
 import { formatShortDate, loadedAtLabel } from '../../utils/dates';
-import { mergeRequestKey, pipelineCommandKey } from '../../utils/mergeRequests';
+import {
+  defaultMergeRequestFilter,
+  MERGE_REQUEST_FILTERS,
+  matchesMergeRequestFilter,
+  mergeRequestKey,
+  openMergeRequestsFirst,
+  pipelineCommandKey,
+  type MergeRequestFilter,
+} from '../../utils/mergeRequests';
 import { notifyError } from '../../utils/notify';
 import { TooltipIconButton } from '../atoms/TooltipIconButton';
 import { ConversationPanelFrame } from '../molecules/ConversationPanelFrame';
+import { PILL_TAB_COUNT_CLASS, PILL_TABS_PROPS } from '../molecules/pillTabs';
 import { MergeRequestActionsMenu } from '../molecules/MergeRequestActionsMenu';
 import { PipelineStages } from '../molecules/PipelineStages';
 import classes from './MergeRequestsPanel.module.css';
@@ -49,6 +59,10 @@ export function MergeRequestsPanel({ conversationId, entry, onDraftToChat }: Mer
   const mergeRequests = entry.result?.mergeRequests ?? [];
   const isPipelineRunning = mergeRequests.some((mr) => mr.pipelineSignal === 'running');
   const behindTarget = mergeRequests.filter(isBehindTarget);
+  const [chosenFilter, setChosenFilter] = useState<MergeRequestFilter | null>(null);
+  const filter = chosenFilter ?? defaultMergeRequestFilter(mergeRequests);
+  const shown = openMergeRequestsFirst(mergeRequests.filter((mr) => matchesMergeRequestFilter(mr, filter)));
+  const countOf = (option: MergeRequestFilter) => mergeRequests.filter((mr) => matchesMergeRequestFilter(mr, option)).length;
 
   return (
     <ConversationPanelFrame
@@ -74,6 +88,27 @@ export function MergeRequestsPanel({ conversationId, entry, onDraftToChat }: Mer
           {m.empty}
         </Text>
       )}
+      {mergeRequests.length > 0 && (
+        <Tabs value={filter} onChange={(value) => value && setChosenFilter(value as MergeRequestFilter)} {...PILL_TABS_PROPS}>
+          <Tabs.List>
+            {MERGE_REQUEST_FILTERS.map((option) => (
+              <Tabs.Tab
+                key={option}
+                value={option}
+                rightSection={<span className={PILL_TAB_COUNT_CLASS}>{countOf(option)}</span>}
+                data-testid={`merge-requests-filter-${option}`}
+              >
+                {m.filters[option]}
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+        </Tabs>
+      )}
+      {mergeRequests.length > 0 && shown.length === 0 && (
+        <Text size="sm" c="dimmed" ta="center" data-testid="merge-requests-filter-empty">
+          {m.filterEmpty[filter]}
+        </Text>
+      )}
       {/* Mais de um MR atrasado: um pedido só, para sincronizar todos. */}
       {behindTarget.length > 1 && (
         <Tooltip label={m.syncAllWithTargetHint} openDelay={300}>
@@ -90,7 +125,7 @@ export function MergeRequestsPanel({ conversationId, entry, onDraftToChat }: Mer
           </Button>
         </Tooltip>
       )}
-      {mergeRequests.map((mr) => (
+      {shown.map((mr) => (
         <MergeRequestCard key={mergeRequestKey(mr)} conversationId={conversationId} mergeRequest={mr} onDraftToChat={onDraftToChat} />
       ))}
     </ConversationPanelFrame>

@@ -608,6 +608,8 @@ pub trait IssueTracker: Send + Sync {
     async fn issue(&self, access: &IntegrationAccess, key: &str) -> Result<Option<IssueDetails>, String>;
     /// Comenta na tarefa em nome do usuário do token (só pelo botão da aba, a pedido do usuário).
     async fn add_comment(&self, access: &IntegrationAccess, key: &str, text: &str) -> Result<(), String>;
+    /// Apaga um comentário da tarefa (vai para a lixeira do YouTrack, de onde pode ser restaurado), só a pedido do usuário.
+    async fn delete_comment(&self, access: &IntegrationAccess, key: &str, comment_id: &str) -> Result<(), String>;
 }
 
 /// Endereço e token de uma integração conectada, para as ferramentas falarem com o serviço.

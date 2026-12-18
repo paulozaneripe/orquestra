@@ -50,6 +50,12 @@ export const panels: typeof Source = {
     autoRefresh: 'With a pipeline running, the list refreshes on its own.',
     loading: 'Reading the MRs...',
     empty: "No MR open on this conversation's branches. When you click Publish, the Publisher opens the MRs.",
+    /** Filtros da aba: os em andamento, os concluídos (mergeados ou fechados) e todos. */
+    filters: { open: 'Open', done: 'Merged', all: 'All' } as Record<'open' | 'done' | 'all', string>,
+    filterEmpty: { open: "No open MR on this conversation's branches.", done: 'No merged or closed MR yet.', all: '' } as Record<
+      'open' | 'done' | 'all',
+      string
+    >,
     states: {
       opened: 'Open',
       merged: 'Merged',
@@ -173,6 +179,10 @@ export const panels: typeof Source = {
     commentsCount: (n: number) => `Comments (${n})`,
     someone: 'Someone',
     fullScreen: 'View full screen',
+    deleteComment: 'Delete comment',
+    deleteCommentConfirm: 'Confirm',
+    deleteCommentHint: 'The comment goes to the YouTrack trash, where it can be restored.',
+    deleteCommentError: "Couldn't delete the comment",
     commentFullScreenAriaLabel: (author: string) => `View ${author}'s comment in full screen`,
     scrollToEnd: 'Go to the end',
     scrollToTop: 'Back to top',
