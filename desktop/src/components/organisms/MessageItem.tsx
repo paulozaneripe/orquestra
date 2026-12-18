@@ -51,9 +51,20 @@ function AuthorLine({ message }: { message: Message }) {
       <Text size="sm" fw={600} c="var(--o-text)">
         {agent?.name ?? m.chat.message.removedAgent}
       </Text>
-      <Text size="xs" c="dimmed" truncate="end">
-        {[message.step && stepLabel(message.step), modelName].filter(Boolean).join(' · ')}
-      </Text>
+      {message.step && (
+        <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
+          {stepLabel(message.step)}
+          {modelName && ' ·'}
+        </Text>
+      )}
+      {modelName && (
+        <Group gap={5} wrap="nowrap" miw={0} data-testid="message-agent-model">
+          <ProviderIcon providerId={message.providerId} size={16} />
+          <Text size="xs" c="dimmed" truncate="end">
+            {modelName}
+          </Text>
+        </Group>
+      )}
       {message.verdict && (
         <Badge size="sm" variant="light" color={VERDICT_COLOR[message.verdict]} data-testid="message-verdict">
           {verdictLabel(message.verdict)}
