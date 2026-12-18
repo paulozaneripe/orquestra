@@ -154,6 +154,7 @@ export const chat: typeof Source = {
     avatarColor: 'Avatar color',
     avatarColorFailed: 'Failed to change avatar color',
     signedCommits: 'Commits signed with GPG',
+    unsigned: 'unsigned',
   },
   tools: {
     family: { files: 'Files', terminal: 'Terminal', git: 'Git', browser: 'Chrome', mcp: 'MCP', orquestra: 'Orquestra' },

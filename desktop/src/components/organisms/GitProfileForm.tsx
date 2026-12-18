@@ -197,10 +197,6 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
         />
       ))}
 
-      <Text size="xs" c="dimmed">
-        {environment.sshKeys.length === 0 ? t.noSshKeysHint : t.sshNote}
-      </Text>
-
       {error && (
         <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />}>
           <Text size="sm">{error}</Text>
@@ -213,8 +209,11 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
         </Alert>
       )}
 
-      <Group justify="flex-end">
-        <Button type="submit" loading={isSaving} disabled={!canSubmit} data-testid="git-profile-submit">
+      <Group justify="space-between" align="center" wrap="nowrap" gap="md">
+        <Text size="xs" c="dimmed">
+          {environment.sshKeys.length === 0 ? t.noSshKeysHint : t.sshNote}
+        </Text>
+        <Button type="submit" loading={isSaving} disabled={!canSubmit} style={{ flexShrink: 0 }} data-testid="git-profile-submit">
           {submitLabel}
         </Button>
       </Group>

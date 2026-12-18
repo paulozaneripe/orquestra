@@ -154,6 +154,7 @@ export const chat = {
     avatarColor: 'Cor do avatar',
     avatarColorFailed: 'Falha ao trocar a cor do avatar',
     signedCommits: 'Commits assinados com GPG',
+    unsigned: 'sem assinatura',
   },
   tools: {
     family: { files: 'Arquivos', terminal: 'Terminal', git: 'Git', browser: 'Chrome', mcp: 'MCP', orquestra: 'Orquestra' },

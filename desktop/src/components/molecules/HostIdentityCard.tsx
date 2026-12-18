@@ -5,6 +5,7 @@ import { INTEGRATION_LABEL } from '../../config/tools';
 import type { CodeHost, GitEnvironment, SshCheck } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { IntegrationIcon } from '../atoms/ServiceIcons';
+import { SignedCommitIcon } from '../atoms/SignedCommitIcon';
 import { ConnectionCheckAlert } from './ConnectionCheckAlert';
 
 /** O que a pessoa escolhe para um host na etapa do Git. */
@@ -47,6 +48,16 @@ interface HostIdentityCardProps {
 }
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+/** Selo "Verified" dos commits assinados, como o GitLab e o GitHub o chamam: a roseta e a palavra em verde. */
+function VerifiedLabel() {
+  return (
+    <Text span inherit c="green.6" fw={500} style={{ whiteSpace: 'nowrap' }}>
+      <SignedCommitIcon size={14} style={{ verticalAlign: -3, marginRight: 3 }} />
+      Verified
+    </Text>
+  );
+}
 
 /** Identidade git dos agentes num host: nome, e-mail, chave SSH (testada no host) e assinatura GPG. */
 export function HostIdentityCard({
@@ -171,7 +182,14 @@ export function HostIdentityCard({
             />
           ) : (
             <Text size="xs" c="dimmed">
-              {hasSigningKeys ? t.unsignedWarning : t.noGpgKeys}
+              {hasSigningKeys ? (
+                <>
+                  {t.unsignedWarning.before} <VerifiedLabel />
+                  {t.unsignedWarning.after}
+                </>
+              ) : (
+                t.noGpgKeys
+              )}
             </Text>
           )}
         </Stack>

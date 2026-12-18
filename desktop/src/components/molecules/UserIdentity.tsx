@@ -1,13 +1,51 @@
 import { Group, Popover, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { useState } from 'react';
 
+import { INTEGRATION_LABEL } from '../../config/tools';
+import type { HostGitIdentity } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { useSetupStore } from '../../stores/useSetupStore';
 import { notifyError } from '../../utils/notify';
 import { AVATAR_COLORS, DEFAULT_AVATAR_COLOR } from '../../utils/userProfile';
+import { CodeHostGlyph } from '../atoms/ServiceIcons';
 import { SignedCommitIcon } from '../atoms/SignedCommitIcon';
 import { UserAvatar } from '../atoms/UserAvatar';
 import { ColorSwatchPicker } from './ColorSwatchPicker';
+
+/** Algarismos da chave GPG mostrados no tooltip (o começo do id longo basta para reconhecê-la). */
+const GPG_KEY_PREVIEW = 8;
+
+/** Tooltip do selo: uma linha por host, com o logo, e a chave GPG resumida ou "sem assinatura". */
+function SignedCommitsByHost({ identities }: { identities: HostGitIdentity[] }) {
+  const m = useMessages().chat.user;
+  return (
+    <Stack gap={6} py={2} data-testid="user-signed-commits-hosts">
+      <Text size="xs" style={{ opacity: 0.7 }}>
+        {m.signedCommits}
+      </Text>
+      {identities.map((identity) => (
+        <Group key={identity.kind} gap={6} wrap="nowrap" justify="space-between" miw={200}>
+          <Group gap={6} wrap="nowrap">
+            <CodeHostGlyph kind={identity.kind} size={14} />
+            <Text size="xs">{INTEGRATION_LABEL[identity.kind]}</Text>
+          </Group>
+          {identity.signing ? (
+            <Group gap={4} wrap="nowrap">
+              <SignedCommitIcon size={14} />
+              <Text size="xs" ff="monospace">
+                {identity.signing.keyId.slice(0, GPG_KEY_PREVIEW)}…
+              </Text>
+            </Group>
+          ) : (
+            <Text size="xs" style={{ opacity: 0.7 }}>
+              {m.unsigned}
+            </Text>
+          )}
+        </Group>
+      ))}
+    </Stack>
+  );
+}
 
 /** Rodapé da barra lateral: o avatar (clique troca a cor), o nome, o usuário do git e o selo de commit assinado. O estado do
  * núcleo fica no topo da conversa. */
@@ -70,7 +108,7 @@ export function UserIdentity() {
             {name}
           </Text>
           {git?.identities.some((identity) => identity.signing) && (
-            <Tooltip label={m.chat.user.signedCommits} openDelay={300}>
+            <Tooltip label={<SignedCommitsByHost identities={git.identities} />} openDelay={300}>
               <span style={{ display: 'inline-flex' }} data-testid="user-signed-commits">
                 <SignedCommitIcon size={16} />
               </span>

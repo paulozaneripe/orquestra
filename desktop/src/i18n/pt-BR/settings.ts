@@ -268,7 +268,8 @@ export const settings = {
       'Gere uma com ssh-keygen -t ed25519, cadastre o .pub no GitLab (Preferences > SSH Keys) ou no GitHub (Settings > SSH and GPG keys) e reabra esta etapa.',
     signCommits: 'Assinar os commits com GPG',
     gpgKey: 'Chave GPG',
-    unsignedWarning: 'Sem assinatura: sem o selo Verified, e projetos que exigem commits assinados recusam o push.',
+    /** O selo Verified (com o nome que o GitLab e o GitHub mostram) aparece entre as duas partes. */
+    unsignedWarning: { before: 'Sem assinatura: sem o selo', after: ', e projetos que exigem commits assinados recusam o push.' },
     noGpgKeys:
       'Nenhuma chave GPG encontrada: os commits saem sem assinatura. Para assinar, gere uma chave com gpg --full-generate-key e reabra esta etapa.',
     saved: 'Identidades salvas. A conexão SSH com cada host foi confirmada.',

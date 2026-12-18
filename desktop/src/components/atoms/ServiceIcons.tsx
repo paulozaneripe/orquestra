@@ -4,6 +4,7 @@ import gitlabLogo from 'simple-icons/icons/gitlab.svg?raw';
 
 import type { CodeHost, IntegrationKind } from '../../core/types';
 import { BRAND_ACCENT } from '../../theme/themes';
+import { useActiveTheme } from '../../theme/useActiveTheme';
 import { CircleIcon } from './CircleIcon';
 import { VectorGlyph } from './VectorGlyph';
 import { YouTrackLogo } from './YouTrackLogo';
@@ -15,12 +16,7 @@ export const CARD_GLYPH_SIZE = 18;
 /** Fonte única dos ícones das integrações (passo a passo e configurações). */
 export function IntegrationIcon({ kind }: { kind: IntegrationKind }) {
   if (kind === 'youtrack') return <YouTrackLogo size={CARD_ICON_SIZE} />;
-  if (kind === 'github')
-    return (
-      <CircleIcon size={CARD_ICON_SIZE} background="#24292F" label="GitHub">
-        <VectorGlyph svg={githubLogo} size={CARD_GLYPH_SIZE} />
-      </CircleIcon>
-    );
+  if (kind === 'github') return <GithubIcon />;
   return (
     <CircleIcon size={CARD_ICON_SIZE} background="#FC6D26" label="GitLab">
       <VectorGlyph svg={gitlabLogo} size={CARD_GLYPH_SIZE} />
@@ -28,9 +24,22 @@ export function IntegrationIcon({ kind }: { kind: IntegrationKind }) {
   );
 }
 
+/** Cores do GitHub (#24292F e branco) invertidas pelo tema: círculo branco no escuro, escuro no claro. */
+function GithubIcon() {
+  const isDark = useActiveTheme().scheme === 'dark';
+  return (
+    <CircleIcon size={CARD_ICON_SIZE} background={isDark ? '#FFFFFF' : GITHUB_DARK} color={isDark ? GITHUB_DARK : '#FFFFFF'} label="GitHub">
+      <VectorGlyph svg={githubLogo} size={CARD_GLYPH_SIZE} />
+    </CircleIcon>
+  );
+}
+
+const GITHUB_DARK = '#24292F';
+
 const CODE_HOST_GLYPH: Record<CodeHost, { svg: string; label: string; color: string }> = {
   gitlab: { svg: gitlabLogo, label: 'GitLab', color: '#FC6D26' },
-  github: { svg: githubLogo, label: 'GitHub', color: 'var(--mantine-color-text)' },
+  // Na cor do texto em volta: legível no cartão, na lista e no tooltip (que tem o fundo invertido).
+  github: { svg: githubLogo, label: 'GitHub', color: 'currentColor' },
 };
 
 /** Logo pequeno do host de código, sem o fundo, para listas e rótulos. */

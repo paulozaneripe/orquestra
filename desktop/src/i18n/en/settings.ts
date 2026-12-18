@@ -264,7 +264,8 @@ export const settings: typeof Source = {
       'Create one with ssh-keygen -t ed25519, add the .pub to GitLab (Preferences > SSH Keys) or GitHub (Settings > SSH and GPG keys) and reopen this step.',
     signCommits: 'Sign commits with GPG',
     gpgKey: 'GPG key',
-    unsignedWarning: 'Unsigned: no Verified badge, and projects that require signed commits reject the push.',
+    /** The Verified badge (named as GitLab and GitHub show it) goes between the two parts. */
+    unsignedWarning: { before: 'Unsigned: no', after: ' badge, and projects that require signed commits reject the push.' },
     noGpgKeys: 'No GPG key found: commits will be unsigned. To sign, create a key with gpg --full-generate-key and reopen this step.',
     saved: 'Identities saved. The SSH connection to each host was confirmed.',
   },
