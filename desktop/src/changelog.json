@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.1.18",
+    "date": "2026-12-18",
+    "features": [
+      {
+        "pt-BR": "**Comentar e editar comentários na aba Tarefa.** Uma caixa no fim da aba comenta no YouTrack, e os seus comentários ganham o lápis para editar. O editor tem os modos Visual, com a barra de formatação, e Markdown, como no YouTrack.",
+        "en": "**Comment and edit comments in the Task tab.** A box at the end of the tab comments on YouTrack, and your comments get a pencil to edit them. The editor has the Visual mode, with the formatting bar, and the Markdown mode, as in YouTrack."
+      },
+      {
+        "pt-BR": "**Mencionar com @.** No editor de comentários, o @ sugere usuários do YouTrack para mencionar.",
+        "en": "**Mention with @.** In the comment editor, @ suggests YouTrack users to mention."
+      }
+    ],
+    "improvements": [
+      {
+        "pt-BR": "A pílula **Ir ao fim** e o círculo de trabalhando ficaram mais opacos.",
+        "en": "The **Go to the end** pill and the working circle are more opaque."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "Textos coloridos quase brancos (como o título Resolução do Desenvolvedor do checklist) ficam legíveis no tema Claro, e os quase pretos, nos escuros.",
+        "en": "Almost white colored text (like the checklist's Developer Resolution title) is readable in the Light theme, and almost black text in the dark ones."
+      }
+    ]
+  },
+  {
     "version": "0.1.17",
     "date": "2026-12-18",
     "improvements": [
