@@ -1,11 +1,12 @@
 //! Repositórios locais em que os agentes trabalham: as pastas raiz que o usuário indica, os repositórios achados dentro
-//! delas (ligados a um projeto do GitLab pelo remote), os repositórios que o Planejador escolhe para a tarefa e a cópia
+//! delas (ligados a um projeto do GitLab ou do GitHub pelo remote), os repositórios que o Planejador escolhe para a tarefa e a cópia
 //! isolada (git worktree) de cada um na execução da fila.
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::domain::locale::{locale, tr, Locale};
+use crate::domain::setup::{HostSshKey, IntegrationKind};
 
 /// Bloco em que o Planejador declara no plano os repositórios da tarefa (a tela o desenha como cartão; o nome também está
 /// em desktop/src/config/richBlocks.ts).
@@ -25,8 +26,11 @@ pub struct LocalRepository {
     pub path: String,
     /// URL do remote `origin`, quando há.
     pub remote_url: Option<String>,
-    /// Caminho do projeto no GitLab do perfil git (`grupo/subgrupo/projeto`); `None` quando o remote é de outro servidor.
-    pub gitlab_project: Option<String>,
+    /// Caminho do projeto no host de código (`grupo/subgrupo/projeto` no GitLab, `dono/repo` no GitHub); `None` quando o
+    /// remote é de um servidor que não está conectado.
+    pub project: Option<String>,
+    /// GitLab ou GitHub, junto com `project`.
+    pub code_host: Option<IntegrationKind>,
 }
 
 /// Uma pasta raiz e se ela existe.
@@ -78,8 +82,11 @@ impl From<WorkCopyClose> for WorkCopyState {
 /// Repositório da tarefa como o Planejador o escreve no bloco do plano.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PlannedRepository {
-    /// Caminho do projeto no GitLab (`grupo/projeto`).
+    /// Caminho do projeto no host de código (`grupo/projeto`).
     pub project: String,
+    /// `gitlab` ou `github`; sem ele, vale o do repositório local do projeto ou o único host conectado.
+    #[serde(default)]
+    pub host: Option<IntegrationKind>,
     pub branch: String,
     /// De onde parte a branch, se ela for nova; sem base, a principal do remote.
     #[serde(default)]
@@ -102,6 +109,9 @@ pub struct BranchChoice {
 #[serde(rename_all = "camelCase")]
 pub struct RunRepository {
     pub project: String,
+    /// GitLab ou GitHub. As execuções gravadas antes do GitHub eram todas do GitLab.
+    #[serde(default = "gitlab")]
+    pub code_host: IntegrationKind,
     pub branch: String,
     pub base_branch: Option<String>,
     /// Pasta do repositório local ou, com `needs_clone`, a pasta onde ele será clonado. `None`: o projeto não tem pasta
@@ -111,6 +121,10 @@ pub struct RunRepository {
     /// Pasta da cópia isolada, depois de aberta.
     pub work_copy: Option<String>,
     pub copy_state: WorkCopyState,
+}
+
+fn gitlab() -> IntegrationKind {
+    IntegrationKind::Gitlab
 }
 
 /// Um repositório por projeto e branch, ficando o primeiro de cada (com as execuções da mais recente à mais antiga, o
@@ -200,7 +214,7 @@ pub fn parse_planned_repositories(plan: &str) -> Option<Result<Vec<PlannedReposi
                 continue;
             }
             let base = repository.base.map(|base| base.trim().to_string()).filter(|base| !base.is_empty());
-            repositories.push(PlannedRepository { project, branch, base });
+            repositories.push(PlannedRepository { project, host: repository.host, branch, base });
         }
         Ok(repositories)
     }))
@@ -244,9 +258,9 @@ pub fn validate_branch_name(name: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Endereço SSH do projeto no GitLab do perfil git (o clone usa a chave do perfil).
-pub fn gitlab_ssh_url(gitlab_host: &str, project: &str) -> String {
-    format!("git@{gitlab_host}:{project}.git")
+/// Endereço SSH do projeto no host de código (o clone usa a chave do perfil para esse host).
+pub fn ssh_clone_url(ssh_host: &str, project: &str) -> String {
+    format!("git@{ssh_host}:{project}.git")
 }
 
 /// Onde clonar um projeto sem pasta local: na pasta raiz, com o nome do projeto (`C:/repos/caixa-frontend`).
@@ -254,9 +268,10 @@ pub fn clone_folder(root: &str, project: &str) -> PathBuf {
     Path::new(root).join(project.rsplit('/').next().unwrap_or(project))
 }
 
-/// Caminho do projeto no GitLab a partir do remote, nos formatos SSH (`git@host:grupo/projeto.git`,
-/// `ssh://git@host:porta/grupo/projeto.git`) e HTTP(S). Remote de outro servidor dá `None`.
-pub fn gitlab_project_path(remote_url: &str, gitlab_host: &str) -> Option<String> {
+/// Caminho do projeto a partir do remote, nos formatos SSH (`git@host:grupo/projeto.git`,
+/// `ssh://git@host:porta/grupo/projeto.git`) e HTTP(S), se o remote é de um dos hosts de código conectados (os do perfil
+/// git). Remote de outro servidor dá `None`.
+pub fn remote_project(remote_url: &str, hosts: &[HostSshKey]) -> Option<(IntegrationKind, String)> {
     let remote = remote_url.trim();
     let (host, path) = if let Some(rest) = remote.strip_prefix("ssh://").or_else(|| remote.strip_prefix("https://")).or_else(|| remote.strip_prefix("http://")) {
         let (authority, path) = rest.split_once('/')?;
@@ -267,12 +282,10 @@ pub fn gitlab_project_path(remote_url: &str, gitlab_host: &str) -> Option<String
         let (authority, path) = remote.split_once(':')?;
         (authority.rsplit('@').next()?, path)
     };
-    if !host.eq_ignore_ascii_case(gitlab_host.trim()) {
-        return None;
-    }
+    let code_host = hosts.iter().find(|key| host.eq_ignore_ascii_case(key.host.trim()))?.kind;
     let path = path.trim_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
-    (path.contains('/') && !path.split('/').any(str::is_empty)).then(|| path.to_string())
+    (path.contains('/') && !path.split('/').any(str::is_empty)).then(|| (code_host, path.to_string()))
 }
 
 /// Pastas raiz sem repetição (o Windows não diferencia maiúsculas) e sem barra no fim, na ordem dada.
@@ -303,6 +316,7 @@ mod tests {
     fn the_latest_run_keeps_each_project_and_branch() {
         let repository = |project: &str, branch: &str, state: WorkCopyState| RunRepository {
             project: project.into(),
+            code_host: IntegrationKind::Gitlab,
             branch: branch.into(),
             base_branch: None,
             local_path: None,
@@ -331,19 +345,24 @@ mod tests {
     use crate::domain::locale::with_locale;
 
     #[test]
-    fn reads_the_gitlab_project_from_ssh_and_http_remotes() {
-        let host = "gitlab.empresa.com.br";
+    fn reads_the_project_and_its_host_from_ssh_and_http_remotes() {
+        let key = |kind, host: &str| HostSshKey { kind, host: host.into(), public_key_path: "C:/k/id.pub".into() };
+        let hosts = [key(IntegrationKind::Gitlab, "gitlab.empresa.com.br"), key(IntegrationKind::Github, "github.com")];
         for remote in [
             "git@gitlab.empresa.com.br:grupo/sistema/caixa-frontend.git",
             "ssh://git@gitlab.empresa.com.br:2222/grupo/sistema/caixa-frontend.git",
             "https://gitlab.empresa.com.br/grupo/sistema/caixa-frontend.git",
             "https://usuario@GitLab.Empresa.com.br/grupo/sistema/caixa-frontend/",
         ] {
-            assert_eq!(gitlab_project_path(remote, host).as_deref(), Some("grupo/sistema/caixa-frontend"), "{remote}");
+            let expected = Some((IntegrationKind::Gitlab, "grupo/sistema/caixa-frontend".to_string()));
+            assert_eq!(remote_project(remote, &hosts), expected, "{remote}");
         }
-        assert_eq!(gitlab_project_path("git@github.com:ana/projeto.git", host), None, "outro servidor");
-        assert_eq!(gitlab_project_path("git@gitlab.empresa.com.br:projeto.git", host), None, "sem grupo");
-        assert_eq!(gitlab_project_path("C:/repos/local", host), None);
+        let github = Some((IntegrationKind::Github, "ana/projeto".to_string()));
+        assert_eq!(remote_project("git@github.com:ana/projeto.git", &hosts), github);
+        assert_eq!(remote_project("https://github.com/ana/projeto", &hosts), github);
+        assert_eq!(remote_project("git@github.com:ana/projeto.git", &hosts[..1]), None, "GitHub não conectado");
+        assert_eq!(remote_project("git@gitlab.empresa.com.br:projeto.git", &hosts), None, "sem grupo");
+        assert_eq!(remote_project("C:/repos/local", &hosts), None);
     }
 
     #[test]
@@ -361,8 +380,8 @@ mod tests {
         assert_eq!(
             repositories,
             [
-                PlannedRepository { project: "grupo/sistema/caixa".into(), branch: "feature/CLOUD-1".into(), base: Some("develop".into()) },
-                PlannedRepository { project: "grupo/sistema/api".into(), branch: "b".into(), base: None },
+                PlannedRepository { project: "grupo/sistema/caixa".into(), host: None, branch: "feature/CLOUD-1".into(), base: Some("develop".into()) },
+                PlannedRepository { project: "grupo/sistema/api".into(), host: None, branch: "b".into(), base: None },
             ]
         );
         let single = parse_planned_repositories("```repositories\n{\"project\": \"g/p\", \"branch\": \"b\"}\n```").unwrap().unwrap();
@@ -386,6 +405,7 @@ mod tests {
     fn a_continued_repository_keeps_the_branch_and_reopens_the_copy() {
         let repository = RunRepository {
             project: "g/p".into(),
+            code_host: IntegrationKind::Gitlab,
             branch: "b".into(),
             base_branch: None,
             local_path: Some("C:/repos/p".into()),
@@ -404,7 +424,7 @@ mod tests {
         assert!(in_english.0.starts_with("The branch \"a b\" of project g/p has a space"), "{}", in_english.0);
         assert!(in_english.1.contains("no root folder"), "{}", in_english.1);
         assert_eq!(clone_folder("C:/repos", "grupo/sistema/caixa"), Path::new("C:/repos/caixa"));
-        assert_eq!(gitlab_ssh_url("gitlab.x.com", "grupo/sistema/caixa"), "git@gitlab.x.com:grupo/sistema/caixa.git");
+        assert_eq!(ssh_clone_url("gitlab.x.com", "grupo/sistema/caixa"), "git@gitlab.x.com:grupo/sistema/caixa.git");
     }
 
     #[test]

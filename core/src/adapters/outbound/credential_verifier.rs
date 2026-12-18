@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::application::ports::CredentialVerifier;
 use crate::domain::locale::{locale, Locale};
-use crate::domain::setup::IntegrationKind;
+use crate::domain::setup::{github_api_url, IntegrationKind};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -30,6 +30,12 @@ impl HttpCredentialVerifier {
 #[derive(Deserialize)]
 struct GitlabUser {
     username: String,
+}
+
+/// Usuário do GitHub (`/user`): o login.
+#[derive(Deserialize)]
+struct GithubUser {
+    login: String,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +72,15 @@ impl CredentialVerifier for HttpCredentialVerifier {
                 let request = self.client.get(format!("{base_url}/api/v4/user")).header("PRIVATE-TOKEN", token);
                 let user: GitlabUser = send(request, service).await?.json().await.map_err(|_| unexpected_response(service))?;
                 Ok(format!("@{}", user.username))
+            }
+            IntegrationKind::Github => {
+                let request = self
+                    .client
+                    .get(format!("{}/user", github_api_url(base_url)))
+                    .bearer_auth(token)
+                    .header("Accept", "application/vnd.github+json");
+                let user: GithubUser = send(request, service).await?.json().await.map_err(|_| unexpected_response(service))?;
+                Ok(format!("@{}", user.login))
             }
             IntegrationKind::Youtrack => {
                 let request = self.client.get(format!("{base_url}/api/users/me?fields=login")).bearer_auth(token);

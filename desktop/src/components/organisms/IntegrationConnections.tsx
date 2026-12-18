@@ -11,18 +11,21 @@ import { IntegrationIcon } from '../atoms/ServiceIcons';
 import { CredentialConnectCard } from '../molecules/CredentialConnectCard';
 import { IntegrationTools } from './IntegrationTools';
 
-const INTEGRATIONS: IntegrationKind[] = ['gitlab', 'youtrack'];
+const INTEGRATIONS: IntegrationKind[] = ['youtrack', 'gitlab', 'github'];
+
+/** URL já preenchida de quem ainda não conectou: o GitHub fica em github.com (o Enterprise Server troca a URL). */
+const DEFAULT_URL: Partial<Record<IntegrationKind, string>> = { github: 'https://github.com' };
 
 /**
- * GitLab e YouTrack (obrigatórios): URL do servidor + token validado na API e guardado no cofre do sistema. Com `withTools`,
- * cada cartão mostra também as ferramentas que os agentes usam da integração (relidas quando uma credencial muda).
+ * YouTrack (obrigatório) e GitLab ou GitHub (pelo menos um): URL do servidor + token validado na API e guardado no cofre do
+ * sistema. Com `withTools`, cada cartão mostra também as ferramentas que os agentes usam da integração (relidas quando uma
+ * credencial muda).
  */
 export function IntegrationConnections({ withTools = false }: { withTools?: boolean }) {
   const status = useSetupStore((s) => s.status);
   const connectIntegration = useSetupStore((s) => s.connectIntegration);
   const testIntegration = useSetupStore((s) => s.testIntegration);
   const loadCatalog = useToolStore((s) => s.loadCatalog);
-  const gitlabHost = status?.git?.gitlabHost;
   const integrations = status?.integrations;
   const m = useMessages();
   const t = m.settings.integrations;
@@ -35,8 +38,6 @@ export function IntegrationConnections({ withTools = false }: { withTools?: bool
     <Stack gap="sm">
       {INTEGRATIONS.map((kind) => {
         const connection = status?.integrations.find((i) => i.kind === kind);
-        // A URL do GitLab é sugerida a partir do host informado na etapa do Git.
-        const suggestedUrl = kind === 'gitlab' && gitlabHost ? `https://${gitlabHost}` : '';
         return (
           <CredentialConnectCard
             key={kind}
@@ -45,7 +46,7 @@ export function IntegrationConnections({ withTools = false }: { withTools?: bool
             title={INTEGRATION_LABEL[kind]}
             connectedLabel={connection ? t.connectedAs(connection.username) : null}
             guide={integrationGuide(kind, m)}
-            url={{ label: t.serverUrl, placeholder: t.urlPlaceholders[kind], initialValue: connection?.baseUrl ?? suggestedUrl }}
+            url={{ label: t.serverUrl, placeholder: t.urlPlaceholders[kind], initialValue: connection?.baseUrl ?? DEFAULT_URL[kind] ?? '' }}
             onConnect={(token, baseUrl) => connectIntegration(kind, baseUrl, token)}
             onTest={() => testIntegration(kind)}
           >

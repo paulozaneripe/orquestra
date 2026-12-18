@@ -302,7 +302,7 @@ struct AgentIdParams {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TestSshParams {
-    gitlab_host: String,
+    kind: IntegrationKind,
     ssh_public_key_path: String,
 }
 
@@ -318,9 +318,15 @@ struct SaveUserProfileParams {
 struct SaveGitProfileParams {
     user_name: String,
     user_email: String,
-    gitlab_host: String,
-    ssh_public_key_path: String,
+    ssh_keys: Vec<HostKeyParams>,
     signing_key_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HostKeyParams {
+    kind: IntegrationKind,
+    public_key_path: String,
 }
 
 #[derive(Deserialize)]
@@ -700,7 +706,7 @@ impl JsonRpcServer {
             "setup.detectGit" => to_json(self.setup.detect_git().await),
             "setup.testSsh" => {
                 let p: TestSshParams = parse(params)?;
-                to_json(self.setup.test_ssh(&p.gitlab_host, &p.ssh_public_key_path).await?)
+                to_json(self.setup.test_ssh(p.kind, &p.ssh_public_key_path).await?)
             }
             "setup.saveUserProfile" => {
                 let p: SaveUserProfileParams = parse(params)?;
@@ -713,8 +719,7 @@ impl JsonRpcServer {
                         .save_git_profile(SaveGitProfileCommand {
                             user_name: p.user_name,
                             user_email: p.user_email,
-                            gitlab_host: p.gitlab_host,
-                            ssh_public_key_path: p.ssh_public_key_path,
+                            ssh_keys: p.ssh_keys.into_iter().map(|key| (key.kind, key.public_key_path)).collect(),
                             signing_key_id: p.signing_key_id,
                         })
                         .await?,

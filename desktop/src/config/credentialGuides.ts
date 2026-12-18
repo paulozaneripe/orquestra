@@ -14,6 +14,7 @@ export interface CredentialGuide {
  * caminho `/-/profile` é o das versões que ainda não têm `/-/user_settings`; as novas redirecionam dele. */
 const HELP_URLS: Record<IntegrationKind, CredentialGuide['helpUrl']> = {
   gitlab: (baseUrl) => (baseUrl ? `${baseUrl}/-/profile/personal_access_tokens` : null),
+  github: (baseUrl) => `${baseUrl || 'https://github.com'}/settings/tokens`,
   youtrack: (baseUrl) => (baseUrl ? `${baseUrl}/users/me?tab=account-security` : null),
 };
 

@@ -959,6 +959,7 @@ mod tests {
 
     fn repository() -> RunRepository {
         RunRepository {
+            code_host: crate::domain::setup::IntegrationKind::Gitlab,
             project: "grupo/app".into(),
             branch: "feature/CLOUD-1".into(),
             base_branch: None,

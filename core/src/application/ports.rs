@@ -430,8 +430,9 @@ pub struct SshCheck {
 #[async_trait]
 pub trait GitToolkit: Send + Sync {
     async fn detect(&self) -> GitEnvironment;
-    /// Testa a autenticação SSH no GitLab com a chave indicada, do mesmo jeito que os agentes farão o push.
-    async fn test_ssh(&self, host: &str, private_key_path: &str) -> SshCheck;
+    /// Testa a autenticação SSH no host de código (`service` = GitLab ou GitHub, para as mensagens) com a chave indicada, do
+    /// mesmo jeito que os agentes farão o push.
+    async fn test_ssh(&self, host: &str, private_key_path: &str, service: &str) -> SshCheck;
 }
 
 /// Repositório achado na varredura das pastas raiz.
@@ -584,14 +585,16 @@ pub trait AgentRepository: Send + Sync {
 /// Os merge requests das branches da conversa, para a aba MRs: threads abertas, pipelines e snapshot.
 #[async_trait]
 pub trait MergeRequestTracker: Send + Sync {
+    /// Host de código que este rastreador consulta (GitLab ou GitHub).
+    fn kind(&self) -> IntegrationKind;
     /// MRs abertos ou já aceitos que saem da branch, do mais recente para o mais antigo.
     async fn merge_requests(&self, access: &IntegrationAccess, project: &str, source_branch: &str) -> Result<Vec<MergeRequestOverview>, String>;
     /// Dispara, roda de novo ou cancela um job.
     async fn run_job(&self, access: &IntegrationAccess, project: &str, job_id: u64, action: JobAction) -> Result<(), String>;
     /// Pipeline nova na branch.
     async fn start_pipeline(&self, access: &IntegrationAccess, project: &str, branch: &str) -> Result<(), String>;
-    /// Troca o título do MR (é pelo título que o GitLab 14 marca e desmarca o rascunho).
-    async fn set_title(&self, access: &IntegrationAccess, project: &str, iid: u64, title: &str) -> Result<(), String>;
+    /// Marca ou desmarca o rascunho (no GitLab 14 pelo título, que vem junto; no GitHub, pelo estado do pull request).
+    async fn set_draft(&self, access: &IntegrationAccess, project: &str, iid: u64, title: &str, draft: bool) -> Result<(), String>;
     /// Fecha o MR sem merge (a branch fica).
     async fn close(&self, access: &IntegrationAccess, project: &str, iid: u64) -> Result<(), String>;
 }

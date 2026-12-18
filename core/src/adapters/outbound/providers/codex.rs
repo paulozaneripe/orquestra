@@ -41,15 +41,15 @@ const WITHOUT_ULTRA: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 /// Para títulos e tarefas curtas: a linha Luna, a mais leve.
 const UTILITY_FAMILIES: &[&str] = &["GPT Luna"];
 /// O Codex oferece as próprias ferramentas (terminal, arquivos); o pedido roda numa pasta vazia, então elas não têm o que
-/// fazer. As do Orquestra (GitLab e YouTrack) chegam pelo servidor MCP, quando a resposta as recebe.
+/// fazer. As do Orquestra (GitLab, GitHub e YouTrack) chegam pelo servidor MCP, quando a resposta as recebe.
 const NO_TOOLS_NOTE_PT_BR: &str = "Não há arquivos nem terminal neste ambiente: responda só com texto.";
 const NO_TOOLS_NOTE_EN: &str = "There are no files or terminal in this environment: reply with text only.";
 const ORQUESTRA_TOOLS_NOTE_PT_BR: &str = "O terminal e os arquivos estão numa pasta de trabalho do Orquestra; cada comando e cada \
 edição passa pela regra do Orquestra e pode esperar a aprovação do usuário. Se uma ação for recusada, não insista: siga sem ela. \
-Para o GitLab e o YouTrack, use as ferramentas do servidor orquestra quando o pedido precisar delas.";
+Para o GitLab, o GitHub e o YouTrack, use as ferramentas do servidor orquestra quando o pedido precisar delas.";
 const ORQUESTRA_TOOLS_NOTE_EN: &str = "The terminal and the files are in an Orquestra working folder; every command and every \
 edit goes through the Orquestra rule and may wait for the user's approval. If an action is declined, do not insist: carry on without it. \
-For GitLab and YouTrack, use the tools of the orquestra server when the request needs them.";
+For GitLab, GitHub and YouTrack, use the tools of the orquestra server when the request needs them.";
 /// Pasta do Codex dentro da pasta de dados do Orquestra.
 const CODEX_HOME_FOLDER: &str = "codex";
 /// Login do Codex dentro da pasta dele.

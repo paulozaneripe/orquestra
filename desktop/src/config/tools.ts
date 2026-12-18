@@ -1,10 +1,15 @@
 import type { MantineColor } from '@mantine/core';
 
-import type { IntegrationKind, ToolAccess, ToolActivity, ToolCallStatus, ToolFamily } from '../core/types';
+import type { CodeHost, IntegrationKind, ToolAccess, ToolActivity, ToolCallStatus, ToolFamily } from '../core/types';
 import { messages } from '../i18n';
 
 /** Nome de cada integração na tela (nomes de produto: iguais em todos os idiomas). */
-export const INTEGRATION_LABEL: Record<IntegrationKind, string> = { gitlab: 'GitLab', youtrack: 'YouTrack' };
+export const INTEGRATION_LABEL: Record<IntegrationKind, string> = { gitlab: 'GitLab', github: 'GitHub', youtrack: 'YouTrack' };
+
+/** Hosts de código, na ordem da tela (espelha `IntegrationKind::CODE_HOSTS` do núcleo). */
+export const CODE_HOSTS: CodeHost[] = ['gitlab', 'github'];
+
+export const isCodeHost = (kind: IntegrationKind): kind is CodeHost => (CODE_HOSTS as IntegrationKind[]).includes(kind);
 
 /** Nome de cada grupo de ferramentas na tela, no idioma em uso. */
 export function toolFamilyLabel(family: ToolFamily): string {

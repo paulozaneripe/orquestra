@@ -6,11 +6,12 @@ import { coreClient } from '../../core/coreClient';
 import { useRepositoryStore } from '../../stores/useRepositoryStore';
 import { notifyError } from '../../utils/notify';
 import { messages, useMessages } from '../../i18n';
+import { CodeHostGlyph } from '../atoms/ServiceIcons';
 
 /** Altura máxima da lista: com muitos repositórios ela rola sozinha e os botões da tela continuam à vista. */
 const REPOSITORY_LIST_MAX_HEIGHT = 280;
 
-/** Pastas raiz onde o núcleo procura os repositórios e o que ele achou, com o projeto do GitLab de cada um. */
+/** Pastas raiz onde o núcleo procura os repositórios e o que ele achou, com o projeto do GitLab ou do GitHub de cada um. */
 export function RepositoryRoots() {
   const overview = useRepositoryStore((s) => s.overview);
   const isScanning = useRepositoryStore((s) => s.isScanning);
@@ -93,7 +94,7 @@ export function RepositoryRoots() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t.columns.repository}</Table.Th>
-                <Table.Th>{t.columns.gitlabProject}</Table.Th>
+                <Table.Th>{t.columns.project}</Table.Th>
                 <Table.Th>{t.columns.folder}</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -102,10 +103,15 @@ export function RepositoryRoots() {
                 <Table.Tr key={repository.path}>
                   <Table.Td fw={500}>{repository.name}</Table.Td>
                   <Table.Td>
-                    {repository.gitlabProject ?? (
+                    {repository.project ? (
+                      <Group gap={6} wrap="nowrap">
+                        {repository.codeHost && <CodeHostGlyph kind={repository.codeHost} />}
+                        <Text size="sm">{repository.project}</Text>
+                      </Group>
+                    ) : (
                       <Tooltip label={repository.remoteUrl ?? t.noRemote}>
                         <Badge size="xs" color="gray" variant="light">
-                          {t.outsideGitlab}
+                          {t.outsideCodeHosts}
                         </Badge>
                       </Tooltip>
                     )}

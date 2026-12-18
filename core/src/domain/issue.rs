@@ -7,8 +7,8 @@ use serde::Serialize;
 pub const MAX_ISSUE_LOOKUPS: usize = 3;
 /// Comentário que aciona, na empresa, a revisão dos MRs da tarefa por IA.
 pub const DEV_IA_REVIEW_COMMAND: &str = "/dev-ia-review";
-/// Trecho de um link de merge request do GitLab (`.../-/merge_requests/203`).
-const MERGE_REQUEST_LINK: &str = "/merge_requests/";
+/// Trechos de um link de merge request do GitLab (`.../-/merge_requests/203`) e de pull request do GitHub (`.../pull/12`).
+const MERGE_REQUEST_LINKS: [&str; 2] = ["/merge_requests/", "/pull/"];
 
 /// Papel do campo na ficha: os quatro principais viram destaque, o resto entra na lista de campos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -80,11 +80,11 @@ impl IssueDetails {
     }
 }
 
-/// A linha tem um link de MR (`merge_requests/<número>`) e a chave da tarefa.
+/// A linha tem um link de MR (`merge_requests/<número>` ou `pull/<número>`) e a chave da tarefa.
 fn cites_merge_request_of(line: &str, key: &str) -> bool {
-    let has_merge_request = line
-        .match_indices(MERGE_REQUEST_LINK)
-        .any(|(start, found)| line[start + found.len()..].starts_with(|c: char| c.is_ascii_digit()));
+    let has_merge_request = MERGE_REQUEST_LINKS.iter().any(|link| {
+        line.match_indices(link).any(|(start, found)| line[start + found.len()..].starts_with(|c: char| c.is_ascii_digit()))
+    });
     has_merge_request && find_issue_keys([line]).iter().any(|found| found == key)
 }
 
@@ -165,6 +165,7 @@ mod tests {
         assert!(!issue(&["* [x | CLOUD-99](https://gitlab/x/-/merge_requests/1)"]).can_request_review(), "MR de outra tarefa");
         assert!(!issue(&["| CLOUD-1234 | [commit](https://gitlab/x/-/commit/7b59) |"]).can_request_review(), "commit não é MR");
         assert!(!issue(&["CLOUD-1234 em https://gitlab/x/-/merge_requests/"]).can_request_review(), "link sem o número");
+        assert!(issue(&["* [site | CLOUD-1234](https://github.com/ana/site/pull/12)"]).can_request_review(), "pull request do GitHub");
         assert!(!issue(&[]).can_request_review());
     }
 

@@ -41,7 +41,9 @@ const stageIcon = (stage: PipelineStage): Icon =>
 
 interface PipelineStagesProps {
   stages: PipelineStage[];
-  /** Job com comando esperando o GitLab. */
+  /** GitLab ou GitHub, onde os jobs rodam. */
+  host: string;
+  /** Job com comando esperando o host. */
   pendingJobId: number | null;
   /** Outro comando em andamento: os botões esperam. */
   isBusy: boolean;
@@ -53,7 +55,7 @@ interface PipelineStagesProps {
  * maior, com anel. O clique abre o menu do estágio: os jobs, o estado de cada um e a ação que cabe (rodar, rodar de novo
  * ou cancelar), que só roda no segundo clique.
  */
-export function PipelineStages({ stages, pendingJobId, isBusy, onRunJob }: PipelineStagesProps) {
+export function PipelineStages({ stages, host, pendingJobId, isBusy, onRunJob }: PipelineStagesProps) {
   return (
     <div className={classes.trail} data-testid="pipeline-stages">
       {stages.map((stage, index) => {
@@ -82,7 +84,7 @@ export function PipelineStages({ stages, pendingJobId, isBusy, onRunJob }: Pipel
                 </UnstyledButton>
               </Popover.Target>
               <Popover.Dropdown p="sm" data-testid={`pipeline-stage-menu-${stage.name}`}>
-                <StageMenu stage={stage} pendingJobId={pendingJobId} isBusy={isBusy} onRunJob={onRunJob} />
+                <StageMenu stage={stage} host={host} pendingJobId={pendingJobId} isBusy={isBusy} onRunJob={onRunJob} />
               </Popover.Dropdown>
             </Popover>
           </Fragment>
@@ -92,7 +94,7 @@ export function PipelineStages({ stages, pendingJobId, isBusy, onRunJob }: Pipel
   );
 }
 
-function StageMenu({ stage, pendingJobId, isBusy, onRunJob }: Omit<PipelineStagesProps, 'stages'> & { stage: PipelineStage }) {
+function StageMenu({ stage, host, pendingJobId, isBusy, onRunJob }: Omit<PipelineStagesProps, 'stages'> & { stage: PipelineStage }) {
   const m = useMessages().panels.pipeline;
   const hasActions = stage.jobs.some((job) => job.action);
   return (
@@ -136,7 +138,7 @@ function StageMenu({ stage, pendingJobId, isBusy, onRunJob }: Omit<PipelineStage
         );
       })}
       <Text size="xs" c="dimmed">
-        {hasActions ? m.runsWithToken : m.readOnly}
+        {hasActions ? m.runsWithToken(host) : m.readOnly}
       </Text>
     </Stack>
   );

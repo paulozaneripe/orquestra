@@ -1,5 +1,5 @@
-//! Configuração inicial (passo a passo): quem usa o Orquestra, perfil git dos agentes, pastas dos repositórios (opcional),
-//! integrações MCP e provedores de LLM.
+//! Configuração inicial (passo a passo): quem usa o Orquestra, integrações (YouTrack e o GitLab e/ou o GitHub), perfil git
+//! dos agentes (uma chave SSH por host de código conectado), pastas dos repositórios (opcional) e provedores de LLM.
 //! Tudo aqui é público ao renderer; segredos (tokens das integrações) ficam no cofre do sistema e nunca neste estado.
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -8,16 +8,18 @@ use crate::domain::agent::normalize_hex_color;
 use crate::domain::locale::{locale, tr, Locale};
 
 
-/// Etapas do passo a passo, na ordem obrigatória. Os valores serializados são contrato: não renomear.
+/// Etapas do passo a passo, na ordem obrigatória (a mesma da declaração). Os valores serializados são contrato: não
+/// renomear.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SetupStep {
     /// Quem usa o Orquestra: nome (obrigatório) e cor do avatar. Configurações gravadas antes de a etapa existir voltam só a ela.
     Profile,
+    /// YouTrack e pelo menos um host de código (GitLab ou GitHub): o Git pede uma chave SSH para cada um conectado.
+    Integrations,
     Git,
     /// Opcional: dá para pular e indicar as pastas depois, nas configurações.
     Repositories,
-    Integrations,
     Providers,
     Done,
 }
@@ -75,30 +77,50 @@ pub struct GpgSigning {
     pub program: String,
 }
 
+/// Chave SSH dos agentes num host de código: testada nele na configuração e usada no clone, no fetch e no push.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostSshKey {
+    /// GitLab ou GitHub (a integração de onde vem o host).
+    pub kind: IntegrationKind,
+    /// Host SSH (sem esquema), tirado da URL da integração: `gitlab.empresa.com`, `github.com`.
+    pub host: String,
+    pub public_key_path: String,
+}
+
+impl HostSshKey {
+    /// Chave privada correspondente (mesmo caminho sem `.pub`). O Orquestra nunca lê o conteúdo dela.
+    pub fn private_key_path(&self) -> String {
+        private_key_path_of(&self.public_key_path)
+    }
+}
+
 /// Identidade git própria do Orquestra: aplicada apenas nos comandos dos agentes, sem alterar o ~/.gitconfig.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitProfile {
     pub user_name: String,
     pub user_email: String,
-    /// Host do GitLab (sem esquema), usado no teste SSH e como sugestão da URL da integração.
-    pub gitlab_host: String,
-    pub ssh_public_key_path: String,
+    /// Uma chave por host de código conectado. Perfis gravados antes (com uma chave só, do GitLab) carregam sem chaves e
+    /// voltam à etapa do Git para escolhê-las.
+    #[serde(default)]
+    pub ssh_keys: Vec<HostSshKey>,
     pub signing: Option<GpgSigning>,
     pub verified_at: DateTime<Utc>,
 }
 
 impl GitProfile {
-    /// Chave privada correspondente (mesmo caminho sem `.pub`). O Orquestra nunca lê o conteúdo dela.
-    pub fn ssh_private_key_path(&self) -> String {
-        private_key_path_of(&self.ssh_public_key_path)
+    pub fn ssh_key(&self, kind: IntegrationKind) -> Option<&HostSshKey> {
+        self.ssh_keys.iter().find(|key| key.kind == kind)
     }
 
-    /// Valor de `GIT_SSH_COMMAND` para o fetch e o push dos agentes: força a chave escolhida, como no teste da
-    /// configuração, e não pergunta nada (`BatchMode`). `ssh_program` é o mesmo cliente SSH do teste.
+    /// Valor de `GIT_SSH_COMMAND` para o clone, o fetch e o push dos agentes: só as chaves escolhidas (a de cada host),
+    /// como no teste da configuração, e sem perguntar nada (`BatchMode`). O ssh oferece as chaves na ordem e o host aceita
+    /// a que está cadastrada nele. `ssh_program` é o mesmo cliente SSH do teste.
     pub fn git_ssh_command(&self, ssh_program: &str) -> String {
-        let key = self.ssh_private_key_path().replace('\\', "/");
-        format!("\"{}\" -i \"{key}\" -o IdentitiesOnly=yes -o BatchMode=yes", ssh_program.replace('\\', "/"))
+        let keys: Vec<String> =
+            self.ssh_keys.iter().map(|key| format!("-i \"{}\"", key.private_key_path().replace('\\', "/"))).collect();
+        format!("\"{}\" {} -o IdentitiesOnly=yes -o BatchMode=yes", ssh_program.replace('\\', "/"), keys.join(" "))
     }
 
     /// Configurações que valem nos comandos git dos agentes: identidade e assinatura deste perfil, por cima do
@@ -139,22 +161,30 @@ pub fn private_key_path_of(public_key_path: &str) -> String {
     public_key_path.strip_suffix(".pub").unwrap_or(public_key_path).to_string()
 }
 
-/// Integrações MCP obrigatórias no passo a passo. Os valores serializados são contrato: não renomear.
+/// Integrações do passo a passo: o YouTrack e os hosts de código (GitLab e GitHub, pelo menos um). Os valores serializados
+/// são contrato: não renomear.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum IntegrationKind {
     Gitlab,
+    Github,
     Youtrack,
 }
 
 impl IntegrationKind {
-    pub const REQUIRED: [IntegrationKind; 2] = [IntegrationKind::Gitlab, IntegrationKind::Youtrack];
+    /// Hosts de código: o passo a passo pede pelo menos um, e cada um conectado precisa da sua chave SSH.
+    pub const CODE_HOSTS: [IntegrationKind; 2] = [IntegrationKind::Gitlab, IntegrationKind::Github];
 
     pub fn label(self) -> &'static str {
         match self {
             IntegrationKind::Gitlab => "GitLab",
+            IntegrationKind::Github => "GitHub",
             IntegrationKind::Youtrack => "YouTrack",
         }
+    }
+
+    pub fn is_code_host(self) -> bool {
+        Self::CODE_HOSTS.contains(&self)
     }
 
     /// Prefixo das ferramentas da integração no servidor MCP do Orquestra (`youtrack_search_issues`), que é o nome visto
@@ -162,6 +192,7 @@ impl IntegrationKind {
     pub fn tool_prefix(self) -> &'static str {
         match self {
             IntegrationKind::Gitlab => "gitlab",
+            IntegrationKind::Github => "github",
             IntegrationKind::Youtrack => "youtrack",
         }
     }
@@ -170,9 +201,34 @@ impl IntegrationKind {
     pub fn secret_name(self) -> &'static str {
         match self {
             IntegrationKind::Gitlab => "integration:gitlab",
+            IntegrationKind::Github => "integration:github",
             IntegrationKind::Youtrack => "integration:youtrack",
         }
     }
+}
+
+/// API REST do GitHub: a do github.com fica em api.github.com; a do Enterprise Server, em `/api/v3` do próprio servidor.
+pub fn github_api_url(base_url: &str) -> String {
+    let base = base_url.trim_end_matches('/');
+    if is_github_com(base) {
+        "https://api.github.com".to_string()
+    } else {
+        format!("{base}/api/v3")
+    }
+}
+
+/// API GraphQL do GitHub (rascunho de PR e conversas resolvidas só existem nela).
+pub fn github_graphql_url(base_url: &str) -> String {
+    let base = base_url.trim_end_matches('/');
+    if is_github_com(base) {
+        "https://api.github.com/graphql".to_string()
+    } else {
+        format!("{base}/api/graphql")
+    }
+}
+
+fn is_github_com(base_url: &str) -> bool {
+    normalize_host(base_url).is_ok_and(|host| host == "github.com" || host == "www.github.com")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,18 +281,29 @@ impl SetupState {
         self.user.is_some()
     }
 
+    /// Perfil git com uma chave SSH para cada host de código conectado (conectar outro depois pede a chave dele).
     pub fn is_git_done(&self) -> bool {
-        self.git.is_some()
+        self.git.as_ref().is_some_and(|git| self.connected_code_hosts().iter().all(|kind| git.ssh_key(*kind).is_some()))
     }
 
-    /// Etapa opcional: vale concluída quando o usuário seguiu (com ou sem pastas) ou já indicou pastas. Configurações
-    /// gravadas antes de a etapa existir já passaram dela (têm integrações) e não voltam a ela.
+    /// Etapa opcional: vale concluída quando o usuário seguiu (com ou sem pastas) ou já indicou pastas.
     pub fn is_repositories_done(&self) -> bool {
-        self.repositories_step_done || !self.repository_roots.is_empty() || !self.integrations.is_empty()
+        self.repositories_step_done || !self.repository_roots.is_empty()
     }
 
+    /// YouTrack e pelo menos um host de código.
     pub fn is_integrations_done(&self) -> bool {
-        IntegrationKind::REQUIRED.iter().all(|kind| self.integration(*kind).is_some())
+        self.integration(IntegrationKind::Youtrack).is_some() && !self.connected_code_hosts().is_empty()
+    }
+
+    /// GitLab e GitHub conectados, nessa ordem.
+    pub fn connected_code_hosts(&self) -> Vec<IntegrationKind> {
+        IntegrationKind::CODE_HOSTS.into_iter().filter(|kind| self.integration(*kind).is_some()).collect()
+    }
+
+    /// Host SSH de um host de código conectado (o da URL da integração).
+    pub fn ssh_host(&self, kind: IntegrationKind) -> Option<String> {
+        self.integration(kind).and_then(|connection| normalize_host(&connection.base_url).ok())
     }
 
     pub fn is_providers_done(&self) -> bool {
@@ -247,12 +314,12 @@ impl SetupState {
     pub fn current_step(&self) -> SetupStep {
         if !self.is_profile_done() {
             SetupStep::Profile
+        } else if !self.is_integrations_done() {
+            SetupStep::Integrations
         } else if !self.is_git_done() {
             SetupStep::Git
         } else if !self.is_repositories_done() {
             SetupStep::Repositories
-        } else if !self.is_integrations_done() {
-            SetupStep::Integrations
         } else if !self.is_providers_done() {
             SetupStep::Providers
         } else {
@@ -307,8 +374,8 @@ pub fn normalize_host(input: &str) -> Result<String, String> {
         Ok(host)
     } else {
         Err(tr(
-            "Informe o endereço do GitLab, por exemplo gitlab.suaempresa.com.br.",
-            "Enter the GitLab address, for example gitlab.yourcompany.com.",
+            "Informe o endereço do servidor, por exemplo gitlab.suaempresa.com.br.",
+            "Enter the server address, for example gitlab.yourcompany.com.",
         )
         .into())
     }
@@ -350,11 +417,14 @@ mod tests {
         GitProfile {
             user_name: "Ana".into(),
             user_email: "ana@empresa.com".into(),
-            gitlab_host: "gitlab.empresa.com".into(),
-            ssh_public_key_path: "C:/Users/ana/.ssh/id_ed25519.pub".into(),
+            ssh_keys: vec![key(IntegrationKind::Gitlab, "gitlab.empresa.com", "C:/Users/ana/.ssh/id_ed25519.pub")],
             signing,
             verified_at: Utc::now(),
         }
+    }
+
+    fn key(kind: IntegrationKind, host: &str, public_key_path: &str) -> HostSshKey {
+        HostSshKey { kind, host: host.into(), public_key_path: public_key_path.into() }
     }
 
     fn user() -> Option<UserProfile> {
@@ -370,20 +440,30 @@ mod tests {
         let mut state = SetupState::default();
         assert_eq!(state.current_step(), SetupStep::Profile);
         state.user = user();
-        assert_eq!(state.current_step(), SetupStep::Git);
-
-        state.git = Some(profile(None));
-        assert_eq!(state.current_step(), SetupStep::Repositories);
-        state.repositories_step_done = true;
-        assert_eq!(state.current_step(), SetupStep::Integrations, "pular as pastas também conclui a etapa");
-
-        state.upsert_integration(connection(IntegrationKind::Gitlab));
-        assert_eq!(state.current_step(), SetupStep::Integrations, "YouTrack também é obrigatório");
+        assert_eq!(state.current_step(), SetupStep::Integrations);
 
         state.upsert_integration(connection(IntegrationKind::Youtrack));
-        assert_eq!(state.current_step(), SetupStep::Providers);
+        assert_eq!(state.current_step(), SetupStep::Integrations, "pelo menos um host de código é obrigatório");
+        state.upsert_integration(connection(IntegrationKind::Github));
+        assert_eq!(state.current_step(), SetupStep::Git, "o GitHub sozinho basta");
+
+        state.git = Some(profile(None));
+        assert_eq!(state.current_step(), SetupStep::Git, "falta a chave do GitHub");
+        state.git.as_mut().unwrap().ssh_keys.push(key(IntegrationKind::Github, "github.com", "C:/k/github.pub"));
+        assert_eq!(state.current_step(), SetupStep::Repositories);
+        state.repositories_step_done = true;
+        assert_eq!(state.current_step(), SetupStep::Providers, "pular as pastas também conclui a etapa");
 
         state.upsert_provider(ProviderCredential { provider_id: "anthropic".into(), verified_at: Utc::now() });
+        assert_eq!(state.current_step(), SetupStep::Done);
+
+        // Conectar o GitLab depois pede a chave dele de novo (a do perfil serve: está cadastrada para o GitLab).
+        state.git.as_mut().unwrap().ssh_keys.retain(|key| key.kind == IntegrationKind::Github);
+        state.upsert_integration(connection(IntegrationKind::Gitlab));
+        assert_eq!(state.current_step(), SetupStep::Git);
+        assert_eq!(state.connected_code_hosts(), [IntegrationKind::Gitlab, IntegrationKind::Github]);
+        state.git = Some(profile(None));
+        state.git.as_mut().unwrap().ssh_keys.push(key(IntegrationKind::Github, "github.com", "C:/k/github.pub"));
         assert_eq!(state.current_step(), SetupStep::Done);
 
         // O único LLM era de um provedor que saiu do app: volta à etapa de provedores.
@@ -393,13 +473,18 @@ mod tests {
     }
 
     #[test]
-    fn configurations_from_before_the_repositories_step_do_not_return_to_it() {
-        let mut state = SetupState { user: user(), git: Some(profile(None)), ..SetupState::default() };
-        state.upsert_integration(connection(IntegrationKind::Gitlab));
-        assert_eq!(state.current_step(), SetupStep::Integrations);
-        let with_roots =
-            SetupState { user: user(), git: Some(profile(None)), repository_roots: vec!["C:/repos".into()], ..SetupState::default() };
-        assert_eq!(with_roots.current_step(), SetupStep::Integrations);
+    fn a_git_profile_saved_with_a_single_key_loads_without_keys() {
+        let old = r#"{"userName":"Ana","userEmail":"ana@x.com","gitlabHost":"gitlab.x.com","sshPublicKeyPath":"C:/k/id.pub","signing":null,"verifiedAt":"2026-12-01T10:00:00Z"}"#;
+        let profile: GitProfile = serde_json::from_str(old).unwrap();
+        assert!(profile.ssh_keys.is_empty());
+    }
+
+    #[test]
+    fn github_api_is_on_api_github_com_or_under_the_enterprise_server() {
+        assert_eq!(github_api_url("https://github.com"), "https://api.github.com");
+        assert_eq!(github_api_url("https://github.empresa.com/"), "https://github.empresa.com/api/v3");
+        assert_eq!(github_graphql_url("https://github.com"), "https://api.github.com/graphql");
+        assert_eq!(github_graphql_url("https://github.empresa.com"), "https://github.empresa.com/api/graphql");
     }
 
     #[test]
@@ -426,12 +511,13 @@ mod tests {
     }
 
     #[test]
-    fn ssh_command_forces_the_chosen_key() {
+    fn ssh_command_forces_the_chosen_keys() {
         let mut windows_path = profile(None);
-        windows_path.ssh_public_key_path = r"C:\Users\ana\.ssh\id_ed25519.pub".into();
+        windows_path.ssh_keys[0].public_key_path = r"C:\Users\ana\.ssh\id_ed25519.pub".into();
+        windows_path.ssh_keys.push(key(IntegrationKind::Github, "github.com", r"C:\Users\ana\.ssh\github.pub"));
         assert_eq!(
             windows_path.git_ssh_command(r"C:\Windows\System32\OpenSSH\ssh.exe"),
-            r#""C:/Windows/System32/OpenSSH/ssh.exe" -i "C:/Users/ana/.ssh/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes"#
+            r#""C:/Windows/System32/OpenSSH/ssh.exe" -i "C:/Users/ana/.ssh/id_ed25519" -i "C:/Users/ana/.ssh/github" -o IdentitiesOnly=yes -o BatchMode=yes"#
         );
     }
 
@@ -448,7 +534,7 @@ mod tests {
 
     #[test]
     fn private_key_path_drops_pub_suffix() {
-        assert_eq!(profile(None).ssh_private_key_path(), "C:/Users/ana/.ssh/id_ed25519");
+        assert_eq!(profile(None).ssh_keys[0].private_key_path(), "C:/Users/ana/.ssh/id_ed25519");
         assert_eq!(private_key_path_of("id_rsa"), "id_rsa");
     }
 

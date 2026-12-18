@@ -1476,6 +1476,10 @@ mod tests {
 
     #[async_trait::async_trait]
     impl crate::application::ports::MergeRequestTracker for GitlabWithoutMergeRequest {
+        fn kind(&self) -> crate::domain::setup::IntegrationKind {
+            crate::domain::setup::IntegrationKind::Gitlab
+        }
+
         async fn merge_requests(
             &self,
             _: &crate::application::ports::IntegrationAccess,
@@ -1487,6 +1491,7 @@ mod tests {
             }
             Ok(vec![crate::domain::merge_request::MergeRequestOverview {
                 project: project.into(),
+                code_host: crate::domain::setup::IntegrationKind::Gitlab,
                 iid: 1,
                 title: "Entrega".into(),
                 url: String::new(),
@@ -1511,7 +1516,14 @@ mod tests {
             Ok(())
         }
 
-        async fn set_title(&self, _: &crate::application::ports::IntegrationAccess, _: &str, _: u64, _: &str) -> Result<(), String> {
+        async fn set_draft(
+            &self,
+            _: &crate::application::ports::IntegrationAccess,
+            _: &str,
+            _: u64,
+            _: &str,
+            _: bool,
+        ) -> Result<(), String> {
             Ok(())
         }
 
@@ -1533,7 +1545,8 @@ mod tests {
         let repositories = Arc::new(RepositoryService::new(Arc::new(Settings::default()), workspace.clone()));
         repositories.set_roots(&[root.display().to_string()]).await.unwrap();
         let gitlab = Arc::new(GitlabWithoutMergeRequest::default());
-        let merge_requests = Arc::new(MergeRequestService::new(Arc::new(SqliteConversationRepository::open_in_memory()), gitlab.clone(), gitlab.clone()));
+        let conversations = Arc::new(SqliteConversationRepository::open_in_memory());
+        let merge_requests = Arc::new(MergeRequestService::new(conversations, gitlab.clone(), vec![gitlab.clone()]));
         let service = queue_service().with_repositories(repositories).with_merge_requests(merge_requests);
         service.agents.set_models("planner", vec![judge("planeja")]).unwrap();
         for id in ["developer", "tester", "reviewer", "publisher"] {
@@ -1671,7 +1684,7 @@ mod tests {
         let gitlab = Arc::new(GitlabWithoutMergeRequest::default());
         gitlab.opened.store(true, std::sync::atomic::Ordering::SeqCst);
         let conversations = Arc::new(SqliteConversationRepository::open_in_memory());
-        let merge_requests = Arc::new(MergeRequestService::new(conversations, gitlab.clone(), gitlab));
+        let merge_requests = Arc::new(MergeRequestService::new(conversations, gitlab.clone(), vec![gitlab]));
         let service = queue_service().with_repositories(repositories).with_merge_requests(merge_requests);
         service.agents.set_models("planner", vec![judge("planeja")]).unwrap();
         for id in ["developer", "tester", "reviewer", "publisher"] {
@@ -1740,7 +1753,7 @@ mod tests {
         let gitlab = Arc::new(GitlabWithoutMergeRequest::default());
         gitlab.opened.store(true, std::sync::atomic::Ordering::SeqCst);
         let conversations = Arc::new(SqliteConversationRepository::open_in_memory());
-        let merge_requests = Arc::new(MergeRequestService::new(conversations, gitlab.clone(), gitlab));
+        let merge_requests = Arc::new(MergeRequestService::new(conversations, gitlab.clone(), vec![gitlab]));
         let service = queue_service().with_repositories(repositories).with_merge_requests(merge_requests);
         service.agents.set_models("planner", vec![judge("planeja")]).unwrap();
         for id in ["developer", "tester", "reviewer", "publisher"] {

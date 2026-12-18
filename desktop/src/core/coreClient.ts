@@ -24,6 +24,7 @@ import type {
   CoreStatus,
   EffortScaleLevel,
   GitEnvironment,
+  CodeHost,
   IntegrationKind,
   JobAction,
   McpServerDraft,
@@ -183,7 +184,7 @@ export const coreClient = {
 
   setupStatus: () => invoke<SetupStatus>('setup.status'),
   detectGit: () => invoke<GitEnvironment>('setup.detectGit'),
-  testSsh: (gitlabHost: string, sshPublicKeyPath: string) => invoke<SshCheck>('setup.testSsh', { gitlabHost, sshPublicKeyPath }),
+  testSsh: (kind: CodeHost, sshPublicKeyPath: string) => invoke<SshCheck>('setup.testSsh', { kind, sshPublicKeyPath }),
   /** Nome de quem usa o Orquestra e a cor do avatar (etapa 1; a cor também muda pela barra lateral). */
   saveUserProfile: (name: string, avatarColor: string) => invoke<SetupStatus>('setup.saveUserProfile', { name, avatarColor }),
   saveGitProfile: (params: SaveGitProfileParams) => invoke<SetupStatus>('setup.saveGitProfile', params),

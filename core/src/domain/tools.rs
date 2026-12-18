@@ -54,6 +54,7 @@ pub enum ToolFamily {
     Terminal,
     Git,
     Gitlab,
+    Github,
     Youtrack,
     /// O Chrome do usuário, pela extensão Claude in Chrome (Testador com Claude).
     Browser,
@@ -64,11 +65,12 @@ pub enum ToolFamily {
 }
 
 impl ToolFamily {
-    pub const ALL: [ToolFamily; 8] = [
+    pub const ALL: [ToolFamily; 9] = [
         ToolFamily::Files,
         ToolFamily::Terminal,
         ToolFamily::Git,
         ToolFamily::Gitlab,
+        ToolFamily::Github,
         ToolFamily::Youtrack,
         ToolFamily::Browser,
         ToolFamily::Mcp,
@@ -82,6 +84,7 @@ impl ToolFamily {
             ToolFamily::Terminal => "terminal",
             ToolFamily::Git => "git",
             ToolFamily::Gitlab => "gitlab",
+            ToolFamily::Github => "github",
             ToolFamily::Youtrack => "youtrack",
             ToolFamily::Browser => "browser",
             ToolFamily::Mcp => "mcp",
@@ -98,6 +101,7 @@ impl From<IntegrationKind> for ToolFamily {
     fn from(kind: IntegrationKind) -> Self {
         match kind {
             IntegrationKind::Gitlab => ToolFamily::Gitlab,
+            IntegrationKind::Github => ToolFamily::Github,
             IntegrationKind::Youtrack => ToolFamily::Youtrack,
         }
     }

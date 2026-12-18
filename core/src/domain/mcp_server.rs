@@ -11,7 +11,7 @@ use crate::domain::tools::ToolAccess;
 
 /// Prefixos das integrações embutidas e das ferramentas do próprio Orquestra: um servidor personalizado não pode usá-los
 /// (o nome oferecido seria ambíguo).
-const RESERVED_PREFIXES: [&str; 3] = ["gitlab", "youtrack", "orquestra"];
+const RESERVED_PREFIXES: [&str; 4] = ["gitlab", "github", "youtrack", "orquestra"];
 /// O nome oferecido às CLIs é `mcp__orquestra__{prefixo}_{ferramenta}` e os provedores limitam o nome a 64 caracteres.
 const PREFIX_MAX_CHARS: usize = 12;
 /// Prefixo quando o nome não tem letras nem números.

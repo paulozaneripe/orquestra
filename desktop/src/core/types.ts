@@ -457,6 +457,8 @@ export type PipelineSignal = 'running' | 'success' | 'failed';
 /** Um MR da conversa, como a aba MRs mostra (espelha domain/merge_request.rs). */
 export interface MergeRequestOverview {
   project: string;
+  /** GitLab (merge request, `!123`) ou GitHub (pull request, `#123`). */
+  codeHost: CodeHost;
   iid: number;
   title: string;
   url: string;
@@ -615,8 +617,18 @@ export interface SendReceipt {
 }
 
 /** Etapas do passo a passo obrigatório, na ordem (espelha domain/setup.rs). */
-export type SetupStep = 'profile' | 'git' | 'repositories' | 'integrations' | 'providers' | 'done';
-export type IntegrationKind = 'gitlab' | 'youtrack';
+export type SetupStep = 'profile' | 'integrations' | 'git' | 'repositories' | 'providers' | 'done';
+/** Hosts de código: pelo menos um conectado, cada um com a sua chave SSH. */
+export type CodeHost = 'gitlab' | 'github';
+export type IntegrationKind = CodeHost | 'youtrack';
+
+/** Chave SSH dos agentes num host de código conectado. */
+export interface HostSshKey {
+  kind: CodeHost;
+  /** Host SSH, tirado da URL da integração. */
+  host: string;
+  publicKeyPath: string;
+}
 
 export interface GpgSigning {
   keyId: string;
@@ -634,8 +646,7 @@ export interface UserProfile {
 export interface GitProfile {
   userName: string;
   userEmail: string;
-  gitlabHost: string;
-  sshPublicKeyPath: string;
+  sshKeys: HostSshKey[];
   signing: GpgSigning | null;
   verifiedAt: string;
 }
@@ -675,8 +686,9 @@ export interface LocalRepository {
   name: string;
   path: string;
   remoteUrl: string | null;
-  /** Projeto do GitLab do perfil git (grupo/projeto); null quando o remote é de outro servidor. */
-  gitlabProject: string | null;
+  /** Projeto no host de código (grupo/projeto); null quando o remote é de um servidor não conectado. */
+  project: string | null;
+  codeHost: CodeHost | null;
 }
 
 export interface RepositoryOverview {
@@ -722,8 +734,7 @@ export interface SetupConnectionCheck extends ConnectionCheck {
 export interface SaveGitProfileParams {
   userName: string;
   userEmail: string;
-  gitlabHost: string;
-  sshPublicKeyPath: string;
+  sshKeys: { kind: CodeHost; publicKeyPath: string }[];
   signingKeyId: string | null;
 }
 
@@ -767,7 +778,7 @@ export type CoreEvent =
 export type ToolAccess = 'read' | 'write' | 'edit' | 'command';
 
 /** Grupo da ferramenta (espelha domain/tools.rs). Valores do núcleo: não renomear. */
-export type ToolFamily = 'files' | 'terminal' | 'git' | 'gitlab' | 'youtrack' | 'browser' | 'mcp' | 'orquestra';
+export type ToolFamily = 'files' | 'terminal' | 'git' | 'gitlab' | 'github' | 'youtrack' | 'browser' | 'mcp' | 'orquestra';
 
 /** Parte da configuração que o chat livre mudou (espelha `ConfigurationArea` no núcleo). Valores do núcleo: não renomear. */
 export type ConfigurationArea = 'agents' | 'queues' | 'mcpServers';

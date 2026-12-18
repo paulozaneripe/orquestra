@@ -217,12 +217,17 @@ export const settings: typeof Source = {
     serverUrl: 'Server address',
     urlPlaceholders: {
       gitlab: 'https://gitlab.yourcompany.com',
+      github: 'https://github.com (or your GitHub Enterprise)',
       youtrack: 'https://youtrack.yourcompany.com',
     },
     guides: {
       gitlab: {
         secretLabel: 'Personal Access Token',
         hint: 'Create it in Preferences > Access Tokens with the api scope (the GitLab MCP uses the API for MRs, pipelines and comments).',
+      },
+      github: {
+        secretLabel: 'Personal Access Token',
+        hint: 'Create it in Settings > Developer settings > Personal access tokens: the classic one with the repo and workflow scopes, or a fine-grained one with Pull requests, Contents and Actions (read and write).',
       },
       youtrack: {
         secretLabel: 'Permanent token',
@@ -246,27 +251,28 @@ export const settings: typeof Source = {
     noPrivateKey: ' - no private key',
     userName: 'Commit name',
     userEmail: 'Commit email',
-    sshTitle: 'SSH key (required)',
-    sshDescription: 'Used by the agents to push. Only the .pub file is read; the private key never leaves your machine.',
-    gitlabHost: 'GitLab host',
-    gitlabHostPlaceholder: 'gitlab.yourcompany.com',
-    key: 'Key',
+    sshTitle: 'SSH keys (required)',
+    sshDescription:
+      'One for each connected code host, used by the agents to clone and push. Only the .pub file is read; the private key never leaves your machine.',
+    keyFor: (host: string) => `${host} key`,
+    noCodeHost: 'Connect GitLab or GitHub in the integrations to choose the SSH key.',
     selectKey: 'Select',
     noSshKeys: 'No key found in ~/.ssh',
-    noSshKeysHint: 'Create one with ssh-keygen -t ed25519, add the .pub to GitLab (Preferences > SSH Keys) and reopen this step.',
+    noSshKeysHint:
+      'Create one with ssh-keygen -t ed25519, add the .pub to GitLab (Preferences > SSH Keys) or GitHub (Settings > SSH and GPG keys) and reopen this step.',
     gpgTitle: 'GPG signing (optional)',
     gpgDescription: "Signs the agents' commits with your key.",
     gpgKey: 'GPG key',
     unsignedWarning:
-      'Without signing, commits do not show the Verified badge on GitLab and may be rejected by projects that require signed commits.',
+      'Without signing, commits do not show the Verified badge on GitLab and GitHub and may be rejected by projects that require signed commits.',
     noGpgKeys:
       'No GPG key found. Commits will be unsigned (no Verified badge and rejected by projects that require signing). To sign, create a key with gpg --full-generate-key and reopen this step.',
-    saved: 'Profile saved. The SSH connection to GitLab was confirmed.',
+    saved: 'Profile saved. The SSH connection to each host was confirmed.',
   },
   repositories: {
     title: 'Repository folders',
     description:
-      'The core looks for git repositories in these folders and links each one to its GitLab project through the remote. The agents work in an isolated copy (git worktree) in the hidden .orquestra folder, next to the repository, not in your folder; at the end the copy goes away and the branch stays.',
+      'The core looks for git repositories in these folders and links each one to its GitLab or GitHub project through the remote. The agents work in an isolated copy (git worktree) in the hidden .orquestra folder, next to the repository, not in your folder; at the end the copy goes away and the branch stays.',
     scanFailed: 'Failed to look for the repositories',
     pickFolderTitle: 'Folder with the project repositories',
     addFailed: 'Failed to add the folder',
@@ -279,11 +285,11 @@ export const settings: typeof Source = {
     noneFound: 'No git repository found in these folders (the search goes down to 4 levels).',
     columns: {
       repository: 'Repository',
-      gitlabProject: 'GitLab project',
+      project: 'Project',
       folder: 'Folder',
     },
     noRemote: 'No remote origin',
-    outsideGitlab: 'Outside GitLab',
+    outsideCodeHosts: 'Outside the connected GitLab and GitHub',
   },
   about: {
     tagline: 'Multi-LLM AI agent orchestrator for the desktop',
@@ -316,20 +322,22 @@ export const settings: typeof Source = {
         label: 'Git',
         description: 'Identity, SSH and GPG',
         title: "The agents' git identity",
-        intro: "Orquestra's own profile: applied only to the agents' commits and pushes, without changing your ~/.gitconfig.",
+        intro:
+          "Orquestra's own profile: applied only to the agents' commits and pushes, without changing your ~/.gitconfig. The SSH key is tested on each host connected in the previous step.",
       },
       repositories: {
         label: 'Repositories',
         description: 'Optional',
         title: 'Repository folder (Optional)',
         intro:
-          'Point to the folders where your projects are: Orquestra finds the git repositories in them and links each one to its GitLab project. The agents work in an isolated copy, in the hidden .orquestra folder next to the repository. You can set this later, in the settings.',
+          'Point to the folders where your projects are: Orquestra finds the git repositories in them and links each one to its GitLab or GitHub project. The agents work in an isolated copy, in the hidden .orquestra folder next to the repository. You can set this later, in the settings.',
       },
       integrations: {
         label: 'Integrations',
-        description: 'GitLab and YouTrack',
-        title: 'GitLab and YouTrack',
-        intro: 'Both are required. Each token is validated against the server API and stored in Windows Credential Manager.',
+        description: 'YouTrack and GitLab or GitHub',
+        title: 'YouTrack, GitLab and GitHub',
+        intro:
+          'YouTrack is required; GitLab and GitHub are optional, but at least one must be connected. Each token is validated against the server API and stored in Windows Credential Manager.',
       },
       providers: {
         label: 'LLM',
@@ -341,7 +349,7 @@ export const settings: typeof Source = {
     },
     summary: {
       title: 'All set',
-      description: 'The agents can now commit, push and access GitLab and YouTrack with your credentials.',
+      description: 'The agents can now commit, push and access the connected integrations with your credentials.',
       you: 'You',
       git: (name: string, email: string, host: string, signing: string) => `${name} <${email}> · SSH on ${host} · ${signing}`,
       gpg: (keyId: string) => `GPG ${keyId}`,

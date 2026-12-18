@@ -2,6 +2,8 @@
 //! As regras daqui não dependem do GitLab: o adaptador traz os dados, o domínio decide o que eles significam.
 use serde::{Deserialize, Serialize};
 
+use crate::domain::setup::IntegrationKind;
+
 /// Job que publica o snapshot (combinado com o usuário em 10/12: o job chamado `snapshot`).
 const SNAPSHOT_JOB: &str = "snapshot";
 /// Variável que o job de snapshot grava no artefato dotenv (`snapshot.env`).
@@ -264,8 +266,11 @@ pub fn draft_title(title: &str, draft: bool) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MergeRequestOverview {
-    /// Caminho do projeto no GitLab (`grupo/projeto`).
+    /// Caminho do projeto no host (`grupo/projeto`).
     pub project: String,
+    /// GitLab ou GitHub: a tela mostra o `!` ou o `#` e o nome do host.
+    pub code_host: IntegrationKind,
+    /// Número do MR (o `!123` do GitLab) ou do pull request (o `#123` do GitHub).
     pub iid: u64,
     pub title: String,
     pub url: String,
@@ -368,6 +373,7 @@ mod tests {
     fn merge_request(state: &str, pipelines: Vec<PipelineSummary>) -> MergeRequestOverview {
         MergeRequestOverview {
             project: "grupo/app".into(),
+            code_host: IntegrationKind::Gitlab,
             iid: 1,
             title: String::new(),
             url: String::new(),

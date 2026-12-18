@@ -219,12 +219,17 @@ export const settings = {
     serverUrl: 'Endereço do servidor',
     urlPlaceholders: {
       gitlab: 'https://gitlab.suaempresa.com.br',
+      github: 'https://github.com (ou o seu GitHub Enterprise)',
       youtrack: 'https://youtrack.suaempresa.com.br',
     },
     guides: {
       gitlab: {
         secretLabel: 'Personal Access Token',
         hint: 'Crie em Preferences > Access Tokens com o escopo api (o MCP do GitLab usa a API para MRs, pipelines e comentários).',
+      },
+      github: {
+        secretLabel: 'Personal Access Token',
+        hint: 'Crie em Settings > Developer settings > Personal access tokens: o clássico com os escopos repo e workflow, ou o fine-grained com Pull requests, Contents e Actions (leitura e escrita).',
       },
       youtrack: {
         secretLabel: 'Token permanente',
@@ -250,27 +255,28 @@ export const settings = {
     noPrivateKey: ' - sem chave privada',
     userName: 'Nome nos commits',
     userEmail: 'E-mail nos commits',
-    sshTitle: 'Chave SSH (obrigatória)',
-    sshDescription: 'Usada pelos agentes no push. Só o arquivo .pub é lido; a chave privada nunca sai da sua máquina.',
-    gitlabHost: 'Host do GitLab',
-    gitlabHostPlaceholder: 'gitlab.suaempresa.com.br',
-    key: 'Chave',
+    sshTitle: 'Chaves SSH (obrigatórias)',
+    sshDescription:
+      'Uma para cada host de código conectado, usada pelos agentes no clone e no push. Só o arquivo .pub é lido; a chave privada nunca sai da sua máquina.',
+    keyFor: (host: string) => `Chave do ${host}`,
+    noCodeHost: 'Conecte o GitLab ou o GitHub nas integrações para escolher a chave SSH.',
     selectKey: 'Selecione',
     noSshKeys: 'Nenhuma chave encontrada em ~/.ssh',
-    noSshKeysHint: 'Gere uma com ssh-keygen -t ed25519, cadastre o .pub no GitLab (Preferences > SSH Keys) e reabra esta etapa.',
+    noSshKeysHint:
+      'Gere uma com ssh-keygen -t ed25519, cadastre o .pub no GitLab (Preferences > SSH Keys) ou no GitHub (Settings > SSH and GPG keys) e reabra esta etapa.',
     gpgTitle: 'Assinatura GPG (opcional)',
     gpgDescription: 'Assina os commits dos agentes com a sua chave.',
     gpgKey: 'Chave GPG',
     unsignedWarning:
-      'Sem assinatura, os commits não exibem o selo Verified no GitLab e podem ser recusados por projetos que exigem commits assinados.',
+      'Sem assinatura, os commits não exibem o selo Verified no GitLab e no GitHub e podem ser recusados por projetos que exigem commits assinados.',
     noGpgKeys:
       'Nenhuma chave GPG encontrada. Os commits sairão sem assinatura (sem o selo Verified e recusados em projetos que exigem assinatura). Para assinar, gere uma chave com gpg --full-generate-key e reabra esta etapa.',
-    saved: 'Perfil salvo. A conexão SSH com o GitLab foi confirmada.',
+    saved: 'Perfil salvo. A conexão SSH com cada host foi confirmada.',
   },
   repositories: {
     title: 'Pastas dos repositórios',
     description:
-      'O núcleo procura os repositórios git nessas pastas e liga cada um ao projeto do GitLab pelo remote. Os agentes trabalham numa cópia isolada (git worktree) na pasta oculta .orquestra, ao lado do repositório, e não na sua pasta; no fim a cópia sai e a branch fica.',
+      'O núcleo procura os repositórios git nessas pastas e liga cada um ao projeto do GitLab ou do GitHub pelo remote. Os agentes trabalham numa cópia isolada (git worktree) na pasta oculta .orquestra, ao lado do repositório, e não na sua pasta; no fim a cópia sai e a branch fica.',
     scanFailed: 'Falha ao procurar os repositórios',
     pickFolderTitle: 'Pasta com os repositórios dos projetos',
     addFailed: 'Falha ao adicionar a pasta',
@@ -283,11 +289,11 @@ export const settings = {
     noneFound: 'Nenhum repositório git encontrado nessas pastas (a busca desce até 4 níveis).',
     columns: {
       repository: 'Repositório',
-      gitlabProject: 'Projeto do GitLab',
+      project: 'Projeto',
       folder: 'Pasta',
     },
     noRemote: 'Sem remote origin',
-    outsideGitlab: 'Fora do GitLab',
+    outsideCodeHosts: 'Fora do GitLab e do GitHub conectados',
   },
   about: {
     tagline: 'Orquestrador desktop de agentes de IA multi-LLM',
@@ -320,20 +326,22 @@ export const settings = {
         label: 'Git',
         description: 'Identidade, SSH e GPG',
         title: 'Identidade git dos agentes',
-        intro: 'Perfil próprio do Orquestra: aplicado só nos commits e pushes dos agentes, sem alterar o seu ~/.gitconfig.',
+        intro:
+          'Perfil próprio do Orquestra: aplicado só nos commits e pushes dos agentes, sem alterar o seu ~/.gitconfig. A chave SSH é testada em cada host conectado na etapa anterior.',
       },
       repositories: {
         label: 'Repositórios',
         description: 'Opcional',
         title: 'Pasta dos repositórios (Opcional)',
         intro:
-          'Indique as pastas onde estão os seus projetos: o Orquestra acha os repositórios git nelas e liga cada um ao projeto do GitLab. Os agentes trabalham numa cópia isolada, na pasta oculta .orquestra ao lado do repositório. Dá para indicar depois, nas configurações.',
+          'Indique as pastas onde estão os seus projetos: o Orquestra acha os repositórios git nelas e liga cada um ao projeto do GitLab ou do GitHub. Os agentes trabalham numa cópia isolada, na pasta oculta .orquestra ao lado do repositório. Dá para indicar depois, nas configurações.',
       },
       integrations: {
         label: 'Integrações',
-        description: 'GitLab e YouTrack',
-        title: 'GitLab e YouTrack',
-        intro: 'Os dois são obrigatórios. Cada token é validado na API do servidor e guardado no Gerenciador de Credenciais do Windows.',
+        description: 'YouTrack e GitLab ou GitHub',
+        title: 'YouTrack, GitLab e GitHub',
+        intro:
+          'O YouTrack é obrigatório, e o GitLab e o GitHub são opcionais, mas pelo menos um precisa estar conectado. Cada token é validado na API do servidor e guardado no Gerenciador de Credenciais do Windows.',
       },
       providers: {
         label: 'LLM',
@@ -345,7 +353,7 @@ export const settings = {
     },
     summary: {
       title: 'Tudo pronto',
-      description: 'Os agentes já sabem commitar, fazer push e acessar o GitLab e o YouTrack com as suas credenciais.',
+      description: 'Os agentes já sabem commitar, fazer push e acessar as integrações conectadas com as suas credenciais.',
       you: 'Você',
       git: (name: string, email: string, host: string, signing: string) => `${name} <${email}> · SSH em ${host} · ${signing}`,
       gpg: (keyId: string) => `GPG ${keyId}`,

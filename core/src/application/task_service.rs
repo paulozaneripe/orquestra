@@ -151,6 +151,7 @@ mod tests {
             let mut run = Run::new(vec!["developer".into()]);
             run.repositories = vec![RunRepository {
                 project: "cloud/caixa".into(),
+                code_host: crate::domain::setup::IntegrationKind::Gitlab,
                 branch: branch.into(),
                 base_branch: None,
                 local_path: None,

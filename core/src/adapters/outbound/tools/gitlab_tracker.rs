@@ -14,9 +14,10 @@ use super::http_client;
 use crate::application::ports::{IntegrationAccess, MergeRequestTracker};
 use crate::domain::locale::tr;
 use crate::domain::merge_request::{
-    snapshot_version, snapshot_version_in_log, JobAction, MergeRequestOverview, PipelineJob, PipelineSignal, PipelineSummary, SnapshotBuild, ThreadCounts, ThreadSeverity,
-    SNAPSHOT_ARTIFACT,
+    draft_title, snapshot_version, snapshot_version_in_log, JobAction, MergeRequestOverview, PipelineJob, PipelineSignal, PipelineSummary,
+    SnapshotBuild, ThreadCounts, ThreadSeverity, SNAPSHOT_ARTIFACT,
 };
+use crate::domain::setup::IntegrationKind;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// MRs por branch: a aba mostra os da tarefa, que são poucos.
@@ -59,6 +60,10 @@ fn message(error: CallError) -> String {
 
 #[async_trait]
 impl MergeRequestTracker for GitlabMergeRequestTracker {
+    fn kind(&self) -> IntegrationKind {
+        IntegrationKind::Gitlab
+    }
+
     async fn merge_requests(&self, access: &IntegrationAccess, project: &str, source_branch: &str) -> Result<Vec<MergeRequestOverview>, String> {
         let api = Api { client: &self.client, access };
         let query = [
@@ -99,7 +104,9 @@ impl MergeRequestTracker for GitlabMergeRequestTracker {
         api.send(Method::POST, &["projects", project, "pipeline"], &[("ref", branch.to_string())], None).await.map(|_| ()).map_err(message)
     }
 
-    async fn set_title(&self, access: &IntegrationAccess, project: &str, iid: u64, title: &str) -> Result<(), String> {
+    /// O GitLab 14 marca o rascunho pelo prefixo do título.
+    async fn set_draft(&self, access: &IntegrationAccess, project: &str, iid: u64, title: &str, draft: bool) -> Result<(), String> {
+        let title = draft_title(title, draft);
         update_merge_request(&Api { client: &self.client, access }, project, iid, json!({ "title": title })).await
     }
 
@@ -132,6 +139,7 @@ async fn overview(api: &Api<'_>, project: &str, mr: &Value, versions: &VersionCa
     let title = mr["title"].as_str().unwrap_or_default();
     let mut overview = MergeRequestOverview {
         project: project.to_string(),
+        code_host: IntegrationKind::Gitlab,
         iid: mr["iid"].as_u64().unwrap_or_default(),
         title: title.to_string(),
         url: mr["web_url"].as_str().unwrap_or_default().to_string(),

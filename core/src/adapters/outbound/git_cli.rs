@@ -15,7 +15,8 @@ use crate::domain::setup::private_key_path_of;
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 const SSH_TIMEOUT: Duration = Duration::from_secs(25);
-const GITLAB_WELCOME: &str = "Welcome to GitLab";
+/// Respostas do `ssh -T` com a chave aceita: "Welcome to GitLab, @ana!" e "Hi ana! You've successfully authenticated...".
+const SSH_WELCOMES: [&str; 2] = ["Welcome to GitLab", "successfully authenticated"];
 
 pub struct CliGitToolkit;
 
@@ -115,7 +116,7 @@ impl GitToolkit for CliGitToolkit {
         }
     }
 
-    async fn test_ssh(&self, host: &str, private_key_path: &str) -> SshCheck {
+    async fn test_ssh(&self, host: &str, private_key_path: &str, service: &str) -> SshCheck {
         let target = format!("git@{host}");
         let args = [
             "-i", private_key_path,
@@ -135,7 +136,7 @@ impl GitToolkit for CliGitToolkit {
                 )
                 .into(),
             },
-            Some(output) => interpret_ssh_output(&format!("{}\n{}", output.stdout, output.stderr)),
+            Some(output) => interpret_ssh_output(&format!("{}\n{}", output.stdout, output.stderr), service),
         }
     }
 }
@@ -171,41 +172,42 @@ fn parse_gpg_secret_keys(output: &str) -> Vec<GpgKeyInfo> {
     keys
 }
 
-/// O GitLab responde "Welcome to GitLab, @usuario!" quando a chave é aceita (o ssh -T não abre shell).
-fn interpret_ssh_output(output: &str) -> SshCheck {
-    if let Some(welcome) = output.lines().find(|l| l.contains(GITLAB_WELCOME)) {
+/// O host responde com uma saudação quando a chave é aceita (o ssh -T não abre shell); `service` = GitLab ou GitHub.
+fn interpret_ssh_output(output: &str, service: &str) -> SshCheck {
+    if let Some(welcome) = output.lines().find(|line| SSH_WELCOMES.iter().any(|welcome| line.contains(welcome))) {
         return SshCheck { ok: true, message: welcome.trim().to_string() };
     }
-    let message = if output.contains("Permission denied") {
-        tr(
-            "A chave não foi aceita pelo GitLab. Confira se ela está cadastrada no seu perfil (Preferences > SSH Keys).",
-            "GitLab did not accept the key. Check that it is registered in your profile (Preferences > SSH Keys).",
-        )
-        .to_string()
-    } else if output.contains("Could not resolve hostname") {
-        tr(
-            "O endereço do GitLab não foi encontrado. Confira o host informado.",
-            "The GitLab address was not found. Check the host you entered.",
-        )
-        .to_string()
-    } else if output.contains("passphrase") || output.contains("bad permissions") {
-        tr(
+    let message = match (locale(), output) {
+        (Locale::PtBr, o) if o.contains("Permission denied") => format!(
+            "A chave não foi aceita pelo {service}. Confira se ela está cadastrada no seu perfil (nas chaves SSH da conta)."
+        ),
+        (Locale::En, o) if o.contains("Permission denied") => {
+            format!("{service} did not accept the key. Check that it is registered in your profile (the account's SSH keys).")
+        }
+        (Locale::PtBr, o) if o.contains("Could not resolve hostname") => {
+            format!("O endereço do {service} não foi encontrado. Confira a URL da integração.")
+        }
+        (Locale::En, o) if o.contains("Could not resolve hostname") => {
+            format!("The {service} address was not found. Check the integration URL.")
+        }
+        (_, o) if o.contains("passphrase") || o.contains("bad permissions") => tr(
             "A chave tem senha ou permissões inválidas. Adicione-a ao ssh-agent (ssh-add) e tente de novo.",
             "The key has a passphrase or invalid permissions. Add it to ssh-agent (ssh-add) and try again.",
         )
-        .to_string()
-    } else if output.contains("timed out") || output.contains("Connection refused") {
-        tr(
-            "Não foi possível conectar ao GitLab pela porta SSH (22). Verifique a rede ou a VPN.",
-            "Could not connect to GitLab on the SSH port (22). Check the network or the VPN.",
-        )
-        .to_string()
-    } else {
-        let no_reply = tr("sem resposta do servidor", "no reply from the server");
-        let detail = output.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or(no_reply);
-        match locale() {
-            Locale::PtBr => format!("O GitLab não confirmou a autenticação SSH: {detail}"),
-            Locale::En => format!("GitLab did not confirm the SSH authentication: {detail}"),
+        .to_string(),
+        (Locale::PtBr, o) if o.contains("timed out") || o.contains("Connection refused") => {
+            format!("Não foi possível conectar ao {service} pela porta SSH (22). Verifique a rede ou a VPN.")
+        }
+        (Locale::En, o) if o.contains("timed out") || o.contains("Connection refused") => {
+            format!("Could not connect to {service} on the SSH port (22). Check the network or the VPN.")
+        }
+        (locale, o) => {
+            let no_reply = tr("sem resposta do servidor", "no reply from the server");
+            let detail = o.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or(no_reply);
+            match locale {
+                Locale::PtBr => format!("O {service} não confirmou a autenticação SSH: {detail}"),
+                Locale::En => format!("{service} did not confirm the SSH authentication: {detail}"),
+            }
         }
     };
     SshCheck { ok: false, message }
@@ -245,19 +247,20 @@ mod tests {
     }
 
     #[test]
-    fn interprets_gitlab_ssh_responses() {
-        let ok = interpret_ssh_output("Welcome to GitLab, @ana!\n");
+    fn interprets_gitlab_and_github_ssh_responses() {
+        let ok = interpret_ssh_output("Welcome to GitLab, @ana!\n", "GitLab");
         assert!(ok.ok);
         assert_eq!(ok.message, "Welcome to GitLab, @ana!");
 
-        let denied = interpret_ssh_output("git@gitlab.empresa.com: Permission denied (publickey).");
+        let denied = interpret_ssh_output("git@gitlab.empresa.com: Permission denied (publickey).", "GitLab");
         assert!(!denied.ok);
         assert!(denied.message.contains("não foi aceita"));
         let denied_in_english =
-            crate::domain::locale::with_locale(Locale::En, || interpret_ssh_output("git@x: Permission denied (publickey)."));
-        assert!(denied_in_english.message.starts_with("GitLab did not accept the key"), "{}", denied_in_english.message);
+            crate::domain::locale::with_locale(Locale::En, || interpret_ssh_output("git@x: Permission denied (publickey).", "GitHub"));
+        assert!(denied_in_english.message.starts_with("GitHub did not accept the key"), "{}", denied_in_english.message);
 
-        let github = interpret_ssh_output("Hi ana! You've successfully authenticated, but GitHub does not provide shell access.");
-        assert!(!github.ok, "só o GitLab é aceito nesta etapa");
+        let github = interpret_ssh_output("Hi ana! You've successfully authenticated, but GitHub does not provide shell access.", "GitHub");
+        assert!(github.ok);
+        assert!(github.message.starts_with("Hi ana!"));
     }
 }

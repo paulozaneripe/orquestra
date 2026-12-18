@@ -44,15 +44,15 @@ export const panels = {
       retry: 'Rodar de novo',
       cancel: 'Cancelar',
     },
-    runsWithToken: 'Roda no GitLab com o seu token.',
+    runsWithToken: (host: string) => `Roda no ${host} com o seu token.`,
     readOnly: 'Só consulta: nada a rodar neste estágio agora.',
   },
   mergeRequests: {
     title: 'Merge requests',
     autoRefresh: 'Com pipeline rodando, a lista se atualiza sozinha.',
-    loading: 'Lendo os MRs no GitLab...',
+    loading: 'Lendo os MRs...',
     empty: 'Nenhum MR aberto nas branches desta conversa. Ao clicar em Publicar, o Publicador abre os MRs.',
-    /** Estado do MR no GitLab. */
+    /** Estado do MR (o do GitHub vem no mesmo vocabulário). */
     states: {
       opened: 'Aberto',
       merged: 'Mergeado',
@@ -69,7 +69,7 @@ export const panels = {
       suggestions: 'sugestões',
       others: 'outras',
     },
-    openInGitLab: 'Abrir no GitLab',
+    openIn: (host: string) => `Abrir no ${host}`,
     noThreads: 'Nenhuma thread aberta',
     behindTarget: (count: number, target: string) => `${count} ${count === 1 ? 'commit' : 'commits'} atrás de ${target}`,
     behindTargetHint: 'A branch alvo recebeu commits que a branch da tarefa ainda não tem.',
@@ -85,7 +85,7 @@ export const panels = {
       steps:
         'Traga os commits novos da branch alvo com um merge na branch da tarefa, resolva os conflitos se houver, confira se compila e se os testes passam, e faça o push.',
     },
-    gitlabError: 'Não foi possível falar com o GitLab',
+    hostError: (host: string) => `Não foi possível falar com o ${host}`,
     noPipeline: 'Sem pipeline neste MR',
     noPipelineYet: 'Ainda sem pipeline neste MR',
     startPipeline: 'Iniciar pipeline',
@@ -101,10 +101,11 @@ export const panels = {
     label: 'Ações do MR',
     markReady: 'Marcar como pronto',
     markDraft: 'Marcar como rascunho',
-    toggleDraftError: 'Não foi possível mudar o MR no GitLab',
+    toggleDraftError: (host: string) => `Não foi possível mudar o MR no ${host}`,
     closeMenuItem: 'Fechar MR...',
-    confirmTitle: (iid: number) => `Fechar o MR !${iid}?`,
-    confirmBody: (branch: string) => `O MR fecha sem merge e a branch ${branch} continua no GitLab. Dá para reabrir pelo GitLab.`,
+    confirmTitle: (reference: string) => `Fechar o MR ${reference}?`,
+    confirmBody: (branch: string, host: string) =>
+      `O MR fecha sem merge e a branch ${branch} continua no ${host}. Dá para reabrir pelo ${host}.`,
     close: 'Fechar MR',
     closeError: 'Não foi possível fechar o MR',
   },

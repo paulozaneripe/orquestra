@@ -2,6 +2,7 @@ import { Button, Group, Menu, Modal, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconCircleCheck, IconDots, IconGitPullRequestClosed, IconPencil } from '@tabler/icons-react';
 
+import { mergeRequestHost, mergeRequestReference } from '../../config/mergeRequests';
 import type { MergeRequestOverview } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { useMergeRequestStore } from '../../stores/useMergeRequestStore';
@@ -29,7 +30,7 @@ export function MergeRequestActionsMenu({ conversationId, mergeRequest: mr }: Me
     try {
       await setDraft(conversationId, mr, !mr.draft);
     } catch (error) {
-      notifyError(m.toggleDraftError, error);
+      notifyError(m.toggleDraftError(mergeRequestHost(mr)), error);
     }
   };
   const closeMergeRequest = async () => {
@@ -70,13 +71,13 @@ export function MergeRequestActionsMenu({ conversationId, mergeRequest: mr }: Me
           </Menu.Item>
         </Menu.Dropdown>
       </Menu>
-      <Modal opened={isConfirmOpen} onClose={confirm.close} centered size="md" title={m.confirmTitle(mr.iid)}>
+      <Modal opened={isConfirmOpen} onClose={confirm.close} centered size="md" title={m.confirmTitle(mergeRequestReference(mr))}>
         <Stack gap="md">
           <Stack gap={4}>
             <Text size="sm" c="dimmed">
               {mr.project}
             </Text>
-            <Text size="sm">{m.confirmBody(mr.sourceBranch)}</Text>
+            <Text size="sm">{m.confirmBody(mr.sourceBranch, mergeRequestHost(mr))}</Text>
           </Stack>
           <Group justify="flex-end" gap="sm">
             <Button variant="default" onClick={confirm.close}>

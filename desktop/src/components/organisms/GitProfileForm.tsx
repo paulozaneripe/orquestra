@@ -2,10 +2,11 @@ import { Alert, Button, Group, Loader, Paper, Select, Stack, Switch, Text, TextI
 import { IconAlertCircle, IconAlertTriangle, IconCircleCheck } from '@tabler/icons-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
+import { CODE_HOSTS, INTEGRATION_LABEL } from '../../config/tools';
 import { coreClient } from '../../core/coreClient';
-import type { GitEnvironment, SshCheck, SshKeyInfo } from '../../core/types';
+import type { CodeHost, GitEnvironment, SshCheck, SshKeyInfo } from '../../core/types';
 import { useSetupStore } from '../../stores/useSetupStore';
-import { GpgIcon, SshKeyIcon } from '../atoms/ServiceIcons';
+import { GpgIcon, IntegrationIcon, SshKeyIcon } from '../atoms/ServiceIcons';
 import { ConnectionCheckAlert } from '../molecules/ConnectionCheckAlert';
 import { errorMessage } from '../../utils/errors';
 import { useMessages, type Messages } from '../../i18n';
@@ -26,20 +27,28 @@ function sshKeyOption(key: SshKeyInfo, m: Messages) {
   };
 }
 
-/** Identidade git própria dos agentes: nome, e-mail, chave SSH (obrigatória, testada no GitLab) e GPG (opcional). */
+type ByHost<T> = Partial<Record<CodeHost, T>>;
+
+/**
+ * Identidade git própria dos agentes: nome, e-mail, uma chave SSH por host de código conectado (obrigatória, testada nele)
+ * e GPG (opcional).
+ */
 export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
   const profile = useSetupStore((s) => s.status?.git ?? null);
+  const integrations = useSetupStore((s) => s.status?.integrations);
   const saveGitProfile = useSetupStore((s) => s.saveGitProfile);
+  const connectedHosts = CODE_HOSTS.filter((kind) => integrations?.some((integration) => integration.kind === kind));
 
   const [environment, setEnvironment] = useState<GitEnvironment | null>(null);
   const [userName, setUserName] = useState(profile?.userName ?? '');
   const [userEmail, setUserEmail] = useState(profile?.userEmail ?? '');
-  const [gitlabHost, setGitlabHost] = useState(profile?.gitlabHost ?? '');
-  const [sshKeyPath, setSshKeyPath] = useState<string | null>(profile?.sshPublicKeyPath ?? null);
+  const [sshKeys, setSshKeys] = useState<ByHost<string>>(() =>
+    Object.fromEntries((profile?.sshKeys ?? []).map((key) => [key.kind, key.publicKeyPath])),
+  );
   const [useSigning, setUseSigning] = useState(Boolean(profile?.signing));
   const [signingKeyId, setSigningKeyId] = useState<string | null>(profile?.signing?.keyId ?? null);
-  const [sshCheck, setSshCheck] = useState<SshCheck | null>(null);
-  const [isTesting, setIsTesting] = useState(false);
+  const [sshChecks, setSshChecks] = useState<ByHost<SshCheck>>({});
+  const [testingHost, setTestingHost] = useState<CodeHost | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSaved, setIsSaved] = useState(false);
@@ -52,7 +61,8 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
       setEnvironment(detected);
       setUserName((current) => current || detected.suggestedUserName || '');
       setUserEmail((current) => current || detected.suggestedUserEmail || '');
-      setSshKeyPath((current) => current ?? detected.sshKeys.find((k) => k.hasPrivateKey)?.publicKeyPath ?? null);
+      const firstKey = detected.sshKeys.find((k) => k.hasPrivateKey)?.publicKeyPath;
+      if (firstKey) setSshKeys((current) => Object.fromEntries(CODE_HOSTS.map((kind) => [kind, current[kind] ?? firstKey])));
       setSigningKeyId((current) => current ?? detected.gpgKeys[0]?.keyId ?? null);
     });
   }, []);
@@ -77,25 +87,32 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
   }
 
   const hasSigningKeys = environment.gpgProgram !== null && environment.gpgKeys.length > 0;
-  const canTest = gitlabHost.trim() !== '' && sshKeyPath !== null;
-  const canSubmit = userName.trim() !== '' && userEmail.trim() !== '' && canTest && (!useSigning || signingKeyId !== null);
+  const hasEveryKey = connectedHosts.length > 0 && connectedHosts.every((kind) => sshKeys[kind]);
+  const canSubmit = userName.trim() !== '' && userEmail.trim() !== '' && hasEveryKey && (!useSigning || signingKeyId !== null);
 
-  const testSsh = async () => {
-    if (!sshKeyPath) return;
-    setIsTesting(true);
-    setSshCheck(null);
+  const chooseKey = (kind: CodeHost, path: string | null) => {
+    setSshKeys((current) => ({ ...current, [kind]: path ?? undefined }));
+    setSshChecks((current) => ({ ...current, [kind]: undefined }));
+  };
+
+  const testSsh = async (kind: CodeHost) => {
+    const path = sshKeys[kind];
+    if (!path) return;
+    setTestingHost(kind);
+    setSshChecks((current) => ({ ...current, [kind]: undefined }));
     try {
-      setSshCheck(await coreClient.testSsh(gitlabHost, sshKeyPath));
+      const check = await coreClient.testSsh(kind, path);
+      setSshChecks((current) => ({ ...current, [kind]: check }));
     } catch (e) {
-      setSshCheck({ ok: false, message: errorMessage(e) });
+      setSshChecks((current) => ({ ...current, [kind]: { ok: false, message: errorMessage(e) } }));
     } finally {
-      setIsTesting(false);
+      setTestingHost(null);
     }
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!canSubmit || !sshKeyPath) return;
+    if (!canSubmit) return;
     setIsSaving(true);
     setError(null);
     setIsSaved(false);
@@ -103,8 +120,7 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
       await saveGitProfile({
         userName,
         userEmail,
-        gitlabHost,
-        sshPublicKeyPath: sshKeyPath,
+        sshKeys: connectedHosts.map((kind) => ({ kind, publicKeyPath: sshKeys[kind] ?? '' })),
         signingKeyId: useSigning ? signingKeyId : null,
       });
       setIsSaved(true);
@@ -135,40 +151,47 @@ export function GitProfileForm({ submitLabel, onSaved }: GitProfileFormProps) {
             </Text>
           </div>
         </Group>
-        <Stack gap="xs">
-          <TextInput
-            size="xs"
-            label={t.gitlabHost}
-            placeholder={t.gitlabHostPlaceholder}
-            value={gitlabHost}
-            onChange={(e) => {
-              setGitlabHost(e.currentTarget.value);
-              setSshCheck(null);
-            }}
-          />
-          <Select
-            size="xs"
-            label={t.key}
-            placeholder={environment.sshKeys.length ? t.selectKey : t.noSshKeys}
-            data={environment.sshKeys.map((key) => sshKeyOption(key, m))}
-            value={sshKeyPath}
-            onChange={(value) => {
-              setSshKeyPath(value);
-              setSshCheck(null);
-            }}
-            allowDeselect={false}
-          />
+        <Stack gap="md">
+          {connectedHosts.length === 0 && (
+            <Text size="xs" c="dimmed">
+              {t.noCodeHost}
+            </Text>
+          )}
+          {connectedHosts.map((kind) => {
+            const check = sshChecks[kind];
+            return (
+              <Stack key={kind} gap="xs" data-testid={`ssh-key-${kind}`}>
+                <Group gap="xs" align="flex-end" wrap="nowrap">
+                  <IntegrationIcon kind={kind} />
+                  <Select
+                    size="xs"
+                    style={{ flex: 1 }}
+                    label={t.keyFor(INTEGRATION_LABEL[kind])}
+                    placeholder={environment.sshKeys.length ? t.selectKey : t.noSshKeys}
+                    data={environment.sshKeys.map((key) => sshKeyOption(key, m))}
+                    value={sshKeys[kind] ?? null}
+                    onChange={(value) => chooseKey(kind, value)}
+                    allowDeselect={false}
+                  />
+                  <Button
+                    variant="default"
+                    size="xs"
+                    onClick={() => testSsh(kind)}
+                    loading={testingHost === kind}
+                    disabled={!sshKeys[kind]}
+                  >
+                    {m.settings.connection.test}
+                  </Button>
+                </Group>
+                {check && <ConnectionCheckAlert check={check} />}
+              </Stack>
+            );
+          })}
           {environment.sshKeys.length === 0 && (
             <Text size="xs" c="dimmed">
               {t.noSshKeysHint}
             </Text>
           )}
-          <Group gap="xs">
-            <Button variant="default" size="xs" onClick={testSsh} loading={isTesting} disabled={!canTest}>
-              {m.settings.connection.test}
-            </Button>
-          </Group>
-          {sshCheck && <ConnectionCheckAlert check={sshCheck} />}
         </Stack>
       </Paper>
 

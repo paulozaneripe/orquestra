@@ -49,14 +49,17 @@ fn plan_content() -> &'static str {
 }
 
 /// Ferramentas do servidor orquestra e a aprovação do usuário, para todo agente da fila.
-const TOOLS_AND_APPROVAL_PT_BR: &str = "Para consultar o GitLab (merge requests, diffs, arquivos, pipelines) e o YouTrack (tarefas, \
-comentários), use as ferramentas do servidor orquestra. Apontamentos de revisão num MR (threads) se respondem dentro da thread \
-(reply_to_merge_request_discussion) e, tratados, se resolvem (resolve_merge_request_discussion); não abra um comentário solto para \
-isso. Comandos, edições de arquivo e ações que alteram algo no GitLab ou no YouTrack podem esperar a aprovação do usuário.";
-const TOOLS_AND_APPROVAL_EN: &str = "To look up GitLab (merge requests, diffs, files, pipelines) and YouTrack (issues, comments), use \
-the tools of the orquestra server. Review comments on an MR (threads) are answered inside the thread \
+const TOOLS_AND_APPROVAL_PT_BR: &str = "Para consultar o GitLab e o GitHub (merge requests, que no GitHub são os pull requests, diffs, \
+arquivos, pipelines) e o YouTrack (tarefas, comentários), use as ferramentas do servidor orquestra: as do GitLab começam com \
+gitlab_ e as do GitHub com github_, e cada repositório usa as do host dele. Apontamentos de revisão num MR (threads) se respondem \
+dentro da thread (reply_to_merge_request_discussion) e, tratados, se resolvem (resolve_merge_request_discussion); não abra um \
+comentário solto para isso. Comandos, edições de arquivo e ações que alteram algo no GitLab, no GitHub ou no YouTrack podem esperar \
+a aprovação do usuário.";
+const TOOLS_AND_APPROVAL_EN: &str = "To look up GitLab and GitHub (merge requests, which are pull requests on GitHub, diffs, files, \
+pipelines) and YouTrack (issues, comments), use the tools of the orquestra server: the GitLab ones start with gitlab_ and the GitHub \
+ones with github_, and each repository uses the ones of its host. Review comments on an MR (threads) are answered inside the thread \
 (reply_to_merge_request_discussion) and, once addressed, resolved (resolve_merge_request_discussion); don't open a standalone comment \
-for that. Commands, file edits and actions that change something in GitLab or YouTrack may wait for the user's approval.";
+for that. Commands, file edits and actions that change something in GitLab, GitHub or YouTrack may wait for the user's approval.";
 
 fn tools_and_approval() -> &'static str {
     tr(TOOLS_AND_APPROVAL_PT_BR, TOOLS_AND_APPROVAL_EN)
@@ -102,10 +105,10 @@ fn delivering_from_copies() -> &'static str {
 
 /// Depois da publicação confirmada: as cópias guardam o que foi publicado; quem vem depois do Publicador só lê.
 const AFTER_PUBLICATION_PT_BR: &str = "A publicação já foi feita e confirmada: commit, push e o merge request de cada repositório estão no \
-GitLab (o link está na resposta do Publicador). Leia o que precisar nessas pastas, sem alterar o código, sem commit e sem push: \
+host dele (o link está na resposta do Publicador). Leia o que precisar nessas pastas, sem alterar o código, sem commit e sem push: \
 o que você fizer parte do que já foi publicado.";
 const AFTER_PUBLICATION_EN: &str = "Publishing has already been done and confirmed: the commit, the push and the merge request of each \
-repository are on GitLab (the link is in the Publisher's reply). Read what you need in these folders, without changing the code, \
+repository are on its host (the link is in the Publisher's reply). Read what you need in these folders, without changing the code, \
 without committing and without pushing: whatever you do builds on what has already been published.";
 
 fn after_publication() -> &'static str {
@@ -220,7 +223,9 @@ fn planner_repositories(context: &StageContext) -> String {
     let local: Vec<String> = context
         .local_projects
         .iter()
-        .filter_map(|repository| Some(format!("- {}: {}", repository.gitlab_project.as_deref()?, repository.path)))
+        .filter_map(|repository| {
+            Some(format!("- {} ({}): {}", repository.project.as_deref()?, repository.code_host?.tool_prefix(), repository.path))
+        })
         .collect();
     let local = match (local.is_empty(), locale()) {
         (true, Locale::PtBr) => "Nenhum projeto tem pasta local ainda: o projeto escolhido é clonado quando o usuário aprova o plano.".to_string(),
@@ -250,7 +255,9 @@ fn planner_repositories(context: &StageContext) -> String {
             "{tools}\n\n## Repositórios da tarefa\nSe o pedido envolve código, escolha os repositórios da tarefa (um ou \
              mais, ex.: backend e frontend) e declare-os no plano com um bloco ```{REPOSITORIES_BLOCK} contendo JSON, antes de uma \
              eventual pergunta:\n```{REPOSITORIES_BLOCK}\n[{{\"project\": \"grupo/projeto\", \"branch\": \"nome-da-branch\", \"base\": \
-             \"branch-de-origem\"}}]\n```\n- project: o caminho do projeto no GitLab; um projeto sem pasta local é clonado ao aprovar.\n\
+             \"branch-de-origem\", \"host\": \"gitlab\"}}]\n```\n- project: o caminho do projeto no GitLab ou no GitHub; um projeto sem \
+             pasta local é clonado ao aprovar.\n- host: gitlab ou github, onde o projeto fica (o dos projetos com pasta local \
+             aparece entre parênteses na lista abaixo).\n\
              - branch: a branch de trabalho, seguindo a convenção de nomes das instruções gerais, se houver; uma branch que já existe é \
              usada como está.\n- base: de onde parte uma branch nova (sem base, a principal do remote).\nAprovado o plano, cada \
              repositório ganha uma cópia isolada (git worktree), já na branch, onde os próximos agentes trabalham: não ponha nos passos \
@@ -260,7 +267,9 @@ fn planner_repositories(context: &StageContext) -> String {
             "{tools}\n\n## Task repositories\nIf the request involves code, choose the task repositories (one or more, e.g. \
              backend and frontend) and declare them in the plan with a ```{REPOSITORIES_BLOCK} block containing JSON, before any \
              question:\n```{REPOSITORIES_BLOCK}\n[{{\"project\": \"group/project\", \"branch\": \"branch-name\", \"base\": \
-             \"source-branch\"}}]\n```\n- project: the project path on GitLab; a project without a local folder is cloned on approval.\n\
+             \"source-branch\", \"host\": \"gitlab\"}}]\n```\n- project: the project path on GitLab or GitHub; a project without a \
+             local folder is cloned on approval.\n- host: gitlab or github, where the project lives (for projects with a local \
+             folder it is shown in parentheses in the list below).\n\
              - branch: the working branch, following the naming convention of the general instructions, if any; a branch that already \
              exists is used as is.\n- base: where a new branch starts from (without base, the remote's main branch).\nOnce the plan is \
              approved, each repository gets an isolated copy (git worktree), already on the branch, where the next agents work: don't \
@@ -280,12 +289,12 @@ fn delivery_task(context: &StageContext) -> String {
                     .base_branch
                     .as_deref()
                     .map_or_else(|| "a branch padrão do projeto".to_string(), |base| format!("a branch {base}"));
-                format!("- {}: da branch {} para {target}", repository.project, repository.branch)
+                format!("- {} ({}): da branch {} para {target}", repository.project, repository.code_host.label(), repository.branch)
             }
             Locale::En => {
                 let target =
                     repository.base_branch.as_deref().map_or_else(|| "the project's default branch".to_string(), |base| format!("branch {base}"));
-                format!("- {}: from branch {} to {target}", repository.project, repository.branch)
+                format!("- {} ({}): from branch {} to {target}", repository.project, repository.code_host.label(), repository.branch)
             }
         })
         .collect();
@@ -296,7 +305,8 @@ fn delivery_task(context: &StageContext) -> String {
              2. Faça o commit (um por conjunto lógico de mudança) no padrão de commit das instruções gerais (AGENTS.md); sem padrão \
              lá, siga o dos commits recentes do repositório (git log).\n\
              3. Envie a branch com git push -u origin <branch>. Nunca force o push: recusado ou com conflito, pare e explique o erro.\n\
-             4. Abra o merge request com a ferramenta create_merge_request do GitLab, com título e descrição no padrão das instruções \
+             4. Abra o merge request (no GitHub, o pull request) com a ferramenta create_merge_request do host do repositório \
+             (gitlab_ ou github_, conforme a lista abaixo), com título e descrição no padrão das instruções \
              gerais (AGENTS.md); sem padrão lá, um título objetivo e uma descrição com o problema, a solução, os impactos e como testar:\n{}\n\
              Se a descrição pedir os links dos MRs, abra todos primeiro (o link só existe depois de criado) e depois complete a \
              descrição de cada um com update_merge_request. Se a branch já tiver MR aberto, não abra outro.\n\
@@ -313,7 +323,8 @@ fn delivery_task(context: &StageContext) -> String {
              (AGENTS.md); if there is none there, follow the one of the repository's recent commits (git log).\n\
              3. Push the branch with git push -u origin <branch>. Never force push: if it is rejected or has conflicts, stop and \
              explain the error.\n\
-             4. Open the merge request with the GitLab create_merge_request tool, with a title and description following the \
+             4. Open the merge request (on GitHub, the pull request) with the create_merge_request tool of the repository's host \
+             (gitlab_ or github_, as listed below), with a title and description following the \
              convention of the general instructions (AGENTS.md); if there is none there, an objective title and a description with the \
              problem, the solution, the impacts and how to test:\n{}\n\
              If the description asks for the MR links, open all of them first (a link only exists once the MR is created) and then \
@@ -331,7 +342,7 @@ fn delivery_task(context: &StageContext) -> String {
 /// correção): ele atende ao pedido sem refazer a publicação.
 fn published_follow_up_task() -> String {
     tr(
-        "A publicação desta tarefa já foi feita e confirmada: o merge request de cada repositório está aberto no GitLab e a tarefa do \
+        "A publicação desta tarefa já foi feita e confirmada: o merge request de cada repositório está aberto no host dele e a tarefa do \
          YouTrack já foi comentada. O usuário falou com você depois disso: atenda ao pedido da última mensagem dele.\n\
          - Alterações novas nas cópias (de uma correção depois do MR): confira com git status e git diff, faça o commit no mesmo \
          padrão e envie com git push na mesma branch, que o MR aberto recebe. Nunca force o push.\n\
@@ -339,7 +350,7 @@ fn published_follow_up_task() -> String {
          reply_to_merge_request_discussion (o que foi feito, com o commit, ou por que não se aplica) e resolva com \
          resolve_merge_request_discussion as que ficaram tratadas.\n\
          Não abra outro MR nem comente de novo no YouTrack, salvo se o usuário pedir. Termine dizendo o que fez em cada MR.",
-        "Publishing of this task has already been done and confirmed: the merge request of each repository is open on GitLab and the \
+        "Publishing of this task has already been done and confirmed: the merge request of each repository is open on its host and the \
          YouTrack issue has already been commented on. The user spoke to you after that: fulfill the request in their last message.\n\
          - New changes in the copies (from a fix after the MR): check them with git status and git diff, commit following the same \
          convention and push with git push to the same branch, which the open MR picks up. Never force push.\n\
@@ -852,6 +863,7 @@ fn f() {{
         let sequence = ["Planejador".to_string(), "Desenvolvedor".to_string(), "Testador".to_string()];
         let repository = RunRepository {
             project: "cloud/caixa".into(),
+            code_host: crate::domain::setup::IntegrationKind::Gitlab,
             branch: "feature/CLOUD-1".into(),
             base_branch: None,
             local_path: Some("C:/repos/caixa".into()),
@@ -859,7 +871,13 @@ fn f() {{
             work_copy: Some("C:/repos/.orquestra/caixa-1".into()),
             copy_state: WorkCopyState::Open,
         };
-        let local = LocalRepository { name: "caixa".into(), path: "C:/repos/caixa".into(), remote_url: None, gitlab_project: Some("cloud/caixa".into()) };
+        let local = LocalRepository {
+            name: "caixa".into(),
+            path: "C:/repos/caixa".into(),
+            remote_url: None,
+            project: Some("cloud/caixa".into()),
+            code_host: Some(crate::domain::setup::IntegrationKind::Gitlab),
+        };
         let repositories = [repository];
         let brief_at = |step, position, is_after_publication| {
             stage_brief(&StageContext {
@@ -875,7 +893,7 @@ fn f() {{
         assert!(!test.contains("nunca pela falta de execução"), "na cópia, os testes rodam de verdade");
         assert!(brief(StepKind::Implementation, 1).contains("alterando os arquivos nas cópias"));
         let plan = brief(StepKind::Plan, 0);
-        assert!(plan.contains("```repositories") && plan.contains("- cloud/caixa: C:/repos/caixa"));
+        assert!(plan.contains("```repositories") && plan.contains("- cloud/caixa (gitlab): C:/repos/caixa"));
         assert!(plan.contains("- cloud/caixa (branch feature/CLOUD-1)"), "o Planejador vê os repositórios atuais");
 
         // O Publicador publica; chamado depois da publicação, atende ao pedido (as threads do MR) sem abrir outro MR.
@@ -889,9 +907,9 @@ fn f() {{
         with_locale(Locale::En, || {
             assert!(brief(StepKind::Test, 2).contains(IN_WORK_COPIES_EN));
             let plan = brief(StepKind::Plan, 0);
-            assert!(plan.contains("## Task repositories") && plan.contains("```repositories") && plan.contains("- cloud/caixa: C:/repos/caixa"));
+            assert!(plan.contains("## Task repositories") && plan.contains("```repositories") && plan.contains("- cloud/caixa (gitlab): C:/repos/caixa"));
             let delivery = brief(StepKind::Delivery, 2);
-            assert!(delivery.contains("create_merge_request") && delivery.contains("- cloud/caixa: from branch feature/CLOUD-1 to the project's default branch"));
+            assert!(delivery.contains("create_merge_request") && delivery.contains("- cloud/caixa (GitLab): from branch feature/CLOUD-1 to the project's default branch"));
             assert!(brief_at(StepKind::Test, 2, true).contains(AFTER_PUBLICATION_EN));
         });
     }

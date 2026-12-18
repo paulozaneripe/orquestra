@@ -76,7 +76,7 @@ export const selectShowSetup = (state: SetupState) =>
   state.status !== null && !state.captureBypass && (!state.status.completed || state.isReviewing);
 
 /** Ordem das etapas; o núcleo decide qual é a atual (`currentStep`). */
-export const SETUP_STEPS: SetupStep[] = ['profile', 'git', 'repositories', 'integrations', 'providers', 'done'];
+export const SETUP_STEPS: SetupStep[] = ['profile', 'integrations', 'git', 'repositories', 'providers', 'done'];
 
 /** Etapa já concluída segundo o núcleo (a atual e as seguintes ainda não). */
 export const isSetupStepDone = (status: SetupStatus, step: SetupStep) =>

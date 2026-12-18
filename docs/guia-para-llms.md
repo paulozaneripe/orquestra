@@ -49,7 +49,7 @@ Para o contexto completo (requisitos, protocolo, decisões): [`docs/analise-orqu
 | `domain/` | Regras puras, sem I/O | `orchestration.rs` (execução da fila, estados da `Run`), `conversation.rs`, `repository.rs` (bloco ```` ```repositories ```` do plano), `locale.rs` (`tr`, `locale()`) |
 | `application/` | Casos de uso e **portas** (traits em `ports.rs`) | `chat_service.rs` e `chat_service/orchestration.rs` (motor da fila), `orchestration_prompt.rs` (prompts de cada etapa), `repository_service.rs` (cópias isoladas), `merge_request_service.rs` |
 | `adapters/inbound/` | Entradas | `jsonrpc.rs` (todos os métodos: `"agents.list"`, `"runs.overview"`...), `mcp_http.rs` (servidor MCP local das ferramentas dos agentes), `cli_hooks.rs` |
-| `adapters/outbound/` | Implementações das portas | `providers/` (Claude Code, Codex, `demo.rs` = provedor Eco dos testes), `storage/` (SQLite e JSONs), `tools/` (GitLab, YouTrack, MCP personalizados), `git_workspace.rs` (worktrees), `secrets.rs` |
+| `adapters/outbound/` | Implementações das portas | `providers/` (Claude Code, Codex, `demo.rs` = provedor Eco dos testes), `storage/` (SQLite e JSONs), `tools/` (GitLab, GitHub, YouTrack, MCP personalizados), `git_workspace.rs` (worktrees), `secrets.rs` |
 | `main.rs` | Composição | cria os adaptadores e injeta nos serviços |
 
 A dependência aponta sempre para dentro: `adapters → application → domain`.

@@ -11,12 +11,12 @@ fn agents_md_heading() -> &'static str {
 pub fn no_self_attribution() -> &'static str {
     tr(
         "# Autoria\n\
-O que você escreve no git, no GitLab ou no YouTrack sai em nome do usuário. Em mensagens de commit, títulos e descrições de \
+O que você escreve no git, no GitLab, no GitHub ou no YouTrack sai em nome do usuário. Em mensagens de commit, títulos e descrições de \
 merge request e comentários no YouTrack, nunca se cite nem se identifique como IA, modelo, autor ou coautor: nada de linhas \
 como `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`, `Generated with ...`, `🤖` ou outra assinatura de ferramenta, \
 mesmo que o padrão de alguma ferramenta as acrescente.",
         "# Authorship\n\
-What you write in git, GitLab or YouTrack goes out in the user's name. In commit messages, merge request titles and \
+What you write in git, GitLab, GitHub or YouTrack goes out in the user's name. In commit messages, merge request titles and \
 descriptions and YouTrack comments, never mention or identify yourself as an AI, model, author or co-author: no lines \
 like `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`, `Generated with ...`, `🤖` or any other tool signature, \
 even if some tool's convention adds them.",

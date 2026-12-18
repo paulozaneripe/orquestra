@@ -22,6 +22,8 @@ use adapters::outbound::storage::json_mcp_servers::JsonMcpServerRepository;
 use adapters::outbound::storage::json_preferences::JsonPreferencesRepository;
 use adapters::outbound::storage::json_setup::JsonSetupRepository;
 use adapters::outbound::storage::sqlite_conversations::SqliteConversationRepository;
+use adapters::outbound::tools::github::GithubTools;
+use adapters::outbound::tools::github_tracker::GithubMergeRequestTracker;
 use adapters::outbound::tools::gitlab::GitlabTools;
 use adapters::outbound::tools::gitlab_tracker::GitlabMergeRequestTracker;
 use adapters::outbound::tools::mcp_servers::McpServerConnector;
@@ -120,7 +122,11 @@ async fn main() {
     ));
     // As chamadas de ferramenta ficam no mesmo banco do histórico, ao lado das mensagens.
     let tools = Arc::new(
-        ToolHub::new(vec![Arc::new(GitlabTools::new()), Arc::new(YoutrackTools::new())], setup.clone(), events.clone())
+        ToolHub::new(
+            vec![Arc::new(GitlabTools::new()), Arc::new(GithubTools::new()), Arc::new(YoutrackTools::new())],
+            setup.clone(),
+            events.clone(),
+        )
             .with_custom_servers(mcp_servers.clone())
             .with_app_tools(Arc::new(AppTools::new(agents.clone(), mcp_servers.clone(), events.clone())))
             .with_call_log(repository.clone()),
@@ -132,7 +138,11 @@ async fn main() {
     }
     // O mesmo banco guarda conversas e anexos: vincular o anexo à mensagem acontece na mesma transação.
     let repositories = Arc::new(RepositoryService::new(setup.clone(), Arc::new(GitRepositoryWorkspace)));
-    let merge_requests = Arc::new(MergeRequestService::new(repository.clone(), setup.clone(), Arc::new(GitlabMergeRequestTracker::new())));
+    let merge_requests = Arc::new(MergeRequestService::new(
+        repository.clone(),
+        setup.clone(),
+        vec![Arc::new(GitlabMergeRequestTracker::new()), Arc::new(GithubMergeRequestTracker::new())],
+    ));
     let chat = ChatService::new(catalog.clone(), agents.clone(), agents_md.clone(), repository.clone(), repository.clone(), events, tools.clone())
         .with_repositories(repositories.clone())
         .with_merge_requests(merge_requests.clone());

@@ -17,6 +17,8 @@ import {
   gitlabStatusLabel,
   isBehindTarget,
   MERGE_REQUEST_READINESS_COLOR,
+  mergeRequestHost,
+  mergeRequestReference,
   mergeRequestStateOf,
   syncWithTargetRequest,
   THREAD_KINDS,
@@ -113,7 +115,7 @@ function MergeRequestCard({ conversationId, mergeRequest: mr, onDraftToChat }: M
       <Group justify="space-between" wrap="nowrap" gap="sm">
         <Group gap={8} wrap="nowrap" miw={0}>
           <Text size="xs" c="dimmed" truncate>
-            {mr.project} !{mr.iid}
+            {mr.project} {mergeRequestReference(mr)}
           </Text>
           <Badge size="xs" variant="light" color={state.color}>
             {state.label}
@@ -132,8 +134,15 @@ function MergeRequestCard({ conversationId, mergeRequest: mr, onDraftToChat }: M
         </Group>
         <Group gap={4} wrap="nowrap">
           {isOpen && <MergeRequestActionsMenu conversationId={conversationId} mergeRequest={mr} />}
-          <Tooltip label={m.openInGitLab} openDelay={300}>
-            <Anchor href={mr.url} target="_blank" rel="noreferrer" size="xs" className={classes.link} aria-label={m.openInGitLab}>
+          <Tooltip label={m.openIn(mergeRequestHost(mr))} openDelay={300}>
+            <Anchor
+              href={mr.url}
+              target="_blank"
+              rel="noreferrer"
+              size="xs"
+              className={classes.link}
+              aria-label={m.openIn(mergeRequestHost(mr))}
+            >
               <IconExternalLink size={16} />
             </Anchor>
           </Tooltip>
@@ -206,7 +215,7 @@ function LatestPipeline({ conversationId, mergeRequest: mr, pipeline }: LatestPi
     try {
       await runJob(conversationId, mr, job, action);
     } catch (error) {
-      notifyError(m.gitlabError, error);
+      notifyError(m.hostError(mergeRequestHost(mr)), error);
     }
   };
 
@@ -226,7 +235,13 @@ function LatestPipeline({ conversationId, mergeRequest: mr, pipeline }: LatestPi
         </Badge>
       </Group>
       <div className={classes.stagesRow}>
-        <PipelineStages stages={pipeline.stages} pendingJobId={pendingJob?.id ?? null} isBusy={pendingKey !== null} onRunJob={run} />
+        <PipelineStages
+          stages={pipeline.stages}
+          host={mergeRequestHost(mr)}
+          pendingJobId={pendingJob?.id ?? null}
+          isBusy={pendingKey !== null}
+          onRunJob={run}
+        />
         <SnapshotVersion snapshot={mr.snapshot} />
       </div>
     </>

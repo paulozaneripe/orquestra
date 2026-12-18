@@ -2,7 +2,8 @@ import { Box, Button, Group, Stack, Stepper, Text, ThemeIcon, Title } from '@man
 import { IconCircleCheck } from '@tabler/icons-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
-import type { SetupStatus } from '../../core/types';
+import { INTEGRATION_LABEL } from '../../config/tools';
+import type { SetupStatus, SetupStep } from '../../core/types';
 import { useCoreStore } from '../../stores/useCoreStore';
 import { useRepositoryStore } from '../../stores/useRepositoryStore';
 import { isSetupStepDone, SETUP_STEPS, useSetupStore } from '../../stores/useSetupStore';
@@ -113,9 +114,6 @@ function SetupSummary({ status }: { status: SetupStatus }) {
   const providers = useCoreStore((s) => s.providers);
   const finishReview = useSetupStore((s) => s.finishReview);
   const { git } = status;
-  const integration = (kind: 'gitlab' | 'youtrack') => status.integrations.find((i) => i.kind === kind);
-  const gitlab = integration('gitlab');
-  const youtrack = integration('youtrack');
   const providerNames = status.providers.map((c) => providers.find((p) => p.id === c.providerId)?.name ?? c.providerId);
   const roots = status.repositoryRoots;
   const m = useMessages();
@@ -137,12 +135,22 @@ function SetupSummary({ status }: { status: SetupStatus }) {
         {git && (
           <SummaryRow
             label="Git"
-            value={summary.git(git.userName, git.userEmail, git.gitlabHost, git.signing ? summary.gpg(git.signing.keyId) : summary.noGpg)}
+            value={summary.git(
+              git.userName,
+              git.userEmail,
+              git.sshKeys.map((key) => key.host).join(', '),
+              git.signing ? summary.gpg(git.signing.keyId) : summary.noGpg,
+            )}
           />
         )}
         <SummaryRow label={summary.repositories} value={roots.length > 0 ? roots.join(', ') : summary.noRepositories} />
-        {gitlab && <SummaryRow label="GitLab" value={summary.account(gitlab.username, gitlab.baseUrl)} />}
-        {youtrack && <SummaryRow label="YouTrack" value={summary.account(youtrack.username, youtrack.baseUrl)} />}
+        {status.integrations.map((integration) => (
+          <SummaryRow
+            key={integration.kind}
+            label={INTEGRATION_LABEL[integration.kind]}
+            value={summary.account(integration.username, integration.baseUrl)}
+          />
+        ))}
         <SummaryRow label="LLMs" value={providerNames.join(', ')} />
       </Stack>
       <Button size="md" onClick={finishReview} data-testid="setup-finish">
@@ -152,8 +160,11 @@ function SetupSummary({ status }: { status: SetupStatus }) {
   );
 }
 
-/** Passo a passo: nome -> Git -> pastas dos repositórios (opcional) -> GitLab e YouTrack -> pelo menos um LLM. A ordem é
- * garantida pelo núcleo. */
+/** Posição da etapa no Stepper (a ordem é a de `SETUP_STEPS`). */
+const step = (name: SetupStep) => SETUP_STEPS.indexOf(name);
+
+/** Passo a passo: nome -> YouTrack e GitLab ou GitHub -> Git (uma chave SSH por host conectado) -> pastas dos repositórios
+ * (opcional) -> pelo menos um LLM. A ordem é garantida pelo núcleo. */
 export function SetupPage() {
   const status = useSetupStore((s) => s.status);
   const capturePreviewStep = useSetupStore((s) => s.capturePreviewStep);
@@ -196,41 +207,57 @@ export function SetupPage() {
             styles={{ separator: { minWidth: 24, marginInline: 10 } }}
             data-testid="setup-stepper"
           >
-            <Stepper.Step label={steps.profile.label} description={steps.profile.description} allowStepSelect={reachedIndex >= 0}>
+            <Stepper.Step
+              label={steps.profile.label}
+              description={steps.profile.description}
+              allowStepSelect={reachedIndex >= step('profile')}
+            >
               <Stack gap="lg" mt="lg">
                 <StepIntro title={steps.profile.title} description={steps.profile.intro} />
                 {/* Segue para a próxima etapa pendente: numa configuração antiga, que só não tinha o nome, vai direto ao fim. */}
                 <UserProfileForm submitLabel={setup.saveAndContinue} onSaved={(next) => setActive(SETUP_STEPS.indexOf(next.currentStep))} />
               </Stack>
             </Stepper.Step>
-            <Stepper.Step label={steps.git.label} description={steps.git.description} allowStepSelect={reachedIndex >= 1}>
-              <Stack gap="lg" mt="lg">
-                <StepIntro title={steps.git.title} description={steps.git.intro} />
-                <GitProfileForm submitLabel={setup.saveAndContinue} onSaved={() => setActive(2)} />
-              </Stack>
-            </Stepper.Step>
-            <Stepper.Step label={steps.repositories.label} description={steps.repositories.description} allowStepSelect={reachedIndex >= 2}>
-              <RepositoriesStep onBack={() => setActive(1)} onNext={() => setActive(3)} />
-            </Stepper.Step>
-            <Stepper.Step label={steps.integrations.label} description={steps.integrations.description} allowStepSelect={reachedIndex >= 3}>
+            <Stepper.Step
+              label={steps.integrations.label}
+              description={steps.integrations.description}
+              allowStepSelect={reachedIndex >= step('integrations')}
+            >
               <Stack gap="lg" mt="lg">
                 <StepIntro title={steps.integrations.title} description={steps.integrations.intro} />
                 <IntegrationConnections />
                 <StepNavigation
-                  onBack={() => setActive(2)}
-                  onNext={() => setActive(4)}
+                  onBack={() => setActive(step('profile'))}
+                  onNext={() => setActive(step('git'))}
                   nextLabel={m.common.actions.continue}
                   canAdvance={isSetupStepDone(status, 'integrations')}
                 />
               </Stack>
             </Stepper.Step>
-            <Stepper.Step label={steps.providers.label} description={steps.providers.description} allowStepSelect={reachedIndex >= 4}>
+            <Stepper.Step label={steps.git.label} description={steps.git.description} allowStepSelect={reachedIndex >= step('git')}>
+              <Stack gap="lg" mt="lg">
+                <StepIntro title={steps.git.title} description={steps.git.intro} />
+                <GitProfileForm submitLabel={setup.saveAndContinue} onSaved={() => setActive(step('repositories'))} />
+              </Stack>
+            </Stepper.Step>
+            <Stepper.Step
+              label={steps.repositories.label}
+              description={steps.repositories.description}
+              allowStepSelect={reachedIndex >= step('repositories')}
+            >
+              <RepositoriesStep onBack={() => setActive(step('git'))} onNext={() => setActive(step('providers'))} />
+            </Stepper.Step>
+            <Stepper.Step
+              label={steps.providers.label}
+              description={steps.providers.description}
+              allowStepSelect={reachedIndex >= step('providers')}
+            >
               <Stack gap="lg" mt="lg">
                 <StepIntro title={steps.providers.title} description={steps.providers.intro} />
                 <ProviderConnections />
                 <StepNavigation
-                  onBack={() => setActive(3)}
-                  onNext={() => setActive(5)}
+                  onBack={() => setActive(step('repositories'))}
+                  onNext={() => setActive(step('done'))}
                   nextLabel={setup.finishStep}
                   canAdvance={isSetupStepDone(status, 'providers')}
                 />

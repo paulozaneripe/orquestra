@@ -18,8 +18,8 @@ use crate::application::ports::{
 };
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::setup::{
-    normalize_base_url, normalize_avatar_color, normalize_host, normalize_user_name, private_key_path_of, validate_identity, GitProfile,
-    GpgSigning, IntegrationConnection, IntegrationKind, ProviderCredential, SetupState, SetupStep, UserProfile, LEGACY_PROVIDER_SECRETS,
+    normalize_base_url, normalize_avatar_color, normalize_user_name, private_key_path_of, validate_identity, GitProfile, GpgSigning,
+    HostSshKey, IntegrationConnection, IntegrationKind, ProviderCredential, SetupState, SetupStep, UserProfile, LEGACY_PROVIDER_SECRETS,
 };
 
 /// Resultado do "Testar conexão" de um provedor de LLM ou de uma integração, como o teste SSH do GitLab: deu certo ou não,
@@ -46,8 +46,8 @@ pub struct SetupStatus {
 pub struct SaveGitProfileCommand {
     pub user_name: String,
     pub user_email: String,
-    pub gitlab_host: String,
-    pub ssh_public_key_path: String,
+    /// Chave pública escolhida para cada host de código conectado.
+    pub ssh_keys: Vec<(IntegrationKind, String)>,
     pub signing_key_id: Option<String>,
 }
 
@@ -93,10 +93,25 @@ impl SetupService {
         self.git.detect().await
     }
 
-    pub async fn test_ssh(&self, gitlab_host: &str, ssh_public_key_path: &str) -> Result<SshCheck, AppError> {
-        let host = normalize_host(gitlab_host).map_err(AppError::InvalidParams)?;
+    /// Testa a chave no host de código conectado (o host vem da URL da integração).
+    pub async fn test_ssh(&self, kind: IntegrationKind, ssh_public_key_path: &str) -> Result<SshCheck, AppError> {
+        let host = self.code_host_ssh(kind)?;
         let private_key = existing_private_key(ssh_public_key_path)?;
-        Ok(self.git.test_ssh(&host, &private_key).await)
+        Ok(self.git.test_ssh(&host, &private_key, kind.label()).await)
+    }
+
+    /// Host SSH de um host de código conectado.
+    fn code_host_ssh(&self, kind: IntegrationKind) -> Result<String, AppError> {
+        if !kind.is_code_host() {
+            let only_code_hosts = tr("Só o GitLab e o GitHub usam chave SSH.", "Only GitLab and GitHub use an SSH key.");
+            return Err(AppError::InvalidParams(only_code_hosts.into()));
+        }
+        self.state.lock().unwrap().ssh_host(kind).ok_or_else(|| {
+            AppError::SetupStepPending(match locale() {
+                Locale::PtBr => format!("Conecte o {} antes de escolher a chave SSH dele.", kind.label()),
+                Locale::En => format!("Connect {} before choosing its SSH key.", kind.label()),
+            })
+        })
     }
 
     /// Etapa 1: o nome de quem usa (obrigatório) e a cor do avatar. Também troca a cor depois, pela barra lateral.
@@ -107,16 +122,32 @@ impl SetupService {
         self.update(|state| state.user = Some(user))
     }
 
-    /// Etapa 2: valida identidade, testa o SSH (obrigatório) e confere a chave GPG (opcional) antes de gravar.
+    /// Etapa 3: valida a identidade, testa a chave SSH de cada host de código conectado (obrigatória) e confere a chave GPG
+    /// (opcional) antes de gravar.
     pub async fn save_git_profile(&self, command: SaveGitProfileCommand) -> Result<SetupStatus, AppError> {
         self.require_step_done(|state| state.is_profile_done(), tr("Informe o seu nome antes do Git.", "Enter your name before Git."))?;
+        self.require_step_done(
+            |state| state.is_integrations_done(),
+            tr("Conecte o YouTrack e o GitLab ou o GitHub antes do Git.", "Connect YouTrack and GitLab or GitHub before Git."),
+        )?;
         validate_identity(&command.user_name, &command.user_email).map_err(AppError::InvalidParams)?;
-        let host = normalize_host(&command.gitlab_host).map_err(AppError::InvalidParams)?;
-        let private_key = existing_private_key(&command.ssh_public_key_path)?;
 
-        let ssh = self.git.test_ssh(&host, &private_key).await;
-        if !ssh.ok {
-            return Err(AppError::VerificationFailed(ssh.message));
+        let code_hosts = self.state.lock().unwrap().connected_code_hosts();
+        let mut ssh_keys = Vec::new();
+        for kind in code_hosts {
+            let Some((_, public_key_path)) = command.ssh_keys.iter().find(|(chosen, _)| *chosen == kind) else {
+                return Err(AppError::InvalidParams(match locale() {
+                    Locale::PtBr => format!("Escolha a chave SSH do {}.", kind.label()),
+                    Locale::En => format!("Choose the {} SSH key.", kind.label()),
+                }));
+            };
+            let host = self.code_host_ssh(kind)?;
+            let private_key = existing_private_key(public_key_path)?;
+            let ssh = self.git.test_ssh(&host, &private_key, kind.label()).await;
+            if !ssh.ok {
+                return Err(AppError::VerificationFailed(ssh.message));
+            }
+            ssh_keys.push(HostSshKey { kind, host, public_key_path: public_key_path.clone() });
         }
 
         let signing = match command.signing_key_id.filter(|id| !id.trim().is_empty()) {
@@ -127,16 +158,15 @@ impl SetupService {
         let profile = GitProfile {
             user_name: command.user_name.trim().to_string(),
             user_email: command.user_email.trim().to_string(),
-            gitlab_host: host,
-            ssh_public_key_path: command.ssh_public_key_path,
+            ssh_keys,
             signing,
             verified_at: Utc::now(),
         };
         self.update(|state| state.git = Some(profile))
     }
 
-    /// Etapa 3, opcional: segue para as integrações com as pastas dos repositórios indicadas ou sem nenhuma (o usuário
-    /// indica depois, nas configurações).
+    /// Etapa 4, opcional: segue para os LLMs com as pastas dos repositórios indicadas ou sem nenhuma (o usuário indica
+    /// depois, nas configurações).
     pub fn finish_repositories_step(&self) -> Result<SetupStatus, AppError> {
         self.require_step_done(
             |state| state.is_git_done(),
@@ -145,15 +175,12 @@ impl SetupService {
         self.update(|state| state.repositories_step_done = true)
     }
 
-    /// Etapa 4: GitLab e YouTrack, ambos obrigatórios. O token só é guardado depois de aceito pelo serviço.
+    /// Etapa 2: o YouTrack e pelo menos um host de código (GitLab ou GitHub). O token só é guardado depois de aceito pelo
+    /// serviço.
     pub async fn connect_integration(&self, kind: IntegrationKind, base_url: &str, token: &str) -> Result<SetupStatus, AppError> {
-        self.require_step_done(|state| state.is_git_done(), tr("Configure o Git antes das integrações.", "Set up Git before the integrations."))?;
         self.require_step_done(
-            |state| state.is_repositories_done(),
-            tr(
-                "Indique as pastas dos repositórios (ou pule a etapa) antes das integrações.",
-                "Choose the repository folders (or skip the step) before the integrations.",
-            ),
+            |state| state.is_profile_done(),
+            tr("Informe o seu nome antes das integrações.", "Enter your name before the integrations."),
         )?;
         let base_url = normalize_base_url(base_url).map_err(AppError::InvalidParams)?;
         let token = require_secret(token, tr("Informe o token de acesso.", "Enter the access token."))?;
@@ -270,8 +297,11 @@ impl SetupService {
     /// Provedor que usa a conta do usuário, depois das etapas anteriores.
     fn account_provider(&self, provider_id: &str) -> Result<Arc<dyn LlmProvider>, AppError> {
         self.require_step_done(
-            |state| state.is_integrations_done(),
-            tr("Conecte o GitLab e o YouTrack antes dos provedores de LLM.", "Connect GitLab and YouTrack before the LLM providers."),
+            |state| state.is_integrations_done() && state.is_git_done() && state.is_repositories_done(),
+            tr(
+                "Conclua as integrações, o Git e as pastas dos repositórios antes dos provedores de LLM.",
+                "Finish the integrations, Git and the repository folders before the LLM providers.",
+            ),
         )?;
         let provider = self
             .catalog
@@ -448,7 +478,7 @@ mod tests {
                 gpg_keys: vec![GpgKeyInfo { key_id: "ABC123".into(), user_id: "Ana".into() }],
             }
         }
-        async fn test_ssh(&self, _: &str, _: &str) -> SshCheck {
+        async fn test_ssh(&self, _: &str, _: &str, _: &str) -> SshCheck {
             self.ssh_calls.fetch_add(1, Ordering::SeqCst);
             SshCheck { ok: self.ssh_ok, message: if self.ssh_ok { "ok".into() } else { "Permission denied (publickey).".into() } }
         }
@@ -515,7 +545,7 @@ mod tests {
         let user = status.state.user.unwrap();
         assert_eq!(user.name, "João D'Ávila-Souza");
         assert_eq!(user.avatar_color, "#8250DF");
-        assert_eq!(status.current_step, SetupStep::Git);
+        assert_eq!(status.current_step, SetupStep::Integrations);
     }
 
     #[tokio::test]
@@ -542,31 +572,36 @@ mod tests {
         SaveGitProfileCommand {
             user_name: " Ana ".into(),
             user_email: "ana@empresa.com".into(),
-            gitlab_host: "https://gitlab.empresa.com/grupo".into(),
-            ssh_public_key_path: h._keys.public_key.clone(),
+            ssh_keys: vec![(IntegrationKind::Gitlab, h._keys.public_key.clone())],
             signing_key_id: signing_key_id.map(String::from),
         }
     }
 
+    async fn connect_gitlab_and_youtrack(h: &Harness) {
+        h.service.connect_integration(IntegrationKind::Gitlab, "https://gitlab.empresa.com/", "valido").await.unwrap();
+        h.service.connect_integration(IntegrationKind::Youtrack, "youtrack.empresa.com", "valido").await.unwrap();
+    }
+
     async fn complete_git_and_integrations(h: &Harness) {
+        connect_gitlab_and_youtrack(h).await;
         h.service.save_git_profile(git_command(h, None)).await.unwrap();
         h.service.finish_repositories_step().unwrap();
-        h.service.connect_integration(IntegrationKind::Gitlab, "gitlab.empresa.com", "valido").await.unwrap();
-        h.service.connect_integration(IntegrationKind::Youtrack, "youtrack.empresa.com", "valido").await.unwrap();
     }
 
     #[tokio::test]
     async fn git_profile_is_saved_only_after_ssh_succeeds() {
         let failing = harness(false);
+        connect_gitlab_and_youtrack(&failing).await;
         let error = failing.service.save_git_profile(git_command(&failing, None)).await.unwrap_err();
         assert!(matches!(error, AppError::VerificationFailed(_)));
         assert!(failing.repository.load().git.is_none());
 
         let ok = harness(true);
+        connect_gitlab_and_youtrack(&ok).await;
         let status = ok.service.save_git_profile(git_command(&ok, None)).await.unwrap();
         let git = status.state.git.unwrap();
         assert_eq!(git.user_name, "Ana");
-        assert_eq!(git.gitlab_host, "gitlab.empresa.com");
+        assert_eq!((git.ssh_keys[0].kind, git.ssh_keys[0].host.as_str()), (IntegrationKind::Gitlab, "gitlab.empresa.com"));
         assert_eq!(status.current_step, SetupStep::Repositories);
         assert!(ok.repository.load().git.is_some(), "persistido");
     }
@@ -574,6 +609,7 @@ mod tests {
     #[tokio::test]
     async fn signing_key_must_exist_in_gpg() {
         let h = harness(true);
+        connect_gitlab_and_youtrack(&h).await;
         let error = h.service.save_git_profile(git_command(&h, Some("NAOEXISTE"))).await.unwrap_err();
         assert!(matches!(error, AppError::VerificationFailed(_)));
 
@@ -584,24 +620,44 @@ mod tests {
     #[tokio::test]
     async fn steps_cannot_be_skipped() {
         let h = harness(true);
-        let integration = h.service.connect_integration(IntegrationKind::Gitlab, "gitlab.empresa.com", "valido").await;
-        assert!(matches!(integration, Err(AppError::SetupStepPending(_))));
+        let git = h.service.save_git_profile(git_command(&h, None)).await;
+        assert!(matches!(git, Err(AppError::SetupStepPending(_))), "as integrações vêm antes do Git");
 
-        h.service.save_git_profile(git_command(&h, None)).await.unwrap();
-        let integration = h.service.connect_integration(IntegrationKind::Gitlab, "gitlab.empresa.com", "valido").await;
-        assert!(matches!(integration, Err(AppError::SetupStepPending(_))), "a etapa das pastas vem antes, mesmo pulada");
-        assert_eq!(h.service.finish_repositories_step().unwrap().current_step, SetupStep::Integrations);
         h.service.connect_integration(IntegrationKind::Gitlab, "gitlab.empresa.com", "valido").await.unwrap();
+        let git = h.service.save_git_profile(git_command(&h, None)).await;
+        assert!(matches!(git, Err(AppError::SetupStepPending(_))), "YouTrack ainda pendente");
+        h.service.connect_integration(IntegrationKind::Youtrack, "youtrack.empresa.com", "valido").await.unwrap();
+        assert!(matches!(h.service.finish_repositories_step(), Err(AppError::SetupStepPending(_))), "o Git vem antes das pastas");
+
+        assert_eq!(h.service.save_git_profile(git_command(&h, None)).await.unwrap().current_step, SetupStep::Repositories);
         h.provider.logged_in.store(true, Ordering::SeqCst);
         let provider = h.service.test_provider("cli").await;
-        assert!(matches!(provider, Err(AppError::SetupStepPending(_))), "YouTrack ainda pendente");
+        assert!(matches!(provider, Err(AppError::SetupStepPending(_))), "a etapa das pastas vem antes, mesmo pulada");
+        assert_eq!(h.service.finish_repositories_step().unwrap().current_step, SetupStep::Providers);
+    }
+
+    #[tokio::test]
+    async fn the_github_alone_is_enough_and_each_connected_host_needs_its_key() {
+        let h = harness(true);
+        h.service.connect_integration(IntegrationKind::Youtrack, "youtrack.empresa.com", "valido").await.unwrap();
+        let status = h.service.connect_integration(IntegrationKind::Github, "github.com", "valido").await.unwrap();
+        assert_eq!(status.current_step, SetupStep::Git, "sem o GitLab");
+
+        let only_gitlab_key = h.service.save_git_profile(git_command(&h, None)).await;
+        assert!(matches!(only_gitlab_key, Err(AppError::InvalidParams(_))), "falta a chave do GitHub");
+        let key = h._keys.public_key.clone();
+        let command = SaveGitProfileCommand { ssh_keys: vec![(IntegrationKind::Github, key)], ..git_command(&h, None) };
+        let git = h.service.save_git_profile(command).await.unwrap().state.git.unwrap();
+        assert_eq!((git.ssh_keys.len(), git.ssh_keys[0].host.as_str()), (1, "github.com"));
+
+        let not_connected = h.service.test_ssh(IntegrationKind::Gitlab, &h._keys.public_key).await;
+        assert!(matches!(not_connected, Err(AppError::SetupStepPending(_))), "o GitLab não está conectado");
+        assert!(h.service.test_ssh(IntegrationKind::Github, &h._keys.public_key).await.unwrap().ok);
     }
 
     #[tokio::test]
     async fn tests_the_saved_integration_token_again() {
         let h = harness(true);
-        h.service.save_git_profile(git_command(&h, None)).await.unwrap();
-        h.service.finish_repositories_step().unwrap();
         let check = h.service.test_integration(IntegrationKind::Gitlab).await.unwrap();
         assert!(!check.ok && check.message.contains("não tem credencial salva"), "{check:?}");
 
@@ -619,8 +675,6 @@ mod tests {
     #[tokio::test]
     async fn rejected_tokens_are_never_stored() {
         let h = harness(true);
-        h.service.save_git_profile(git_command(&h, None)).await.unwrap();
-        h.service.finish_repositories_step().unwrap();
         let error = h.service.connect_integration(IntegrationKind::Gitlab, "gitlab.empresa.com", "invalido").await.unwrap_err();
         assert!(matches!(error, AppError::VerificationFailed(_)));
         assert_eq!(h.secrets.get("integration:gitlab").unwrap(), None);

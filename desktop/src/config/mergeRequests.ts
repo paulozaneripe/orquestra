@@ -2,6 +2,7 @@ import type { MantineColor } from '@mantine/core';
 
 import type { MergeRequestOverview, PipelineSignal, ThreadCounts } from '../core/types';
 import { messages } from '../i18n';
+import { INTEGRATION_LABEL } from './tools';
 
 /** Com pipeline andando, a aba MRs e o sinal da barra se atualizam sozinhos neste intervalo. */
 export const MERGE_REQUEST_POLL_MS = 15_000;
@@ -62,6 +63,13 @@ export const MERGE_REQUEST_READINESS_COLOR: Record<'draft' | 'ready', MantineCol
   draft: 'yellow',
   ready: 'blue',
 };
+
+/** Número do MR como o host o escreve: `!123` no GitLab, `#123` no GitHub. */
+export const mergeRequestReference = (mr: Pick<MergeRequestOverview, 'codeHost' | 'iid'>) =>
+  `${mr.codeHost === 'github' ? '#' : '!'}${mr.iid}`;
+
+/** Nome do host do MR na tela. */
+export const mergeRequestHost = (mr: Pick<MergeRequestOverview, 'codeHost'>) => INTEGRATION_LABEL[mr.codeHost];
 
 /** MR aberto cuja branch está atrás da branch alvo: cabe pedir a sincronização. */
 export const isBehindTarget = (mr: MergeRequestOverview) => mr.state === 'opened' && (mr.behindTargetCommits ?? 0) > 0;

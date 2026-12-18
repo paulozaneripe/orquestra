@@ -15,10 +15,10 @@ use crate::domain::changes::{ChangesRange, ChangesSource, RepositoryChanges};
 use crate::domain::locale::tr;
 use crate::application::setup_service::SetupService;
 use crate::domain::repository::{
-    clone_folder, gitlab_project_path, gitlab_ssh_url, has_git, normalize_roots, work_copy_folder, LocalRepository, PlannedRepository,
+    clone_folder, has_git, normalize_roots, remote_project, ssh_clone_url, work_copy_folder, LocalRepository, PlannedRepository,
     RepositoryRoot, RunRepository, WorkCopyState,
 };
-use crate::domain::setup::GitProfile;
+use crate::domain::setup::{GitProfile, IntegrationKind};
 
 /// Onde ficam o perfil git e as pastas raiz (a configuração do app).
 pub trait GitSettings: Send + Sync {
@@ -96,10 +96,26 @@ impl RepositoryService {
         self.settings.git_profile().map(|profile| profile.agent_git_env(&self.workspace.ssh_program())).unwrap_or_default()
     }
 
-    /// Repositório local de um projeto do GitLab (`grupo/projeto`), pela última varredura.
-    pub async fn find_by_project(&self, gitlab_project: &str) -> Option<LocalRepository> {
+    /// Repositório local de um projeto (`grupo/projeto`), pela última varredura; com o host, só um desse host.
+    pub async fn find_by_project(&self, project: &str, code_host: Option<IntegrationKind>) -> Option<LocalRepository> {
         let overview = self.overview().await;
-        overview.repositories.into_iter().find(|repository| repository.gitlab_project.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(gitlab_project)))
+        overview.repositories.into_iter().find(|repository| {
+            repository.project.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(project))
+                && code_host.is_none_or(|host| repository.code_host == Some(host))
+        })
+    }
+
+    /// Host de código de um projeto do plano: o que o Planejador escreveu; senão o do repositório local do projeto; senão o
+    /// primeiro conectado (o GitLab, quando os dois estão).
+    async fn code_host_of(&self, planned: &PlannedRepository) -> IntegrationKind {
+        if let Some(host) = planned.host {
+            return host;
+        }
+        if let Some(host) = self.find_by_project(&planned.project, None).await.and_then(|local| local.code_host) {
+            return host;
+        }
+        let profile = self.settings.git_profile();
+        profile.and_then(|profile| profile.ssh_keys.first().map(|key| key.kind)).unwrap_or(IntegrationKind::Gitlab)
     }
 
     /// Pastas raiz, para o Planejador ler os repositórios antes de escolher.
@@ -111,8 +127,10 @@ impl RepositoryService {
     pub async fn plan_repositories(&self, planned: Vec<PlannedRepository>) -> Vec<RunRepository> {
         let mut repositories = Vec::new();
         for planned in planned {
+            let code_host = self.code_host_of(&planned).await;
             let mut repository = RunRepository {
                 project: planned.project,
+                code_host,
                 branch: planned.branch,
                 base_branch: planned.base,
                 local_path: None,
@@ -128,7 +146,7 @@ impl RepositoryService {
 
     /// Onde está o repositório local do projeto; sem pasta local, onde ele será clonado (na primeira pasta raiz que existe).
     pub async fn locate(&self, repository: &mut RunRepository) {
-        if let Some(local) = self.find_by_project(&repository.project).await {
+        if let Some(local) = self.find_by_project(&repository.project, Some(repository.code_host)).await {
             repository.local_path = Some(local.path);
             repository.needs_clone = false;
             return;
@@ -153,8 +171,13 @@ impl RepositoryService {
         }
         let env = self.agent_git_env();
         if repository.needs_clone {
-            let host = self.settings.git_profile().map(|profile| profile.gitlab_host).ok_or(tr("Configure o Git antes de clonar projetos.", "Set up Git before cloning projects."))?;
-            self.workspace.clone_repository(&gitlab_ssh_url(&host, &repository.project), Path::new(&local), &env).await?;
+            let profile = self.settings.git_profile();
+            let key = profile.as_ref().and_then(|profile| profile.ssh_key(repository.code_host));
+            let host = key.map(|key| key.host.clone()).ok_or(tr(
+                "Configure o Git com a chave SSH do host do projeto antes de cloná-lo.",
+                "Set up Git with the SSH key of the project's host before cloning it.",
+            ))?;
+            self.workspace.clone_repository(&ssh_clone_url(&host, &repository.project), Path::new(&local), &env).await?;
             repository.needs_clone = false;
             self.rescan().await;
         }
@@ -256,16 +279,20 @@ impl RepositoryService {
 
     async fn scan(&self) -> RepositoryOverview {
         let roots = self.settings.repository_roots();
-        let host = self.settings.git_profile().map(|profile| profile.gitlab_host).unwrap_or_default();
+        let hosts = self.settings.git_profile().map(|profile| profile.ssh_keys).unwrap_or_default();
         let scan = self.workspace.scan(&roots).await;
         let repositories = scan
             .repositories
             .into_iter()
-            .map(|found| LocalRepository {
-                name: Path::new(&found.path).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| found.path.clone()),
-                gitlab_project: found.remote_url.as_deref().and_then(|url| gitlab_project_path(url, &host)),
-                remote_url: found.remote_url,
-                path: found.path,
+            .map(|found| {
+                let project = found.remote_url.as_deref().and_then(|url| remote_project(url, &hosts));
+                LocalRepository {
+                    name: Path::new(&found.path).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| found.path.clone()),
+                    code_host: project.as_ref().map(|(host, _)| *host),
+                    project: project.map(|(_, path)| path),
+                    remote_url: found.remote_url,
+                    path: found.path,
+                }
             })
             .collect();
         let roots = roots.into_iter().map(|path| RepositoryRoot { found: !scan.missing_roots.contains(&path), path }).collect();
@@ -287,6 +314,10 @@ pub(crate) mod tests {
     use crate::domain::changes::{untracked_file, BranchCommit, ChangedFile};
     use crate::domain::repository::WorkCopyClose;
 
+    fn key(kind: IntegrationKind, host: &str, public_key_path: &str) -> crate::domain::setup::HostSshKey {
+        crate::domain::setup::HostSshKey { kind, host: host.into(), public_key_path: public_key_path.into() }
+    }
+
     #[derive(Default)]
     pub(crate) struct Settings(StdMutex<Vec<String>>);
     impl GitSettings for Settings {
@@ -294,8 +325,7 @@ pub(crate) mod tests {
             Some(GitProfile {
                 user_name: "Ana".into(),
                 user_email: "ana@x.com".into(),
-                gitlab_host: "gitlab.x.com".into(),
-                ssh_public_key_path: "C:/k/id.pub".into(),
+                ssh_keys: vec![key(IntegrationKind::Gitlab, "gitlab.x.com", "C:/k/id.pub"), key(IntegrationKind::Github, "github.com", "C:/k/gh.pub")],
                 signing: None,
                 verified_at: Utc::now(),
             })
@@ -379,7 +409,7 @@ pub(crate) mod tests {
     }
 
     fn planned(project: &str, branch: &str) -> PlannedRepository {
-        PlannedRepository { project: project.into(), branch: branch.into(), base: None }
+        PlannedRepository { project: project.into(), host: None, branch: branch.into(), base: None }
     }
 
     #[tokio::test]
@@ -393,8 +423,11 @@ pub(crate) mod tests {
 
         let overview = service.set_roots(&["C:/repos/".into(), "c:/repos".into(), "D:/sumiu".into()]).await.unwrap();
         assert_eq!(overview.roots, [RepositoryRoot { path: "C:/repos".into(), found: true }, RepositoryRoot { path: "D:/sumiu".into(), found: false }]);
-        let projects: Vec<_> = overview.repositories.iter().map(|r| (r.name.as_str(), r.gitlab_project.as_deref())).collect();
-        assert_eq!(projects, [("caixa", Some("cloud/caixa")), ("pessoal", None)]);
+        let projects: Vec<_> = overview.repositories.iter().map(|r| (r.name.as_str(), r.project.as_deref(), r.code_host)).collect();
+        assert_eq!(
+            projects,
+            [("caixa", Some("cloud/caixa"), Some(IntegrationKind::Gitlab)), ("pessoal", Some("ana/pessoal"), Some(IntegrationKind::Github))]
+        );
 
         let mut repositories = service.plan_repositories(vec![planned("Cloud/Caixa", "feature/CLOUD-1"), planned("cloud/api", "feature/CLOUD-1")]).await;
         assert_eq!((repositories[0].local_path.as_deref(), repositories[0].needs_clone), (Some("C:/repos/caixa"), false));
@@ -406,7 +439,16 @@ pub(crate) mod tests {
         assert_eq!(repositories[0].work_copy.as_deref().map(Path::new), Some(Path::new("C:/repos/.orquestra/caixa-3f9e2a1b")));
         assert_eq!(workspace.cloned.lock().unwrap()[0].0, "git@gitlab.x.com:cloud/api.git");
         assert!(!repositories[1].needs_clone);
-        assert!(service.find_by_project("cloud/api").await.is_some(), "o clone entra na lista");
+        assert!(service.find_by_project("cloud/api", None).await.is_some(), "o clone entra na lista");
+
+        // Um projeto do GitHub: o host vem do repositório local ou do que o Planejador escreveu, e o clone usa o do GitHub.
+        let local = service.plan_repositories(vec![planned("ana/pessoal", "b")]).await;
+        assert_eq!((local[0].code_host, local[0].needs_clone), (IntegrationKind::Github, false));
+        let mut new = service
+            .plan_repositories(vec![PlannedRepository { host: Some(IntegrationKind::Github), ..planned("ana/novo", "b") }])
+            .await;
+        service.open_copy(&mut new[0], "r2").await.unwrap();
+        assert_eq!(workspace.cloned.lock().unwrap()[1].0, "git@github.com:ana/novo.git");
         assert_eq!(workspace.opened.lock().unwrap()[0].2, "feature/CLOUD-1");
 
         service.close_copy(&mut repositories[0]).await.unwrap();
@@ -426,6 +468,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&emptied_copy).unwrap();
         let repository = |state: WorkCopyState, copy_folder: Option<&Path>| RunRepository {
             project: "cloud/caixa".into(),
+            code_host: IntegrationKind::Gitlab,
             branch: "feature/CLOUD-1".into(),
             base_branch: Some("develop".into()),
             local_path: Some(local.display().to_string()),
@@ -482,6 +525,7 @@ pub(crate) mod tests {
         std::fs::write(copy.join(".git"), "gitdir: x").unwrap();
         let repository = |base: Option<&str>| RunRepository {
             project: "cloud/caixa".into(),
+            code_host: IntegrationKind::Gitlab,
             branch: "feature/CLOUD-1".into(),
             base_branch: base.map(str::to_string),
             local_path: None,

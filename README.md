@@ -68,7 +68,8 @@ flowchart TD
 - **Vários LLMs juntos:** um agente pode usar Claude e outro GPT. No painel de juízes, até 5 modelos diferentes
   avaliam a mesma entrega e **debatem entre si**.
 - **Feito para o dia a dia de desenvolvimento:** os agentes leem a tarefa no YouTrack, alteram o código numa cópia
-  isolada do repositório, rodam os testes e publicam (commit assinado, push, MR no GitLab e comentário na tarefa), com
+  isolada do repositório, rodam os testes e publicam (commit assinado, push, MR no GitLab ou pull request no GitHub e
+  comentário na tarefa), com
   a sua aprovação onde você quiser.
 
 > [!NOTE]
@@ -172,7 +173,9 @@ flowchart TD
 - O núcleo é a **central de MCP**: sobe um servidor MCP local e o entrega ao Claude Code e ao Codex a cada resposta,
   com um token que vale só enquanto a resposta dura.
 - **GitLab:** ferramentas próprias sobre a API REST v4 (projetos, merge requests, diff, threads, pipelines e arquivos
-  do repositório). **YouTrack:** as ferramentas do servidor MCP do próprio YouTrack.
+  do repositório). **GitHub** (github.com ou Enterprise Server): as mesmas ferramentas, com o prefixo `github_`, sobre a
+  API REST e o GraphQL (pull requests, threads de revisão, execuções do Actions e arquivos). **YouTrack:** as
+  ferramentas do servidor MCP do próprio YouTrack.
 - **Servidores MCP personalizados:** na aba **Integrações MCP**, qualquer servidor MCP entra pelo formulário (programa
   local por stdio, com comando, argumentos e variáveis, ou endereço HTTP streamable com cabeçalhos) ou colando o bloco
   `mcpServers` do Claude Code, do Claude Desktop ou do VS Code; com vários servidores no texto, dá para adicionar todos
@@ -182,7 +185,7 @@ flowchart TD
 - **Arquivos e terminal:** os agentes usam as ferramentas das próprias CLIs (ler, editar, rodar comandos). Um hook nas
   duas CLIs manda cada uso para a mesma central antes de rodar, e o cartão de aprovação mostra o comando inteiro ou o diff.
 - **Modo de permissão da conversa:** leituras nunca perguntam; edições, comandos, ações dos servidores personalizados e
-  escritas no GitLab e no YouTrack seguem o modo (*Perguntar sempre*, *Aceitar edições*, *Ignorar permissões*); *Só planejar* recusa o que altera algo.
+  escritas no GitLab, no GitHub e no YouTrack seguem o modo (*Perguntar sempre*, *Aceitar edições*, *Ignorar permissões*); *Só planejar* recusa o que altera algo.
   Numa fila que publica aprovando cada passo, o MR e o comentário na tarefa pedem aprovação em qualquer modo.
 - Cada chamada aparece na resposta do agente e fica no histórico: ao reabrir a conversa, as chamadas de cada resposta
   continuam lá, com o comando, o diff e o resultado. Na aba **Integrações MCP** o cartão de cada integração lista as
@@ -192,22 +195,22 @@ flowchart TD
 
 - **Repositórios:** no passo a passo inicial (etapa opcional) ou na aba **Repositórios** das Configurações você indica
   as pastas onde estão os seus projetos; o núcleo acha os repositórios git nelas e liga cada um ao projeto do GitLab
-  pelo remote.
-- **Cópia isolada:** o Planejador escolhe no plano o(s) projeto(s) do GitLab e a branch de cada um; o cartão do plano
+  ou do GitHub conectado pelo remote.
+- **Cópia isolada:** o Planejador escolhe no plano o(s) projeto(s) do GitLab ou do GitHub e a branch de cada um; o cartão do plano
   deixa editar a branch e a base antes de aprovar, e um projeto sem pasta local é clonado. Ao aprovar, cada projeto
   ganha uma cópia isolada (git worktree) na pasta oculta `.orquestra`, ao lado do repositório, já na branch. A próxima
   mensagem da conversa continua na mesma branch e na mesma cópia.
 - **Perfil git do Orquestra:** os comandos git dos agentes usam a identidade, a assinatura GPG e a chave SSH escolhidas
-  na configuração inicial, sem tocar no seu `~/.gitconfig`. Commit, título e descrição do MR seguem o padrão do seu
+  na configuração inicial (uma chave SSH por host conectado), sem tocar no seu `~/.gitconfig`. Commit, título e descrição do MR seguem o padrão do seu
   AGENTS.md; sem padrão lá, o commit segue o histórico do repositório.
 - **Barra da conversa:** em conversas de fila com repositórios, uma barra vertical à direita alterna entre o chat e:
-  - **MRs:** os MRs das branches da conversa, com threads abertas por tipo (bloqueantes, avisos, sugestões), a pipeline
-    em estágios clicáveis como no GitLab, a versão do snapshot (copiável), rodar a pipeline ou o snapshot manual e
+  - **MRs:** os MRs (e, no GitHub, os pull requests) das branches da conversa, com threads abertas por tipo
+    (bloqueantes, avisos, sugestões), a pipeline (no GitHub, as execuções do Actions) em estágios clicáveis como no GitLab, a versão do snapshot (copiável), rodar a pipeline ou o snapshot manual e
     marcar como rascunho, pronto ou fechar o MR. O ponto na barra indica a pipeline (azul rodando, verde passou,
     vermelho falhou). Se a branch da tarefa está atrás da branch alvo, o cartão diz quantos commits e **Pedir
     sincronização** leva o pedido ao chat, para o Publicador (com volta); com mais de um MR atrasado, um botão pede todos.
   - **Alterações:** o diff da cópia (ou da branch), arquivo após arquivo, com a árvore de arquivos, os selos "sem
-    commit" e "novo" e a comparação entre commits. A comparação é com a versão mais nova da branch alvo, buscada no GitLab
+    commit" e "novo" e a comparação entre commits. A comparação é com a versão mais nova da branch alvo, buscada no remote
     ao ler a aba (no máximo a cada 30 segundos): depois do merge do MR, sobra só o que ainda não foi commitado.
   - **Tarefa:** a ficha da tarefa do YouTrack (campos com as cores do YouTrack, descrição e comentários), com a seta que
     desce até o fim e o pedido de revisão por IA dos MRs enviados. O comentário com o resultado da revisão ("Dev IA — Code
@@ -224,10 +227,11 @@ flowchart TD
   do cabeçalho, com miniaturas.
 - **Configuração inicial obrigatória**, validada pelo núcleo:
   1. **Você:** nome e cor do avatar.
-  2. **Git:** perfil próprio do Orquestra, com SSH obrigatório (testado no GitLab) e GPG opcional. O seu `~/.gitconfig`
-     não é alterado.
-  3. **Repositórios** (opcional): as pastas dos seus projetos.
-  4. **GitLab e YouTrack:** tokens validados nas APIs e guardados no Gerenciador de Credenciais do Windows.
+  2. **Integrações:** o YouTrack e o GitLab ou o GitHub (pelo menos um dos dois), com tokens validados nas APIs e
+     guardados no Gerenciador de Credenciais do Windows.
+  3. **Git:** perfil próprio do Orquestra, com uma chave SSH por host conectado (testada nele) e GPG opcional. O seu
+     `~/.gitconfig` não é alterado.
+  4. **Repositórios** (opcional): as pastas dos seus projetos.
   5. **Pelo menos um LLM** conectado pela CLI.
 
   No cabeçalho da configuração já dá para procurar e instalar uma versão nova, trocar o idioma e trocar o tema.

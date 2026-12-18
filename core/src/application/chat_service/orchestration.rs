@@ -808,7 +808,7 @@ impl ChatService {
     async fn workspace_for(&self, run: &Run, step: StepKind) -> (AgentWorkspace, Vec<LocalRepository>) {
         let Some(repositories) = &self.repositories else { return (AgentWorkspace::default(), Vec::new()) };
         if step == StepKind::Plan {
-            let projects = repositories.overview().await.repositories.into_iter().filter(|r| r.gitlab_project.is_some()).collect();
+            let projects = repositories.overview().await.repositories.into_iter().filter(|r| r.project.is_some()).collect();
             let roots = repositories.repository_roots().into_iter().map(std::path::PathBuf::from).filter(|root| root.is_dir()).collect();
             return (AgentWorkspace { extra_folders: roots, ..AgentWorkspace::default() }, projects);
         }
