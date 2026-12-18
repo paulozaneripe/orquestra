@@ -1,5 +1,39 @@
 [
   {
+    "version": "0.1.16",
+    "date": "2026-12-18",
+    "features": [
+      {
+        "pt-BR": "**Apagar o próprio comentário.** Na aba Tarefa, os seus comentários do YouTrack ganham uma lixeira, que pede confirmação; o comentário vai para a lixeira do YouTrack, de onde pode ser restaurado.",
+        "en": "**Delete your own comment.** In the Task tab, your YouTrack comments get a trash button that asks for confirmation; the comment goes to the YouTrack trash, where it can be restored."
+      },
+      {
+        "pt-BR": "**MRs abertos e mergeados separados.** A aba MRs ganha as abas Abertos, Mergeados e Todos, com a contagem de cada uma, e os abertos vêm primeiro.",
+        "en": "**Open and merged MRs apart.** The MRs tab gets Open, Merged and All tabs, each with its count, and open MRs come first."
+      }
+    ],
+    "improvements": [
+      {
+        "pt-BR": "A aba Alterações mostra uma aba por branch quando o mesmo projeto tem mais de uma, e esconde as branches já mergeadas.",
+        "en": "The Changes tab shows one tab per branch when the same project has more than one, and hides branches already merged."
+      },
+      {
+        "pt-BR": "A janela abre maior em telas grandes sem passar da área útil em notebooks, e a modal de Configurações ficou um pouco maior.",
+        "en": "The window opens bigger on large screens without exceeding the work area on laptops, and the Settings dialog is slightly bigger."
+      },
+      {
+        "pt-BR": "A pílula **Ir ao fim** e o círculo de trabalhando ficaram um pouco mais opacos.",
+        "en": "The **Go to the end** pill and the working circle are slightly more opaque."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "Na aba Alterações, as abas de um mesmo projeto em branches diferentes voltaram a responder ao clique.",
+        "en": "In the Changes tab, tabs of the same project on different branches respond to clicks again."
+      }
+    ]
+  },
+  {
     "version": "0.1.15",
     "date": "2026-12-18",
     "features": [
