@@ -568,6 +568,7 @@ mod tests {
             assert!(joined.contains(expected), "faltou {expected}: {joined}");
         }
         assert!(!joined.contains(token), "o token vai pelo ambiente, não pela linha de comando");
+        assert!(!joined.contains("PostToolUseFailure"), "o Codex recusa o evento que só o Claude Code tem");
         assert!(!joined.contains("read-only"));
     }
 

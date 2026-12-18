@@ -289,7 +289,8 @@ fn arguments(request: &ChatRequest, system_file: Option<&Path>, tool_files: Opti
 fn hook_settings(hook_url: &str) -> Result<String, String> {
     let (program, arguments) = cli::hook_invocation(hook_url)?;
     let hook = json!([{ "matcher": "*", "hooks": [{ "type": "command", "command": format!("\"{program}\" {arguments}"), "timeout": TOOL_CALL_TIMEOUT_SECS }] }]);
-    let hooks: serde_json::Map<String, Value> = cli::HOOK_EVENTS.iter().map(|event| (event.to_string(), hook.clone())).collect();
+    let events = cli::HOOK_EVENTS.into_iter().chain([cli::CLAUDE_FAILURE_HOOK_EVENT]);
+    let hooks: serde_json::Map<String, Value> = events.map(|event| (event.to_string(), hook.clone())).collect();
     Ok(json!({ "hooks": hooks, "attribution": { "commit": "", "pr": "" }, "includeCoAuthoredBy": false }).to_string())
 }
 
@@ -761,7 +762,7 @@ mod tests {
     #[test]
     fn every_tool_event_goes_to_the_orquestra_hook() {
         let settings: Value = serde_json::from_str(&hook_settings("http://127.0.0.1:9/hook").unwrap()).unwrap();
-        for event in cli::HOOK_EVENTS {
+        for event in cli::HOOK_EVENTS.into_iter().chain([cli::CLAUDE_FAILURE_HOOK_EVENT]) {
             let hook = &settings["hooks"][event][0];
             assert_eq!(hook["matcher"], "*");
             let command = hook["hooks"][0]["command"].as_str().unwrap();

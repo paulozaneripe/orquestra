@@ -67,8 +67,12 @@ fn transcript_labels() -> TranscriptLabels {
 }
 
 /// Eventos de hook que as duas CLIs mandam ao Orquestra: antes de cada ferramenta própria (a decisão) e depois dela (o
-/// fim, com sucesso ou falha). `PostToolUseFailure` só existe no Claude Code; o Codex ignora o nome que não conhece.
-pub const HOOK_EVENTS: [&str; 3] = ["PreToolUse", "PostToolUse", "PostToolUseFailure"];
+/// fim; no Codex, com sucesso ou falha).
+pub const HOOK_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
+
+/// Fim de uma ferramenta que falhou, que só o Claude Code separa do `PostToolUse`. Não vai para o Codex: desde a 0.179 ele
+/// recusa a configuração com um evento que não conhece ("unknown configuration field `hooks.PostToolUseFailure`").
+pub const CLAUDE_FAILURE_HOOK_EVENT: &str = "PostToolUseFailure";
 
 /// O executável do núcleo e os argumentos que o fazem rodar como hook (`orquestra-core hook <url>`). As CLIs passam ao
 /// hook o próprio ambiente, com o token da resposta.
