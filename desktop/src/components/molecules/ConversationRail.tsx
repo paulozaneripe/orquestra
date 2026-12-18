@@ -2,7 +2,7 @@ import { Box, Indicator, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconFileDiff, IconGitPullRequest, IconMessage, IconSubtask } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 
-import { CONVERSATION_VIEWS, type ConversationView } from '../../config/conversationRail';
+import type { ConversationView } from '../../config/conversationRail';
 import { PIPELINE_SIGNAL_COLOR } from '../../config/mergeRequests';
 import type { PipelineSignal } from '../../core/types';
 import { useMessages } from '../../i18n';
@@ -16,6 +16,8 @@ const ICONS: Record<ConversationView, ReactNode> = {
 };
 
 interface ConversationRailProps {
+  /** Vistas na ordem da barra (`conversationViews`). */
+  views: ConversationView[];
   view: ConversationView;
   onChange: (view: ConversationView) => void;
   /** Vistas sem o que mostrar: o motivo vai no tooltip do botão desabilitado. */
@@ -27,11 +29,11 @@ interface ConversationRailProps {
 }
 
 /** Barra vertical flutuante da conversa de fila: só ícones, o nome no tooltip. */
-export function ConversationRail({ view, onChange, unavailable, pipelineSignal, pendingChanges }: ConversationRailProps) {
+export function ConversationRail({ views, view, onChange, unavailable, pipelineSignal, pendingChanges }: ConversationRailProps) {
   const m = useMessages().panels;
   return (
     <Box className={classes.rail} role="tablist" aria-orientation="vertical" aria-label={m.rail.ariaLabel} data-testid="conversation-rail">
-      {CONVERSATION_VIEWS.map((item) => {
+      {views.map((item) => {
         const reason = unavailable[item];
         const signal =
           item === 'mergeRequests' && !reason && pipelineSignal

@@ -17,7 +17,7 @@ const INTEGRATIONS: IntegrationKind[] = ['youtrack', 'gitlab', 'github'];
 const DEFAULT_URL: Partial<Record<IntegrationKind, string>> = { github: 'https://github.com' };
 
 /**
- * YouTrack (obrigatório) e GitLab ou GitHub (pelo menos um): URL do servidor + token validado na API e guardado no cofre do
+ * GitLab ou GitHub (pelo menos um) e o YouTrack (opcional): URL do servidor + token validado na API e guardado no cofre do
  * sistema. Com `withTools`, cada cartão mostra também as ferramentas que os agentes usam da integração (relidas quando uma
  * credencial muda).
  */
@@ -52,7 +52,10 @@ export function IntegrationConnections({ withTools = false }: { withTools?: bool
             onTest={() => testIntegration(kind)}
             remove={
               status?.removableIntegrations.includes(kind)
-                ? { hint: t.removeHint(INTEGRATION_LABEL[kind]), onRemove: () => removeIntegration(kind) }
+                ? {
+                    hint: kind === 'youtrack' ? t.removeYoutrackHint : t.removeHint(INTEGRATION_LABEL[kind]),
+                    onRemove: () => removeIntegration(kind),
+                  }
                 : undefined
             }
           >

@@ -1,5 +1,5 @@
-//! Caso de uso da configuração inicial obrigatória: quem usa -> Git -> pastas (opcional) -> GitLab e YouTrack -> pelo menos
-//! um LLM (pela CLI oficial, logada com a assinatura do usuário).
+//! Caso de uso da configuração inicial obrigatória: quem usa -> GitLab ou GitHub (o YouTrack é opcional) -> Git -> pastas
+//! (opcional) -> pelo menos um LLM (pela CLI oficial, logada com a assinatura do usuário).
 //! O núcleo é a fonte da verdade da ordem das etapas e só grava o que foi validado de verdade.
 use std::collections::HashMap;
 use std::path::Path;
@@ -138,7 +138,7 @@ impl SetupService {
         self.require_step_done(|state| state.is_profile_done(), tr("Informe o seu nome antes do Git.", "Enter your name before Git."))?;
         self.require_step_done(
             |state| state.is_integrations_done(),
-            tr("Conecte o YouTrack e o GitLab ou o GitHub antes do Git.", "Connect YouTrack and GitLab or GitHub before Git."),
+            tr("Conecte o GitLab ou o GitHub antes do Git.", "Connect GitLab or GitHub before Git."),
         )?;
 
         let code_hosts = self.state.lock().unwrap().connected_code_hosts();
@@ -187,7 +187,7 @@ impl SetupService {
         self.update(|state| state.repositories_step_done = true)
     }
 
-    /// Etapa 2: o YouTrack e pelo menos um host de código (GitLab ou GitHub). O token só é guardado depois de aceito pelo
+    /// Etapa 2: pelo menos um host de código (GitLab ou GitHub) e, se quiser, o YouTrack. O token só é guardado depois de aceito pelo
     /// serviço.
     pub async fn connect_integration(&self, kind: IntegrationKind, base_url: &str, token: &str) -> Result<SetupStatus, AppError> {
         self.require_step_done(
@@ -204,18 +204,18 @@ impl SetupService {
         self.update(|state| state.upsert_integration(connection))
     }
 
-    /// Remove um host de código enquanto o outro continua conectado (o YouTrack e o último host não saem): a conexão, a
+    /// Remove o YouTrack ou um host de código enquanto o outro continua conectado (o último host não sai): a conexão, a
     /// identidade git do host e, depois de gravado, o token do cofre.
     pub fn remove_integration(&self, kind: IntegrationKind) -> Result<SetupStatus, AppError> {
         let is_removable = self.state.lock().unwrap().removable_integrations().contains(&kind);
         if !is_removable {
             return Err(AppError::InvalidParams(match locale() {
                 Locale::PtBr => format!(
-                    "O {} não pode ser removido: o YouTrack e pelo menos um host de código (GitLab ou GitHub) continuam conectados.",
+                    "O {} não pode ser removido: pelo menos um host de código (GitLab ou GitHub) continua conectado.",
                     kind.label()
                 ),
                 Locale::En => {
-                    format!("{} can't be removed: YouTrack and at least one code host (GitLab or GitHub) stay connected.", kind.label())
+                    format!("{} can't be removed: at least one code host (GitLab or GitHub) stays connected.", kind.label())
                 }
             }));
         }
@@ -662,9 +662,6 @@ mod tests {
         assert!(matches!(git, Err(AppError::SetupStepPending(_))), "as integrações vêm antes do Git");
 
         h.service.connect_integration(IntegrationKind::Gitlab, "gitlab.empresa.com", "valido").await.unwrap();
-        let git = h.service.save_git_profile(git_command(&h, None)).await;
-        assert!(matches!(git, Err(AppError::SetupStepPending(_))), "YouTrack ainda pendente");
-        h.service.connect_integration(IntegrationKind::Youtrack, "youtrack.empresa.com", "valido").await.unwrap();
         assert!(matches!(h.service.finish_repositories_step(), Err(AppError::SetupStepPending(_))), "o Git vem antes das pastas");
 
         assert_eq!(h.service.save_git_profile(git_command(&h, None)).await.unwrap().current_step, SetupStep::Repositories);
@@ -699,12 +696,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_code_host_is_removed_only_while_the_other_stays_connected() {
+    async fn youtrack_is_optional_and_a_code_host_is_removed_only_while_the_other_stays_connected() {
         let h = harness(true);
         h.service.connect_integration(IntegrationKind::Youtrack, "youtrack.empresa.com", "valido").await.unwrap();
         h.service.connect_integration(IntegrationKind::Gitlab, "gitlab.empresa.com", "valido").await.unwrap();
         let status = h.service.connect_integration(IntegrationKind::Github, "github.com", "valido").await.unwrap();
-        assert_eq!(status.removable_integrations, vec![IntegrationKind::Gitlab, IntegrationKind::Github]);
+        assert_eq!(status.removable_integrations, vec![IntegrationKind::Youtrack, IntegrationKind::Gitlab, IntegrationKind::Github]);
         let identities = vec![identity_command(&h, IntegrationKind::Gitlab, None), identity_command(&h, IntegrationKind::Github, None)];
         h.service.save_git_profile(SaveGitProfileCommand { identities }).await.unwrap();
 
@@ -716,11 +713,15 @@ mod tests {
         assert_eq!(status.current_step, SetupStep::Repositories, "o GitLab segue com a identidade dele");
         assert_eq!(h.secrets.get("integration:github").unwrap(), None);
 
-        assert!(status.removable_integrations.is_empty(), "o GitLab é o último host");
-        for kind in [IntegrationKind::Gitlab, IntegrationKind::Youtrack] {
-            assert!(matches!(h.service.remove_integration(kind), Err(AppError::InvalidParams(_))), "{kind:?}");
-        }
+        assert_eq!(status.removable_integrations, vec![IntegrationKind::Youtrack], "o GitLab é o último host");
+        assert!(matches!(h.service.remove_integration(IntegrationKind::Gitlab), Err(AppError::InvalidParams(_))));
         assert!(h.secrets.get("integration:gitlab").unwrap().is_some());
+
+        let status = h.service.remove_integration(IntegrationKind::Youtrack).unwrap();
+        assert_eq!(status.state.integrations.iter().map(|connection| connection.kind).collect::<Vec<_>>(), vec![IntegrationKind::Gitlab]);
+        assert_eq!(status.current_step, SetupStep::Repositories, "sem o YouTrack a configuração segue completa");
+        assert!(status.removable_integrations.is_empty());
+        assert_eq!(h.secrets.get("integration:youtrack").unwrap(), None);
     }
 
     #[tokio::test]

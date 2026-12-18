@@ -229,6 +229,7 @@ export const settings = {
     remove: 'Remover',
     confirmRemove: 'Confirmar remoção',
     removeHint: (label: string) => `Sai o token do ${label} do cofre e a identidade git dele; o outro host continua com os agentes.`,
+    removeYoutrackHint: 'Sai o token do YouTrack do cofre; as ferramentas dele saem dos agentes e a aba Tarefa some das conversas.',
     serverUrl: 'Endereço do servidor',
     urlPlaceholders: {
       gitlab: 'https://gitlab.suaempresa.com.br',
@@ -350,10 +351,10 @@ export const settings = {
       },
       integrations: {
         label: 'Integrações',
-        description: 'YouTrack e GitLab ou GitHub',
+        description: 'GitLab ou GitHub; YouTrack opcional',
         title: 'YouTrack, GitLab e GitHub',
         intro:
-          'O YouTrack é obrigatório, e o GitLab e o GitHub são opcionais, mas pelo menos um precisa estar conectado. Cada token é validado na API do servidor e guardado no Gerenciador de Credenciais do Windows.',
+          'Conecte o GitLab, o GitHub ou os dois: pelo menos um precisa estar conectado. O YouTrack é opcional e traz a aba Tarefa às conversas. Cada token é validado na API do servidor e guardado no Gerenciador de Credenciais do Windows.',
       },
       providers: {
         label: 'LLM',

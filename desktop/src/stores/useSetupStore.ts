@@ -78,6 +78,10 @@ export const useSetupStore = create<SetupState>()((set, get) => ({
 export const selectShowSetup = (state: SetupState) =>
   state.status !== null && !state.captureBypass && (!state.status.completed || state.isReviewing);
 
+/** O YouTrack está conectado: sem ele (é opcional) a aba Tarefa não aparece nas conversas. */
+export const selectIsYoutrackConnected = (state: SetupState) =>
+  state.status?.integrations.some((connection) => connection.kind === 'youtrack') ?? false;
+
 /** Ordem das etapas; o núcleo decide qual é a atual (`currentStep`). */
 export const SETUP_STEPS: SetupStep[] = ['profile', 'integrations', 'git', 'repositories', 'providers', 'done'];
 

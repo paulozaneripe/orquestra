@@ -227,6 +227,7 @@ export const settings: typeof Source = {
     remove: 'Remove',
     confirmRemove: 'Confirm removal',
     removeHint: (label: string) => `The ${label} token leaves the vault along with its git identity; the other host stays with the agents.`,
+    removeYoutrackHint: 'The YouTrack token leaves the vault; its tools leave the agents and the Task tab leaves the conversations.',
     serverUrl: 'Server address',
     urlPlaceholders: {
       gitlab: 'https://gitlab.yourcompany.com',
@@ -345,10 +346,10 @@ export const settings: typeof Source = {
       },
       integrations: {
         label: 'Integrations',
-        description: 'YouTrack and GitLab or GitHub',
+        description: 'GitLab or GitHub; YouTrack optional',
         title: 'YouTrack, GitLab and GitHub',
         intro:
-          'YouTrack is required; GitLab and GitHub are optional, but at least one must be connected. Each token is validated against the server API and stored in Windows Credential Manager.',
+          'Connect GitLab, GitHub or both: at least one must be connected. YouTrack is optional and brings the Task tab to the conversations. Each token is validated against the server API and stored in Windows Credential Manager.',
       },
       providers: {
         label: 'LLM',

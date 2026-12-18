@@ -3,7 +3,7 @@ import { useElementSize } from '@mantine/hooks';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
 import { CHANGES_POLL_MS } from '../../config/changes';
-import { CONVERSATION_VIEW_EMPTY, type ConversationView } from '../../config/conversationRail';
+import { CONVERSATION_VIEW_EMPTY, conversationViews, type ConversationView } from '../../config/conversationRail';
 import { queuedMessagesHold } from '../../config/queuedMessages';
 import { afterRecipientFor, messageRecipients, recipientAgentIds } from '../../config/orchestration';
 import type { DevIaReviewChatDraft } from '../../config/task';
@@ -31,6 +31,7 @@ import {
   takeQueuedMessage,
   type QueuedMessage,
 } from '../../stores/useQueuedMessagesStore';
+import { selectIsYoutrackConnected, useSetupStore } from '../../stores/useSetupStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { useTaskStore } from '../../stores/useTaskStore';
 import { useUiStore } from '../../stores/useUiStore';
@@ -152,7 +153,9 @@ export function ChatPage() {
   });
   // Barra só em conversa de fila com contexto: o plano já declarou os repositórios.
   const railConversationId = run && run.repositories.length > 0 ? activeConversationId : null;
-  const view = railConversationId && viewChoice.conversationId === railConversationId ? viewChoice.view : 'chat';
+  const railViews = conversationViews(useSetupStore(selectIsYoutrackConnected));
+  const isChoiceAvailable = viewChoice.conversationId === railConversationId && railViews.includes(viewChoice.view);
+  const view = railConversationId && isChoiceAvailable ? viewChoice.view : 'chat';
   const mergeRequests = useConversationMergeRequests(railConversationId, run, view === 'mergeRequests');
   const openMergeRequests = mergeRequests.result?.mergeRequests ?? [];
   const isRunRunning = run?.status === 'running';
@@ -162,7 +165,8 @@ export function ChatPage() {
     isPanelOpen: view === 'changes',
     pollMs: isRunRunning ? CHANGES_POLL_MS : null,
   });
-  const task = useConversationResource(useTaskStore, railConversationId, {
+  // Sem o YouTrack não há a aba Tarefa: nada a ler.
+  const task = useConversationResource(useTaskStore, railViews.includes('task') ? railConversationId : null, {
     refreshKey: run ? `${run.id}:${run.status}` : null,
     isPanelOpen: view === 'task',
     pollMs: null,
@@ -370,6 +374,7 @@ export function ChatPage() {
           )}
           {railConversationId && (
             <ConversationRail
+              views={railViews}
               view={view}
               onChange={(chosen) => setViewChoice({ conversationId: railConversationId, view: chosen })}
               unavailable={{

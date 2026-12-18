@@ -1,4 +1,4 @@
-//! Configuração inicial (passo a passo): quem usa o Orquestra, integrações (YouTrack e o GitLab e/ou o GitHub), perfil git
+//! Configuração inicial (passo a passo): quem usa o Orquestra, integrações (o GitLab e/ou o GitHub; o YouTrack é opcional), perfil git
 //! dos agentes (uma chave SSH por host de código conectado), pastas dos repositórios (opcional) e provedores de LLM.
 //! Tudo aqui é público ao renderer; segredos (tokens das integrações) ficam no cofre do sistema e nunca neste estado.
 use std::path::Path;
@@ -17,7 +17,7 @@ use crate::domain::locale::{locale, tr, Locale};
 pub enum SetupStep {
     /// Quem usa o Orquestra: nome (obrigatório) e cor do avatar. Configurações gravadas antes de a etapa existir voltam só a ela.
     Profile,
-    /// YouTrack e pelo menos um host de código (GitLab ou GitHub): o Git pede uma chave SSH para cada um conectado.
+    /// Pelo menos um host de código (GitLab ou GitHub; o YouTrack é opcional): o Git pede uma chave SSH para cada um conectado.
     Integrations,
     Git,
     /// Opcional: dá para pular e indicar as pastas depois, nas configurações.
@@ -222,7 +222,7 @@ pub fn private_key_path_of(public_key_path: &str) -> String {
     public_key_path.strip_suffix(".pub").unwrap_or(public_key_path).to_string()
 }
 
-/// Integrações do passo a passo: o YouTrack e os hosts de código (GitLab e GitHub, pelo menos um). Os valores serializados
+/// Integrações do passo a passo: os hosts de código (GitLab e GitHub, pelo menos um) e o YouTrack (opcional). Os valores serializados
 /// são contrato: não renomear.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -352,9 +352,9 @@ impl SetupState {
         self.repositories_step_done || !self.repository_roots.is_empty()
     }
 
-    /// YouTrack e pelo menos um host de código.
+    /// Pelo menos um host de código; o YouTrack é opcional.
     pub fn is_integrations_done(&self) -> bool {
-        self.integration(IntegrationKind::Youtrack).is_some() && !self.connected_code_hosts().is_empty()
+        !self.connected_code_hosts().is_empty()
     }
 
     /// GitLab e GitHub conectados, nessa ordem.
@@ -362,11 +362,12 @@ impl SetupState {
         IntegrationKind::CODE_HOSTS.into_iter().filter(|kind| self.integration(*kind).is_some()).collect()
     }
 
-    /// Integrações que podem sair: um host de código, enquanto o outro continua conectado (o mínimo é o YouTrack e um host).
-    /// O YouTrack nunca sai.
+    /// Integrações que podem sair: o YouTrack (opcional) e um host de código, enquanto o outro continua conectado.
     pub fn removable_integrations(&self) -> Vec<IntegrationKind> {
+        let youtrack = self.integration(IntegrationKind::Youtrack).map(|connection| connection.kind);
         let code_hosts = self.connected_code_hosts();
-        if code_hosts.len() > 1 { code_hosts } else { Vec::new() }
+        let removable_hosts = if code_hosts.len() > 1 { code_hosts } else { Vec::new() };
+        youtrack.into_iter().chain(removable_hosts).collect()
     }
 
     /// Tira a integração e, de um host de código, a identidade git dele (reconectar pede a identidade de novo).
