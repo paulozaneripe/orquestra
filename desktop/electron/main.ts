@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, shell } from 'electron';
 
 import { CoreProcess, type CoreNotification } from './coreProcess';
 import {
@@ -23,7 +23,14 @@ import {
   runToolHistoryCapture,
   runRunOverviewCapture,
 } from './devCapture';
-import { IpcChannel, type AppInfo, type CoreStatus, type SystemNotificationRequest, type TitleBarColors } from './ipc';
+import {
+  IpcChannel,
+  type AppInfo,
+  type ClipboardContent,
+  type CoreStatus,
+  type SystemNotificationRequest,
+  type TitleBarColors,
+} from './ipc';
 import { checkForUpdates, installUpdate, startUpdater, updateStatus } from './updater';
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
@@ -168,6 +175,16 @@ function registerIpc(): void {
   ipcMain.handle(IpcChannel.OpenFolder, async (_, folder: string) => {
     if (typeof folder !== 'string' || !path.isAbsolute(folder) || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
     await shell.openPath(folder);
+  });
+  // Copia para a área de transferência a imagem que está nesse ponto da página (menu do botão direito sobre uma imagem).
+  ipcMain.handle(IpcChannel.CopyImageAt, (event, x: unknown, y: unknown) => {
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    event.sender.copyImageAt(Math.round(x), Math.round(y));
+  });
+  ipcMain.handle(IpcChannel.WriteClipboard, (_, content: ClipboardContent) => {
+    if (typeof content?.text !== 'string' || typeof content.html !== 'string') return;
+    const image = typeof content.imageDataUrl === 'string' ? nativeImage.createFromDataURL(content.imageDataUrl) : undefined;
+    clipboard.write({ text: content.text, html: content.html, image: image && !image.isEmpty() ? image : undefined });
   });
   ipcMain.on(IpcChannel.ShowNotification, (event, request: SystemNotificationRequest) => showSystemNotification(event.sender, request));
   ipcMain.on(IpcChannel.SetTitleBarColors, (event, colors: TitleBarColors) => {

@@ -59,8 +59,17 @@ interface OrquestraBridge {
   setTitleBarColors(colors: { color: string; symbolColor: string }): void;
   pickFolder(title: string): Promise<string | null>;
   openFolder(path: string): Promise<void>;
+  copyImageAt(x: number, y: number): Promise<void>;
+  writeClipboard(content: ClipboardContent): Promise<void>;
   showNotification(request: SystemNotificationRequest): void;
   onNotificationClick(listener: (conversationId: string) => void): () => void;
+}
+
+/** Espelha `ClipboardContent` de electron/ipc.ts. */
+export interface ClipboardContent {
+  text: string;
+  html: string;
+  imageDataUrl?: string;
 }
 
 /** Aviso do Windows (espelha `SystemNotificationRequest` de electron/ipc.ts). */
@@ -214,6 +223,11 @@ export const coreClient = {
   pickFolder: (title: string) => bridge?.pickFolder(title) ?? Promise.resolve(null),
   /** Abre a pasta no Explorer (ex.: a cópia isolada de um repositório). */
   openFolder: (path: string) => bridge?.openFolder(path) ?? Promise.resolve(),
+  /** Copia para a área de transferência a imagem que está nesse ponto da janela. */
+  /** Texto, HTML e uma imagem na área de transferência, de uma vez. */
+  writeClipboard: (content: ClipboardContent) =>
+    bridge?.writeClipboard(content) ?? Promise.reject(new Error(messages().chat.coreUnavailable)),
+  copyImageAt: (x: number, y: number) => bridge?.copyImageAt(x, y) ?? Promise.reject(new Error(messages().chat.coreUnavailable)),
   /** Aviso do Windows (só aparece com a janela fora de foco). */
   showNotification: (request: SystemNotificationRequest) => bridge?.showNotification(request),
   onNotificationClick: (listener: (conversationId: string) => void) => bridge?.onNotificationClick(listener) ?? noop,

@@ -8,6 +8,8 @@ export const IpcChannel = {
   SetTitleBarColors: 'window:set-title-bar-colors',
   PickFolder: 'dialog:pick-folder',
   OpenFolder: 'shell:open-folder',
+  CopyImageAt: 'clipboard:copy-image-at',
+  WriteClipboard: 'clipboard:write',
   ShowNotification: 'notification:show',
   NotificationClicked: 'notification:clicked',
   UpdateGetStatus: 'update:get-status',
@@ -34,6 +36,13 @@ export type UpdateStatus =
  * tem versão publicada (ou o repositório não é público). `offline`: sem conexão. `failed`: qualquer outra falha.
  */
 export type UpdateProblem = 'noRelease' | 'offline' | 'failed';
+
+/** O que vai para a área de transferência de uma vez: texto, HTML e, opcionalmente, uma imagem (data URL PNG ou JPEG). */
+export interface ClipboardContent {
+  text: string;
+  html: string;
+  imageDataUrl?: string;
+}
 
 export type CoreStatus = 'connecting' | 'online' | 'offline';
 

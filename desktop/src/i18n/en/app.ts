@@ -8,6 +8,11 @@ export const app: typeof Source = {
     reloading: 'Switching the language...',
     saveFailed: 'Could not switch the language',
   },
+  imageMenu: {
+    copy: 'Copy image',
+    copied: 'Image copied',
+    copyFailed: "Couldn't copy the image",
+  },
   whatsNew: {
     title: (version: string) => `What's new in version ${version}`,
     historyTitle: "What's new in Orquestra",

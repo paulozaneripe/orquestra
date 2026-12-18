@@ -7,6 +7,7 @@ import { useMessages } from '../../i18n';
 import { useCoreStore } from '../../stores/useCoreStore';
 import { AttachmentChip } from '../molecules/AttachmentChip';
 import { ChatContextChip } from '../molecules/ChatContextChip';
+import { readCopiedMessage } from '../../utils/messageClipboard';
 import classes from './Composer.module.css';
 
 interface ComposerProps {
@@ -68,8 +69,15 @@ export function Composer({
     if (canSubmit) onSubmit();
   };
 
-  // Imagem copiada (print, navegador) ou arquivo copiado no Explorer: vira anexo; texto colado segue normal.
+  // Imagem copiada (print, navegador) ou arquivo copiado no Explorer: vira anexo; texto colado segue normal. Mensagem
+  // copiada no Orquestra: o texto cola normal e os anexos dela voltam a ser anexos.
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const copiedMessage = readCopiedMessage(event.clipboardData);
+    if (copiedMessage) {
+      if (!copiedMessage.hasText) event.preventDefault();
+      if (copiedMessage.files.length > 0) onAddFiles(copiedMessage.files);
+      return;
+    }
     const files = Array.from(event.clipboardData.files);
     if (files.length === 0) return;
     event.preventDefault();

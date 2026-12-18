@@ -60,6 +60,7 @@ export const chat = {
     cancelled: 'Resposta interrompida.',
     truncated: 'Resposta cortada pelo limite de tamanho do modelo. Peça para continuar.',
     failed: 'Falha ao responder',
+    copyFailed: 'Não deu para copiar a mensagem',
     unknownError: 'Erro desconhecido.',
     olderHint: 'Role para ver mensagens anteriores',
     followWorking: 'A IA está trabalhando. Ir ao fim e acompanhar',

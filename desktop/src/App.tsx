@@ -2,6 +2,7 @@ import { Center, Loader, MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { useEffect, useMemo } from 'react';
 
+import { ImageContextMenu } from './components/organisms/ImageContextMenu';
 import { ShortcutsModal } from './components/organisms/ShortcutsModal';
 import { WhatsNewModal } from './components/organisms/WhatsNewModal';
 import { ChatPage } from './components/pages/ChatPage';
@@ -44,6 +45,7 @@ export function App() {
       <Notifications position="top-right" />
       <ShortcutsModal />
       <WhatsNewModal />
+      <ImageContextMenu />
       {isLoadingSetup ? (
         <Center h="100%">
           <Loader size="sm" />

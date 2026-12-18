@@ -7,6 +7,11 @@ export const app = {
     reloading: 'Trocando o idioma...',
     saveFailed: 'Falha ao trocar o idioma',
   },
+  imageMenu: {
+    copy: 'Copiar imagem',
+    copied: 'Imagem copiada',
+    copyFailed: 'Não deu para copiar a imagem',
+  },
   whatsNew: {
     title: (version: string) => `Novidades da versão ${version}`,
     historyTitle: 'Novidades do Orquestra',

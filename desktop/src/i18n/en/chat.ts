@@ -60,6 +60,7 @@ export const chat: typeof Source = {
     cancelled: 'Response interrupted.',
     truncated: "Response cut off by the model's length limit. Ask it to continue.",
     failed: 'Failed to respond',
+    copyFailed: "Couldn't copy the message",
     unknownError: 'Unknown error.',
     olderHint: 'Scroll to see earlier messages',
     followWorking: 'The AI is working. Go to the end and follow',

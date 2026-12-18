@@ -18,6 +18,19 @@
   overflow-wrap: anywhere;
 }
 
+/* Ações da mensagem do usuário: aparecem ao passar o mouse (ou com o foco nelas). */
+.userActions {
+  margin-top: -4px;
+  margin-right: -6px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.userRow:hover .userActions,
+.userActions:focus-within {
+  opacity: 1;
+}
+
 .assistantRow {
   margin: 16px 0 8px;
 }

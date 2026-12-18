@@ -19,9 +19,12 @@ import classes from './MessageItem.module.css';
 
 function UserMessage({ message }: { message: Message }) {
   return (
-    <Box className={classes.userRow}>
+    <Box className={classes.userRow} data-testid="user-message">
       {message.attachments.length > 0 && <MessageAttachments attachments={message.attachments} />}
       {message.content && <Box className={classes.userBubble}>{message.content}</Box>}
+      <Box className={classes.userActions}>
+        <MessageActions content={message.content} attachments={message.attachments} />
+      </Box>
     </Box>
   );
 }

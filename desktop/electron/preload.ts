@@ -1,6 +1,14 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
-import { IpcChannel, type AppInfo, type CoreStatus, type SystemNotificationRequest, type TitleBarColors, type UpdateStatus } from './ipc';
+import {
+  IpcChannel,
+  type AppInfo,
+  type ClipboardContent,
+  type CoreStatus,
+  type SystemNotificationRequest,
+  type TitleBarColors,
+  type UpdateStatus,
+} from './ipc';
 import type { CoreNotification } from './coreProcess';
 
 /** API mínima exposta ao renderer. Nenhum acesso a Node, fs ou processos. */
@@ -30,6 +38,12 @@ const api = {
 
   /** Abre uma pasta existente no gerenciador de arquivos. */
   openFolder: (path: string): Promise<void> => ipcRenderer.invoke(IpcChannel.OpenFolder, path),
+
+  /** Copia a imagem que está nesse ponto da página (coordenadas da janela). */
+  copyImageAt: (x: number, y: number): Promise<void> => ipcRenderer.invoke(IpcChannel.CopyImageAt, x, y),
+
+  /** Texto, HTML e uma imagem na área de transferência, de uma vez (o colar escolhe o formato). */
+  writeClipboard: (content: ClipboardContent): Promise<void> => ipcRenderer.invoke(IpcChannel.WriteClipboard, content),
 
   /** Aviso do Windows; o processo principal só mostra com a janela fora de foco. */
   showNotification: (request: SystemNotificationRequest): void => ipcRenderer.send(IpcChannel.ShowNotification, request),
