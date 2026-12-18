@@ -11,7 +11,7 @@ pub const MAX_NAME_LENGTH: usize = 40;
 /// Tamanho máximo do painel de juízes do Revisor.
 pub const MAX_REVIEW_JUDGES: usize = 5;
 /// Limite das instruções adicionais que o usuário dá a um agente padrão.
-pub const MAX_EXTRA_INSTRUCTIONS_CHARS: usize = 4000;
+pub const MAX_EXTRA_INSTRUCTIONS_CHARS: usize = 32_000;
 /// Título das instruções adicionais no prompt, depois das instruções do papel (no idioma em uso).
 fn extra_instructions_heading() -> &'static str {
     tr("## Instruções adicionais do usuário", "## Additional instructions from the user")
