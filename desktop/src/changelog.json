@@ -1,5 +1,47 @@
 [
   {
+    "version": "0.1.15",
+    "date": "2026-12-18",
+    "features": [
+      {
+        "pt-BR": "**Cabeçalho da tarefa fixo.** Na aba Tarefa, o título do YouTrack, com os botões e o link, acompanha a rolagem numa versão compacta, com um botão para subir ao topo.",
+        "en": "**Sticky task header.** In the Task tab, the YouTrack title, with its buttons and link, follows the scroll in a compact version, with a button to go back to the top."
+      },
+      {
+        "pt-BR": "**Remover um servidor MCP pelo cartão.** Cada servidor de Outros servidores tem um rodapé com as ferramentas, Reconectar, Editar e Remover, que pede confirmação.",
+        "en": "**Remove an MCP server from its card.** Each server under Other servers has a footer with its tools, Reconnect, Edit and Remove, which asks for confirmation."
+      }
+    ],
+    "improvements": [
+      {
+        "pt-BR": "**Tema Claro com mais contraste.** Fundo cinza com blocos brancos, ícones pretos, Configurações numa cor só e switches desligados e botões desabilitados visíveis.",
+        "en": "**Light theme with more contrast.** Gray background with white blocks, black icons, Settings in a single color, and visible switches when off and disabled buttons."
+      },
+      {
+        "pt-BR": "O texto dos temas One Dark e Tokyo Night ficou um pouco mais claro.",
+        "en": "The text of the One Dark and Tokyo Night themes is slightly lighter."
+      },
+      {
+        "pt-BR": "O ícone da aba ativa segue o contraste do destaque: preto nos destaques claros e branco nos escuros.",
+        "en": "The active tab icon follows the accent contrast: black on light accents and white on dark ones."
+      },
+      {
+        "pt-BR": "A pílula **Ir ao fim** ficou maior, e ela e o círculo de trabalhando ficaram translúcidos sobre o texto.",
+        "en": "The **Go to the end** pill is bigger, and it and the working circle are translucent over the text."
+      },
+      {
+        "pt-BR": "O AGENTS.md global ganhou um ícone redondo, como os outros cartões.",
+        "en": "The global AGENTS.md has a round icon, like the other cards."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "A aba Tarefa não trava mais nem volta ao topo na primeira rolada para baixo.",
+        "en": "The Task tab no longer gets stuck or jumps back to the top on the first scroll down."
+      }
+    ]
+  },
+  {
     "version": "0.1.14",
     "date": "2026-12-18",
     "fixes": [
