@@ -110,7 +110,8 @@ export function MergeRequestsPanel({ conversationId, entry, onDraftToChat }: Mer
         </Text>
       )}
       {/* Mais de um MR atrasado: um pedido só, para sincronizar todos. */}
-      {behindTarget.length > 1 && (
+      {/* Só onde os MRs abertos aparecem: em Mergeados não há o que sincronizar. */}
+      {filter !== 'done' && behindTarget.length > 1 && (
         <Tooltip label={m.syncAllWithTargetHint} openDelay={300}>
           <Button
             variant="light"

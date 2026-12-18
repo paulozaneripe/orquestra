@@ -28,6 +28,7 @@ import { formatRelativeDate, formatShortDate, loadedAtLabel } from '../../utils/
 import { CAPTURE_HIDDEN_ATTRIBUTE, elementToPngFile } from '../../utils/elementImage';
 import { notifyError } from '../../utils/notify';
 import { avatarColorOf } from '../../utils/userProfile';
+import { RemoveIconButton } from '../atoms/RemoveIconButton';
 import { UserAvatar } from '../atoms/UserAvatar';
 import { ConversationPanelFrame, type StickyHeaderState } from '../molecules/ConversationPanelFrame';
 import { MarkdownContent } from '../molecules/MarkdownContent';
@@ -263,20 +264,14 @@ function DeleteCommentButton({ conversationId, comment }: { conversationId: stri
   };
   if (!isConfirming)
     return (
-      <Tooltip label={m.deleteComment} openDelay={400} withArrow>
-        <ActionIcon
-          variant="subtle"
-          color="gray"
-          size="sm"
-          className={classes.expand}
-          onClick={() => setIsConfirming(true)}
-          aria-label={m.deleteComment}
-          data-testid="comment-delete"
-          {...{ [CAPTURE_HIDDEN_ATTRIBUTE]: true }}
-        >
-          <IconTrash size={14} />
-        </ActionIcon>
-      </Tooltip>
+      <RemoveIconButton
+        label={m.deleteComment}
+        icon={<IconTrash size={14} />}
+        className={classes.expand}
+        onClick={() => setIsConfirming(true)}
+        testId="comment-delete"
+        {...{ [CAPTURE_HIDDEN_ATTRIBUTE]: true }}
+      />
     );
   return (
     <Tooltip label={m.deleteCommentHint} withArrow multiline w={260} opened>

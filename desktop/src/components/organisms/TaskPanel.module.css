@@ -64,6 +64,14 @@
   transition: opacity 120ms ease;
 }
 
+/* Mais específico que o vermelho no hover do RemoveIconButton: aparecer e mudar de cor, as duas transições juntas. */
+.comment .expand {
+  transition:
+    opacity 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
+}
+
 .comment:hover .expand,
 .expand:focus-visible {
   opacity: 1;
