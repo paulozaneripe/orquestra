@@ -1,13 +1,12 @@
 import { ActionIcon, Box, Loader, Text, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconFileText, IconFileTypePdf, IconPhoto, IconX } from '@tabler/icons-react';
-import { useState } from 'react';
 
 import type { AttachmentKind } from '../../core/types';
 import type { DraftAttachment } from '../../hooks/useAttachmentDraft';
 import { useMessages } from '../../i18n';
 import { formatFileSize } from '../../utils/attachments';
 import classes from './AttachmentChip.module.css';
-import { ImagePreviewModal } from './ImagePreviewModal';
+import { ImagePreviewModal, useImagePreview } from './ImagePreviewModal';
 
 const KIND_ICON: Record<AttachmentKind, typeof IconPhoto> = { image: IconPhoto, pdf: IconFileTypePdf, text: IconFileText };
 
@@ -26,7 +25,7 @@ export function AttachmentThumb({ kind, previewUrl }: { kind: AttachmentKind; pr
 export function AttachmentChip({ attachment, onRemove }: { attachment: DraftAttachment; onRemove: () => void }) {
   const m = useMessages();
   const { name, sizeBytes, kind, previewUrl, status, error } = attachment;
-  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const preview = useImagePreview();
   const detail =
     status === 'uploading' ? m.chat.attachments.uploading : status === 'error' ? m.chat.attachments.failed : formatFileSize(sizeBytes);
   const chip = (
@@ -36,7 +35,7 @@ export function AttachmentChip({ attachment, onRemove }: { attachment: DraftAtta
           <button
             type="button"
             className={classes.thumbButton}
-            onClick={() => setIsPreviewOpen(true)}
+            onClick={preview.open}
             aria-label={m.chat.attachments.enlarge(name)}
             data-testid="attachment-preview"
           >
@@ -75,7 +74,9 @@ export function AttachmentChip({ attachment, onRemove }: { attachment: DraftAtta
       >
         <IconX size={12} />
       </ActionIcon>
-      {previewUrl && <ImagePreviewModal url={previewUrl} name={name} opened={isPreviewOpen} onClose={() => setIsPreviewOpen(false)} />}
+      {previewUrl && (
+        <ImagePreviewModal url={previewUrl} name={name} opened={preview.isOpen} origin={preview.origin} onClose={preview.close} />
+      )}
     </Box>
   );
   if (!error) return chip;

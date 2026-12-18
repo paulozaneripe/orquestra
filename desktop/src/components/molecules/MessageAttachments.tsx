@@ -5,7 +5,7 @@ import type { AttachmentInfo } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { attachmentObjectUrl, formatFileSize } from '../../utils/attachments';
 import { AttachmentThumb } from './AttachmentChip';
-import { ImagePreviewModal } from './ImagePreviewModal';
+import { ImagePreviewModal, useImagePreview } from './ImagePreviewModal';
 import classes from './MessageAttachments.module.css';
 
 /** Endereço local da imagem, buscado no núcleo só quando a mensagem aparece na tela. */
@@ -26,19 +26,14 @@ function useAttachmentUrl(attachment: AttachmentInfo): string | null {
 function ImageAttachment({ attachment }: { attachment: AttachmentInfo }) {
   const m = useMessages();
   const url = useAttachmentUrl(attachment);
-  const [isOpen, setIsOpen] = useState(false);
+  const preview = useImagePreview();
   if (!url) return <Skeleton className={classes.image} w={160} h={120} />;
   return (
     <>
-      <button
-        type="button"
-        className={classes.imageButton}
-        onClick={() => setIsOpen(true)}
-        aria-label={m.chat.attachments.enlarge(attachment.name)}
-      >
+      <button type="button" className={classes.imageButton} onClick={preview.open} aria-label={m.chat.attachments.enlarge(attachment.name)}>
         <img src={url} alt={attachment.name} className={classes.image} />
       </button>
-      <ImagePreviewModal url={url} name={attachment.name} opened={isOpen} onClose={() => setIsOpen(false)} />
+      <ImagePreviewModal url={url} name={attachment.name} opened={preview.isOpen} origin={preview.origin} onClose={preview.close} />
     </>
   );
 }

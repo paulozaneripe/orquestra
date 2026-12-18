@@ -1,10 +1,25 @@
+/* Só a imagem sobre o fundo escurecido, sem moldura: o clique (com o cursor de zoom out) fecha, na imagem ou fora dela. */
+.content {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* O fundo e a camada que centraliza a imagem (por cima dele) mostram o mesmo cursor. */
+.overlay,
+.inner {
+  cursor: zoom-out;
+}
+
 .body {
   display: flex;
   justify-content: center;
+  padding: 0;
 }
 
 .image {
-  max-width: 85vw;
-  max-height: 78vh;
+  display: block;
+  max-width: 90vw;
+  max-height: 88vh;
   border-radius: 8px;
+  cursor: zoom-out;
 }

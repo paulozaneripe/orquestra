@@ -28,3 +28,25 @@ test('o botão direito sobre uma imagem copia a imagem, no campo de mensagem e n
   await page.getByTestId('composer-input').click({ button: 'right' });
   await expect(page.getByTestId('image-context-menu')).toBeHidden();
 });
+
+test('a prévia da imagem não tem moldura nem X: um clique nela fecha, com o cursor de zoom out', async ({ orquestra: { page } }) => {
+  await skipSetup(page);
+  await page.getByTestId('attachment-input').setInputFiles({ name: 'pontos.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.getByTestId('attachment-chip')).toHaveAttribute('data-status', 'ready');
+
+  await page.getByTestId('attachment-preview').click();
+  const image = page.getByTestId('image-preview-image');
+  await expect(image).toBeVisible();
+  await expect(page.locator('.mantine-Modal-close')).toHaveCount(0);
+  await expect(image).toHaveCSS('cursor', 'zoom-out');
+  await image.click();
+  await expect(image).toBeHidden();
+
+  // Fora da imagem, o mesmo cursor, e o clique também fecha.
+  await page.getByTestId('attachment-preview').click();
+  await expect(image).toBeVisible();
+  const cursorOutside = await page.evaluate(() => getComputedStyle(document.elementFromPoint(20, window.innerHeight - 20)!).cursor);
+  expect(cursorOutside).toBe('zoom-out');
+  await page.mouse.click(20, (page.viewportSize()?.height ?? 600) - 20);
+  await expect(image).toBeHidden();
+});
