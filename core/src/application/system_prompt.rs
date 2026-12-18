@@ -11,13 +11,13 @@ fn agents_md_heading() -> &'static str {
 pub fn no_self_attribution() -> &'static str {
     tr(
         "# Autoria\n\
-O que você escreve no git, no GitLab, no GitHub ou no YouTrack sai em nome do usuário. Em mensagens de commit, títulos e descrições de \
-merge request e comentários no YouTrack, nunca se cite nem se identifique como IA, modelo, autor ou coautor: nada de linhas \
+O que você escreve no git e nas integrações do Orquestra sai em nome do usuário. Em mensagens de commit, títulos e descrições de \
+merge request e comentários nas tarefas, nunca se cite nem se identifique como IA, modelo, autor ou coautor: nada de linhas \
 como `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`, `Generated with ...`, `🤖` ou outra assinatura de ferramenta, \
 mesmo que o padrão de alguma ferramenta as acrescente.",
         "# Authorship\n\
-What you write in git, GitLab, GitHub or YouTrack goes out in the user's name. In commit messages, merge request titles and \
-descriptions and YouTrack comments, never mention or identify yourself as an AI, model, author or co-author: no lines \
+What you write in git and in the Orquestra integrations goes out in the user's name. In commit messages, merge request titles and \
+descriptions and issue comments, never mention or identify yourself as an AI, model, author or co-author: no lines \
 like `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`, `Generated with ...`, `🤖` or any other tool signature, \
 even if some tool's convention adds them.",
     )
@@ -27,10 +27,10 @@ even if some tool's convention adds them.",
 fn language_instruction() -> &'static str {
     tr(
         "# Idioma\n\
-Responda ao usuário em português do Brasil. Commits, merge requests, comentários no YouTrack e o código seguem o idioma \
+Responda ao usuário em português do Brasil. Commits, merge requests, comentários nas tarefas e o código seguem o idioma \
 e o padrão do repositório e do AGENTS.md.",
         "# Language\n\
-Reply to the user in English. Commits, merge requests, YouTrack comments and code follow the language and conventions \
+Reply to the user in English. Commits, merge requests, issue comments and code follow the language and conventions \
 of the repository and of AGENTS.md.",
     )
 }

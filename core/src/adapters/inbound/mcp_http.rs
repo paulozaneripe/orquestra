@@ -28,10 +28,10 @@ const HOOK_PATH: &str = "/hook";
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// Versões do protocolo MCP aceitas, a preferida primeiro.
 const SUPPORTED_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const INSTRUCTIONS_PT_BR: &str = "Ferramentas do GitLab, do GitHub e do YouTrack, com o acesso do usuário. Consultas rodam direto; \
+const INSTRUCTIONS_PT_BR: &str = "Ferramentas das integrações conectadas ao Orquestra, com o acesso do usuário. Consultas rodam direto; \
 ações que alteram algo podem esperar a aprovação do usuário no chat.";
-const INSTRUCTIONS_EN: &str = "GitLab, GitHub and YouTrack tools, with the user's access. Queries run right away; actions that change \
-something may wait for the user's approval in the chat.";
+const INSTRUCTIONS_EN: &str = "Tools of the integrations connected to Orquestra, with the user's access. Queries run right away; actions \
+that change something may wait for the user's approval in the chat.";
 
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;

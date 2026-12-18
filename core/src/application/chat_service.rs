@@ -1000,13 +1000,15 @@ mod tests {
                 "confere" if !request.workspace.folder.as_ref().is_some_and(|folder| folder.to_string_lossy().contains(".orquestra")) => {
                     return Err("o agente devia trabalhar na cópia isolada".into())
                 }
-                // Na publicação, o padrão de commit, de MR e do comentário vem das instruções gerais (AGENTS.md).
+                // Na publicação, o padrão de commit e de MR vem das instruções gerais (AGENTS.md); sem o YouTrack conectado (o
+                // ToolHub dos testes não tem credenciais), o roteiro nem fala do comentário na tarefa.
                 "confere"
                     if request.system_prompt.as_deref().is_some_and(|s| {
-                        s.contains("agora é publicado") && !(s.contains("padrão de commit das instruções gerais") && s.contains("add_issue_comment"))
+                        let follows_agents_md = s.contains("padrão de commit das instruções gerais");
+                        s.contains("agora é publicado") && (!follows_agents_md || s.contains("add_issue_comment"))
                     }) =>
                 {
-                    return Err("a publicação devia apontar o padrão do AGENTS.md e o comentário no YouTrack".into())
+                    return Err("a publicação devia apontar o padrão do AGENTS.md, sem o comentário no YouTrack desconectado".into())
                 }
                 "espera" => {
                     cancel.cancelled().await;

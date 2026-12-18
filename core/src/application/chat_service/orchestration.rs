@@ -1029,6 +1029,7 @@ impl ChatService {
         // O teste visual no Chrome vale para o modelo desta resposta (o Testador com Claude), não para os demais.
         workspace.uses_browser = agent.role.capabilities(std::slice::from_ref(model)).contains(&AgentCapability::VisualBrowserTesting);
         let blocker_resolver = run.blocker_resolver_id.as_deref().and_then(|id| self.agents.find(id)).map(|resolver| resolver.name);
+        let integrations = self.tools.connected_integrations();
         let brief = stage_brief(&StageContext {
             queue_name: &queue_name,
             sequence: &sequence,
@@ -1044,6 +1045,7 @@ impl ChatService {
             uses_browser: workspace.uses_browser,
             plan_approval: flow.plan_approval,
             resolver_chosen_by_user: run.chosen_resolver_id.as_deref() == Some(agent.id.as_str()),
+            integrations: &integrations,
         });
         let speaker = Speaker { agent_id: &agent.id, provider_id: &model.provider_id, model: &model.model };
         let request = ChatRequest {

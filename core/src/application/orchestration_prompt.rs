@@ -8,6 +8,7 @@ use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::orchestration::{blocker_marker, plan_marker, verdict_marker, BlockerMarker, PlanMarker, StepKind, VerdictMarker};
 use crate::domain::queue::PlanApproval;
 use crate::domain::repository::{LocalRepository, RunRepository, WorkCopyState, REPOSITORIES_BLOCK};
+use crate::domain::setup::IntegrationKind;
 
 /// Início da instrução da etapa no prompt de sistema (a demonstração reconhece por ele que está numa fila), em português e
 /// em inglês.
@@ -48,21 +49,98 @@ fn plan_content() -> &'static str {
     tr(PLAN_CONTENT_PT_BR, PLAN_CONTENT_EN)
 }
 
-/// Ferramentas do servidor orquestra e a aprovação do usuário, para todo agente da fila.
-const TOOLS_AND_APPROVAL_PT_BR: &str = "Para consultar o GitLab e o GitHub (merge requests, que no GitHub são os pull requests, diffs, \
-arquivos, pipelines) e o YouTrack (tarefas, comentários), use as ferramentas do servidor orquestra: as do GitLab começam com \
-gitlab_ e as do GitHub com github_, e cada repositório usa as do host dele. Apontamentos de revisão num MR (threads) se respondem \
-dentro da thread (reply_to_merge_request_discussion) e, tratados, se resolvem (resolve_merge_request_discussion); não abra um \
-comentário solto para isso. Comandos, edições de arquivo e ações que alteram algo no GitLab, no GitHub ou no YouTrack podem esperar \
-a aprovação do usuário.";
-const TOOLS_AND_APPROVAL_EN: &str = "To look up GitLab and GitHub (merge requests, which are pull requests on GitHub, diffs, files, \
-pipelines) and YouTrack (issues, comments), use the tools of the orquestra server: the GitLab ones start with gitlab_ and the GitHub \
-ones with github_, and each repository uses the ones of its host. Review comments on an MR (threads) are answered inside the thread \
-(reply_to_merge_request_discussion) and, once addressed, resolved (resolve_merge_request_discussion); don't open a standalone comment \
-for that. Commands, file edits and actions that change something in GitLab, GitHub or YouTrack may wait for the user's approval.";
+/// Integrações citadas numa frase, na ordem dada: "no GitLab, no GitHub ou no YouTrack" (com o artigo ou a contração pedidos)
+/// ou, em inglês, "GitLab, GitHub or YouTrack".
+fn spoken_integrations(kinds: &[IntegrationKind], pt_article: &str, alternative: bool) -> String {
+    let names: Vec<String> = kinds
+        .iter()
+        .map(|kind| match locale() {
+            Locale::PtBr => format!("{pt_article} {}", kind.label()),
+            Locale::En => kind.label().to_string(),
+        })
+        .collect();
+    let conjunction = match (locale(), alternative) {
+        (Locale::PtBr, false) => "e",
+        (Locale::PtBr, true) => "ou",
+        (Locale::En, false) => "and",
+        (Locale::En, true) => "or",
+    };
+    match names.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} {conjunction} {last}", rest.join(", ")),
+    }
+}
 
-fn tools_and_approval() -> &'static str {
-    tr(TOOLS_AND_APPROVAL_PT_BR, TOOLS_AND_APPROVAL_EN)
+/// Hosts de código conectados, na ordem da tela; sem nenhum (não acontece depois da configuração), os dois.
+fn connected_code_hosts(integrations: &[IntegrationKind]) -> Vec<IntegrationKind> {
+    let hosts: Vec<IntegrationKind> = IntegrationKind::CODE_HOSTS.into_iter().filter(|kind| integrations.contains(kind)).collect();
+    if hosts.is_empty() { IntegrationKind::CODE_HOSTS.to_vec() } else { hosts }
+}
+
+/// Ferramentas do servidor orquestra e a aprovação do usuário, para todo agente da fila. Cita só as integrações conectadas:
+/// o agente não recebe as ferramentas das outras.
+fn tools_and_approval(integrations: &[IntegrationKind]) -> String {
+    let has = |kind| integrations.contains(&kind);
+    let (gitlab, github) = (has(IntegrationKind::Gitlab), has(IntegrationKind::Github));
+    let mut lookups = Vec::new();
+    match (gitlab, github) {
+        (true, true) => lookups.push(tr(
+            "o GitLab e o GitHub (merge requests, que no GitHub são os pull requests, diffs, arquivos, pipelines)",
+            "GitLab and GitHub (merge requests, which are pull requests on GitHub, diffs, files, pipelines)",
+        )),
+        (true, false) => {
+            lookups.push(tr("o GitLab (merge requests, diffs, arquivos, pipelines)", "GitLab (merge requests, diffs, files, pipelines)"))
+        }
+        (false, true) => {
+            lookups.push(tr("o GitHub (pull requests, diffs, arquivos, pipelines)", "GitHub (pull requests, diffs, files, pipelines)"))
+        }
+        (false, false) => {}
+    }
+    if has(IntegrationKind::Youtrack) {
+        lookups.push(tr("o YouTrack (tarefas, comentários)", "YouTrack (issues, comments)"));
+    }
+    let prefixes = match (gitlab, github) {
+        (true, true) => tr(
+            ": as do GitLab começam com gitlab_ e as do GitHub com github_, e cada repositório usa as do host dele",
+            ": the GitLab ones start with gitlab_ and the GitHub ones with github_, and each repository uses the ones of its host",
+        ),
+        (true, false) => tr(": as do GitLab começam com gitlab_", ": the GitLab ones start with gitlab_"),
+        (false, true) => tr(": as do GitHub começam com github_", ": the GitHub ones start with github_"),
+        (false, false) => "",
+    };
+    let threads = if gitlab || github {
+        tr(
+            " Apontamentos de revisão num MR (threads) se respondem dentro da thread (reply_to_merge_request_discussion) e, tratados, \
+             se resolvem (resolve_merge_request_discussion); não abra um comentário solto para isso.",
+            " Review comments on an MR (threads) are answered inside the thread (reply_to_merge_request_discussion) and, once \
+             addressed, resolved (resolve_merge_request_discussion); don't open a standalone comment for that.",
+        )
+    } else {
+        ""
+    };
+    let lookup = match (lookups.is_empty(), locale()) {
+        (true, _) => String::new(),
+        (false, Locale::PtBr) => {
+            format!("Para consultar {}, use as ferramentas do servidor orquestra{prefixes}.{threads} ", lookups.join(" e "))
+        }
+        (false, Locale::En) => format!("To look up {}, use the tools of the orquestra server{prefixes}.{threads} ", lookups.join(" and ")),
+    };
+    let changes = spoken_integrations(integrations, "no", true);
+    let approval = match (changes.is_empty(), locale()) {
+        (true, _) => tr(
+            "Comandos e edições de arquivo podem esperar a aprovação do usuário.",
+            "Commands and file edits may wait for the user's approval.",
+        )
+        .to_string(),
+        (false, Locale::PtBr) => {
+            format!("Comandos, edições de arquivo e ações que alteram algo {changes} podem esperar a aprovação do usuário.")
+        }
+        (false, Locale::En) => {
+            format!("Commands, file edits and actions that change something in {changes} may wait for the user's approval.")
+        }
+    };
+    format!("{lookup}{approval}")
 }
 
 /// Execução sem repositório (tarefa sem código, ou plano sem o bloco de repositórios). Sem dizer que não executar não é
@@ -189,6 +267,8 @@ pub struct StageContext<'a> {
     pub plan_approval: PlanApproval,
     /// Na resolução de um bloqueio: o usuário escolheu este agente para resolvê-lo, com a mensagem dele (age no que ela pede).
     pub resolver_chosen_by_user: bool,
+    /// Integrações conectadas, na ordem da tela: o roteiro só cita estas (as ferramentas das outras não chegam ao agente).
+    pub integrations: &'a [IntegrationKind],
 }
 
 /// Cópias abertas, que os agentes depois do Planejador recebem.
@@ -207,7 +287,7 @@ fn workspace_note(context: &StageContext) -> String {
         return planner_repositories(context);
     }
     let copies = open_copies(context);
-    let tools = tools_and_approval();
+    let tools = tools_and_approval(context.integrations);
     if copies.is_empty() {
         return format!("{} {tools}", no_repository());
     }
@@ -235,14 +315,20 @@ fn workspace_note(context: &StageContext) -> String {
 
 /// Como o Planejador escolhe os repositórios: o bloco do plano, os projetos com pasta local e os da execução anterior.
 fn planner_repositories(context: &StageContext) -> String {
-    let tools = tools_and_approval();
+    let tools = tools_and_approval(context.integrations);
+    // Só os hosts conectados: um projeto de host desconectado não teria como abrir o MR.
+    let hosts = connected_code_hosts(context.integrations);
     let local: Vec<String> = context
         .local_projects
         .iter()
         .filter_map(|repository| {
-            Some(format!("- {} ({}): {}", repository.project.as_deref()?, repository.code_host?.tool_prefix(), repository.path))
+            let host = repository.code_host.filter(|host| hosts.contains(host))?;
+            Some(format!("- {} ({}): {}", repository.project.as_deref()?, host.tool_prefix(), repository.path))
         })
         .collect();
+    let host_ids: Vec<&str> = hosts.iter().map(|host| host.tool_prefix()).collect();
+    let (example_host, host_ids) = (host_ids[0], host_ids.join(tr(" ou ", " or ")));
+    let on_hosts = spoken_integrations(&hosts, "no", true);
     let local = match (local.is_empty(), locale()) {
         (true, Locale::PtBr) => "Nenhum projeto tem pasta local ainda: o projeto escolhido é clonado quando o usuário aprova o plano.".to_string(),
         (true, Locale::En) => "No project has a local folder yet: the chosen project is cloned when the user approves the plan.".to_string(),
@@ -271,8 +357,8 @@ fn planner_repositories(context: &StageContext) -> String {
             "{tools}\n\n## Repositórios da tarefa\nSe o pedido envolve código, escolha os repositórios da tarefa (um ou \
              mais, ex.: backend e frontend) e declare-os no plano com um bloco ```{REPOSITORIES_BLOCK} contendo JSON, antes de uma \
              eventual pergunta:\n```{REPOSITORIES_BLOCK}\n[{{\"project\": \"grupo/projeto\", \"branch\": \"nome-da-branch\", \"base\": \
-             \"branch-de-origem\", \"host\": \"gitlab\"}}]\n```\n- project: o caminho do projeto no GitLab ou no GitHub; um projeto sem \
-             pasta local é clonado ao aprovar.\n- host: gitlab ou github, onde o projeto fica (o dos projetos com pasta local \
+             \"branch-de-origem\", \"host\": \"{example_host}\"}}]\n```\n- project: o caminho do projeto {on_hosts}; um projeto sem \
+             pasta local é clonado ao aprovar.\n- host: {host_ids}, onde o projeto fica (o dos projetos com pasta local \
              aparece entre parênteses na lista abaixo).\n\
              - branch: a branch de trabalho, seguindo a convenção de nomes das instruções gerais, se houver; uma branch que já existe é \
              usada como está.\n- base: de onde parte uma branch nova (sem base, a principal do remote).\nAprovado o plano, cada \
@@ -283,8 +369,8 @@ fn planner_repositories(context: &StageContext) -> String {
             "{tools}\n\n## Task repositories\nIf the request involves code, choose the task repositories (one or more, e.g. \
              backend and frontend) and declare them in the plan with a ```{REPOSITORIES_BLOCK} block containing JSON, before any \
              question:\n```{REPOSITORIES_BLOCK}\n[{{\"project\": \"group/project\", \"branch\": \"branch-name\", \"base\": \
-             \"source-branch\", \"host\": \"gitlab\"}}]\n```\n- project: the project path on GitLab or GitHub; a project without a \
-             local folder is cloned on approval.\n- host: gitlab or github, where the project lives (for projects with a local \
+             \"source-branch\", \"host\": \"{example_host}\"}}]\n```\n- project: the project path on {on_hosts}; a project without a \
+             local folder is cloned on approval.\n- host: {host_ids}, where the project lives (for projects with a local \
              folder it is shown in parentheses in the list below).\n\
              - branch: the working branch, following the naming convention of the general instructions, if any; a branch that already \
              exists is used as is.\n- base: where a new branch starts from (without base, the remote's main branch).\nOnce the plan is \
@@ -294,9 +380,18 @@ fn planner_repositories(context: &StageContext) -> String {
     }
 }
 
-/// Publicação: commit, push e MR de cada cópia e o comentário na tarefa do YouTrack, no padrão das instruções gerais
-/// (AGENTS.md) ou, sem ele, no do repositório.
+/// Publicação: commit, push e MR de cada cópia e, com o YouTrack conectado, o comentário na tarefa, no padrão das instruções
+/// gerais (AGENTS.md) ou, sem ele, no do repositório.
 fn delivery_task(context: &StageContext) -> String {
+    let has_youtrack = context.integrations.contains(&IntegrationKind::Youtrack);
+    let hosts = connected_code_hosts(context.integrations);
+    let host_prefixes: Vec<String> = hosts.iter().map(|host| format!("{}_", host.tool_prefix())).collect();
+    let host_prefixes = host_prefixes.join(tr(" ou ", " or "));
+    let pull_request = if context.integrations.contains(&IntegrationKind::Github) {
+        tr(" (no GitHub, o pull request)", " (on GitHub, the pull request)")
+    } else {
+        ""
+    };
     let targets: Vec<String> = open_copies(context)
         .iter()
         .map(|(repository, _)| match locale() {
@@ -321,16 +416,20 @@ fn delivery_task(context: &StageContext) -> String {
              2. Faça o commit (um por conjunto lógico de mudança) no padrão de commit das instruções gerais (AGENTS.md); sem padrão \
              lá, siga o dos commits recentes do repositório (git log).\n\
              3. Envie a branch com git push -u origin <branch>. Nunca force o push: recusado ou com conflito, pare e explique o erro.\n\
-             4. Abra o merge request (no GitHub, o pull request) com a ferramenta create_merge_request do host do repositório \
-             (gitlab_ ou github_, conforme a lista abaixo), com título e descrição no padrão das instruções \
+             4. Abra o merge request{pull_request} com a ferramenta create_merge_request do host do repositório \
+             ({host_prefixes}, conforme a lista abaixo), com título e descrição no padrão das instruções \
              gerais (AGENTS.md); sem padrão lá, um título objetivo e uma descrição com o problema, a solução, os impactos e como testar:\n{}\n\
              Se a descrição pedir os links dos MRs, abra todos primeiro (o link só existe depois de criado) e depois complete a \
-             descrição de cada um com update_merge_request. Se a branch já tiver MR aberto, não abra outro.\n\
-             5. Se a tarefa tiver uma chave do YouTrack (no pedido, no plano ou na branch), comente nela com a ferramenta \
-             add_issue_comment do YouTrack, no padrão de comentário das instruções gerais (AGENTS.md); sem padrão lá, os links dos MRs \
-             e um resumo do problema e da solução. Se a tarefa já tiver esse comentário, não comente de novo.\n\
-             Termine com o link de cada MR e diga se comentou no YouTrack.",
-            targets.join("\n")
+             descrição de cada um com update_merge_request. Se a branch já tiver MR aberto, não abra outro.\n{}",
+            targets.join("\n"),
+            if has_youtrack {
+                "5. Se a tarefa tiver uma chave do YouTrack (no pedido, no plano ou na branch), comente nela com a ferramenta \
+                 add_issue_comment do YouTrack, no padrão de comentário das instruções gerais (AGENTS.md); sem padrão lá, os links \
+                 dos MRs e um resumo do problema e da solução. Se a tarefa já tiver esse comentário, não comente de novo.\n\
+                 Termine com o link de cada MR e diga se comentou no YouTrack."
+            } else {
+                "Termine com o link de cada MR."
+            }
         ),
         Locale::En => format!(
             "The work was approved and is now being published. In each copy, in this order:\n\
@@ -339,43 +438,57 @@ fn delivery_task(context: &StageContext) -> String {
              (AGENTS.md); if there is none there, follow the one of the repository's recent commits (git log).\n\
              3. Push the branch with git push -u origin <branch>. Never force push: if it is rejected or has conflicts, stop and \
              explain the error.\n\
-             4. Open the merge request (on GitHub, the pull request) with the create_merge_request tool of the repository's host \
-             (gitlab_ or github_, as listed below), with a title and description following the \
+             4. Open the merge request{pull_request} with the create_merge_request tool of the repository's host \
+             ({host_prefixes}, as listed below), with a title and description following the \
              convention of the general instructions (AGENTS.md); if there is none there, an objective title and a description with the \
              problem, the solution, the impacts and how to test:\n{}\n\
              If the description asks for the MR links, open all of them first (a link only exists once the MR is created) and then \
-             complete each one's description with update_merge_request. If the branch already has an open MR, don't open another.\n\
-             5. If the task has a YouTrack key (in the request, the plan or the branch), comment on that issue with the YouTrack \
-             add_issue_comment tool, following the comment convention of the general instructions (AGENTS.md); if there is none there, \
-             the MR links and a summary of the problem and the solution. If the issue already has that comment, don't comment again.\n\
-             End with the link of each MR and say whether you commented on YouTrack.",
-            targets.join("\n")
+             complete each one's description with update_merge_request. If the branch already has an open MR, don't open another.\n{}",
+            targets.join("\n"),
+            if has_youtrack {
+                "5. If the task has a YouTrack key (in the request, the plan or the branch), comment on that issue with the YouTrack \
+                 add_issue_comment tool, following the comment convention of the general instructions (AGENTS.md); if there is none \
+                 there, the MR links and a summary of the problem and the solution. If the issue already has that comment, don't comment \
+                 again.\n\
+                 End with the link of each MR and say whether you commented on YouTrack."
+            } else {
+                "End with the link of each MR."
+            }
         ),
     }
 }
 
 /// O usuário falou com o Publicador depois da publicação confirmada (ex.: tratar as threads da revisão do MR, enviar uma
 /// correção): ele atende ao pedido sem refazer a publicação.
-fn published_follow_up_task() -> String {
+fn published_follow_up_task(has_youtrack: bool) -> String {
+    let (published, no_new_comment) = if has_youtrack {
+        (
+            tr(" e a tarefa do YouTrack já foi comentada", " and the YouTrack issue has already been commented on"),
+            tr(" nem comente de novo no YouTrack", " or comment on YouTrack again"),
+        )
+    } else {
+        ("", "")
+    };
     tr(
-        "A publicação desta tarefa já foi feita e confirmada: o merge request de cada repositório está aberto no host dele e a tarefa do \
-         YouTrack já foi comentada. O usuário falou com você depois disso: atenda ao pedido da última mensagem dele.\n\
+        "A publicação desta tarefa já foi feita e confirmada: o merge request de cada repositório está aberto no host \
+         dele{published}. O usuário falou com você depois disso: atenda ao pedido da última mensagem dele.\n\
          - Alterações novas nas cópias (de uma correção depois do MR): confira com git status e git diff, faça o commit no mesmo \
          padrão e envie com git push na mesma branch, que o MR aberto recebe. Nunca force o push.\n\
          - Threads de revisão do MR: liste com list_merge_request_discussions (only_unresolved), responda cada uma dentro dela com \
          reply_to_merge_request_discussion (o que foi feito, com o commit, ou por que não se aplica) e resolva com \
          resolve_merge_request_discussion as que ficaram tratadas.\n\
-         Não abra outro MR nem comente de novo no YouTrack, salvo se o usuário pedir. Termine dizendo o que fez em cada MR.",
-        "Publishing of this task has already been done and confirmed: the merge request of each repository is open on its host and the \
-         YouTrack issue has already been commented on. The user spoke to you after that: fulfill the request in their last message.\n\
+         Não abra outro MR{no_new_comment}, salvo se o usuário pedir. Termine dizendo o que fez em cada MR.",
+        "Publishing of this task has already been done and confirmed: the merge request of each repository is open on its \
+         host{published}. The user spoke to you after that: fulfill the request in their last message.\n\
          - New changes in the copies (from a fix after the MR): check them with git status and git diff, commit following the same \
          convention and push with git push to the same branch, which the open MR picks up. Never force push.\n\
          - MR review threads: list them with list_merge_request_discussions (only_unresolved), answer each one inside it with \
          reply_to_merge_request_discussion (what was done, with the commit, or why it doesn't apply) and resolve the ones that were \
          addressed with resolve_merge_request_discussion.\n\
-         Don't open another MR or comment on YouTrack again, unless the user asks. End by saying what you did in each MR.",
+         Don't open another MR{no_new_comment}, unless the user asks. End by saying what you did in each MR.",
     )
-    .to_string()
+    .replace("{published}", published)
+    .replace("{no_new_comment}", no_new_comment)
 }
 
 /// O plano conforme a aprovação da fila: o usuário aprova, a fila aprova sozinha sem dúvidas (o Planejador diz se tem, na
@@ -582,7 +695,9 @@ fn step_task(context: &StageContext, in_copies: bool) -> String {
             "Read the other judges' reviews and give your final vote: keep or change your position, justifying it in a few lines.",
         )
         .to_string(),
-        (StepKind::Delivery, _) if context.is_after_publication => published_follow_up_task(),
+        (StepKind::Delivery, _) if context.is_after_publication => {
+            published_follow_up_task(context.integrations.contains(&IntegrationKind::Youtrack))
+        }
         (StepKind::Delivery, _) => delivery_task(context),
         (StepKind::BlockerResolution, _) if context.resolver_chosen_by_user => chosen_blocker_resolution_task(),
         (StepKind::BlockerResolution, _) => blocker_resolution_task(),
@@ -828,6 +943,7 @@ fn f() {{
             uses_browser: false,
             plan_approval: PlanApproval::Always,
             resolver_chosen_by_user: false,
+            integrations: &[IntegrationKind::Gitlab, IntegrationKind::Github, IntegrationKind::Youtrack],
         }
     }
 
@@ -948,6 +1064,27 @@ fn f() {{
         assert!(follow_up.contains("reply_to_merge_request_discussion") && follow_up.contains("resolve_merge_request_discussion"));
         assert!(follow_up.contains(DELIVERING_FROM_COPIES_PT_BR) && !follow_up.contains(AFTER_PUBLICATION_PT_BR), "ele ainda faz commit e push");
         assert!(brief_at(StepKind::Test, 2, true).contains(AFTER_PUBLICATION_PT_BR), "quem vem depois dele só lê");
+
+        // Com o YouTrack, ele comenta na tarefa; só com o GitLab conectado, o roteiro nem fala do YouTrack nem do GitHub.
+        assert!(brief(StepKind::Delivery, 2).contains("add_issue_comment") && follow_up.contains("YouTrack"));
+        let without_youtrack = |is_after_publication| {
+            stage_brief(&StageContext {
+                repositories: &repositories,
+                is_after_publication,
+                integrations: &[IntegrationKind::Gitlab],
+                ..context(&sequence, 2, StepKind::Delivery)
+            })
+        };
+        for brief in [without_youtrack(false), without_youtrack(true)] {
+            assert!(!brief.contains("YouTrack") && !brief.contains("add_issue_comment"), "{brief}");
+            assert!(!brief.contains("GitHub") && !brief.contains("github_") && brief.contains("gitlab_"), "{brief}");
+        }
+        let gitlab_only_plan =
+            stage_brief(&StageContext { integrations: &[IntegrationKind::Gitlab], ..context(&sequence, 0, StepKind::Plan) });
+        assert!(gitlab_only_plan.contains("- host: gitlab, onde o projeto fica") && gitlab_only_plan.contains("projeto no GitLab;"));
+        assert!(!gitlab_only_plan.contains("GitHub") && !gitlab_only_plan.contains("github"), "{gitlab_only_plan}");
+        let delivery = without_youtrack(false);
+        assert!(delivery.contains("create_merge_request") && delivery.contains("Termine com o link de cada MR.\n"));
 
         // Em inglês, as mesmas regras e o mesmo bloco de repositórios.
         with_locale(Locale::En, || {

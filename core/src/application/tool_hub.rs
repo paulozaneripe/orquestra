@@ -203,6 +203,15 @@ impl ToolHub {
         }
     }
 
+    /// Integrações com credencial salva, na ordem da tela (GitLab, GitHub, YouTrack): só as ferramentas delas chegam aos
+    /// agentes, e o roteiro da fila só cita estas.
+    pub fn connected_integrations(&self) -> Vec<IntegrationKind> {
+        [IntegrationKind::Gitlab, IntegrationKind::Github, IntegrationKind::Youtrack]
+            .into_iter()
+            .filter(|kind| matches!(self.credentials.access(*kind), Ok(Some(_))))
+            .collect()
+    }
+
     /// Oferece também as ferramentas dos servidores MCP personalizados ligados.
     pub fn with_custom_servers(mut self, servers: Arc<McpServerService>) -> Self {
         self.custom_servers = Some(servers);

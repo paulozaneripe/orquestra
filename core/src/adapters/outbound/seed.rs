@@ -49,10 +49,10 @@ pub fn default_agents() -> Vec<AgentProfile> {
                 challenge the other judges' arguments and give a well-founded verdict."), "search", "#BF8700"),
         // Por último e só no botão Publicar: o Desenvolvedor fica com o código, e a publicação ganha o seu próprio histórico.
         agent("publisher", AgentRole::Publisher, tr("Publicador", "Publisher"),
-            tr("Publica o trabalho aprovado: commit, push, MR e comentário no YouTrack", "Publishes the approved work: commit, push, MR and YouTrack comment"),
-            tr("Você é o publicador: leva o trabalho aprovado para o GitLab e o YouTrack sem alterar o código, seguindo à risca \
-                o padrão de commit, de merge request e de comentário do projeto.",
-               "You are the publisher: you take the approved work to GitLab and YouTrack without changing the code, strictly \
-                following the project's commit, merge request and comment conventions."), "rocket", "#0969DA"),
+            tr("Publica o trabalho aprovado: commit, push e MR", "Publishes the approved work: commit, push and MR"),
+            tr("Você é o publicador: publica o trabalho aprovado sem alterar o código, seguindo à risca o padrão de commit, \
+                de merge request e de comentário do projeto.",
+               "You are the publisher: you publish the approved work without changing the code, strictly following the \
+                project's commit, merge request and comment conventions."), "rocket", "#0969DA"),
     ]
 }
