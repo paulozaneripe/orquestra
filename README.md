@@ -407,6 +407,9 @@ A análise completa (requisitos, arquitetura, protocolo JSON-RPC, riscos, roteir
 [`docs/analise-orquestra.pdf`](docs/analise-orquestra.pdf). Ela é gerada por
 [`docs/gerar_analise.py`](docs/gerar_analise.py).
 
+Para continuar o desenvolvimento com outra IA (Codex, Gemini...), o [`docs/guia-para-llms.md`](docs/guia-para-llms.md)
+reúne o mapa do código, as regras do projeto, os testes e o passo a passo para publicar uma versão.
+
 ```
 orquestra/
 ├── core/        núcleo Rust (domain, application, adapters)
