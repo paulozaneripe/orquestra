@@ -21,6 +21,15 @@
   }
 }
 
+/* O círculo de trabalhando fica mais tempo na tela que a pílula: um pouco menos transparente. */
+.pill[data-variant='default'][data-working] {
+  background: color-mix(in srgb, var(--o-surface) 66%, transparent);
+
+  &:hover {
+    background: var(--o-surface);
+  }
+}
+
 /* Os pontos de trabalhando, que dão lugar à seta ao passar o mouse. */
 .dots {
   display: inline-flex;

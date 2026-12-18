@@ -299,7 +299,7 @@ export function SettingsModal() {
       onClose={closeSettings}
       closeOnEscape={!isStackedEditorOpen}
       title={m.settings.modal.title}
-      size={880}
+      size={960}
       radius="lg"
       centered
       classNames={{ content: classes.content, header: classes.header, body: classes.body }}

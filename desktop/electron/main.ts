@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
 
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell } from 'electron';
 
 import { CoreProcess, type CoreNotification } from './coreProcess';
 import {
@@ -86,12 +86,31 @@ function isExternalUrl(url: string): boolean {
   return /^https?:\/\//i.test(url) && !(DEV_SERVER_URL && url.startsWith(DEV_SERVER_URL));
 }
 
+/** Tamanho com que a janela abre numa tela grande; menor que isso, a janela ocupa parte da área útil da tela. */
+const PREFERRED_WINDOW_SIZE = { width: 1440, height: 900 };
+const MIN_WINDOW_SIZE = { width: 900, height: 600 };
+/** Fração da área útil (sem a barra de tarefas) que a janela ocupa no máximo, para sobrar uma borda em notebooks. */
+const MAX_WORK_AREA_FRACTION = 0.94;
+/** Tamanho dos testes E2E: fixo, para o layout não depender da tela da máquina que roda. */
+const E2E_WINDOW_SIZE = { width: 1360, height: 860 };
+
+/** Tamanho inicial da janela: o preferido, sem passar da área útil da tela principal (nem ficar abaixo do mínimo). */
+function initialWindowSize(): { width: number; height: number } {
+  if (process.env.ORQUESTRA_E2E_DATA_DIR) return E2E_WINDOW_SIZE;
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const fit = (preferred: number, available: number, minimum: number) =>
+    Math.max(minimum, Math.min(preferred, Math.floor(available * MAX_WORK_AREA_FRACTION)));
+  return {
+    width: fit(PREFERRED_WINDOW_SIZE.width, workArea.width, MIN_WINDOW_SIZE.width),
+    height: fit(PREFERRED_WINDOW_SIZE.height, workArea.height, MIN_WINDOW_SIZE.height),
+  };
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 1360,
-    height: 860,
-    minWidth: 900,
-    minHeight: 600,
+    ...initialWindowSize(),
+    minWidth: MIN_WINDOW_SIZE.width,
+    minHeight: MIN_WINDOW_SIZE.height,
     show: false,
     backgroundColor: '#212121',
     title: 'Orquestra',
