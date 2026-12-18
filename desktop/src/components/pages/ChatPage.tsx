@@ -23,6 +23,7 @@ import {
   useChatStore,
 } from '../../stores/useChatStore';
 import { useChangesStore } from '../../stores/useChangesStore';
+import { useFindStore } from '../../stores/useFindStore';
 import { useCoreStore } from '../../stores/useCoreStore';
 import {
   discardQueuedMessage,
@@ -171,6 +172,13 @@ export function ChatPage() {
     isPanelOpen: view === 'task',
     pollMs: null,
   });
+
+  // Localizar (Ctrl+F) acha o que foi dito lá atrás: com a busca aberta, as mensagens anteriores vão sendo carregadas.
+  const isFinding = useFindStore((s) => s.isOpen);
+  useEffect(() => {
+    if (isFinding && activeConversationId && olderMessages.hasOlder && !olderMessages.isLoading)
+      void loadOlderMessages(activeConversationId);
+  }, [isFinding, activeConversationId, olderMessages, loadOlderMessages]);
 
   // Recusas do núcleo (envio, mensagens anteriores) aparecem como aviso.
   useEffect(() => {

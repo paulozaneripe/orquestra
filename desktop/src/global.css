@@ -53,3 +53,15 @@ body {
   --switch-bg: #d2d2d2;
   --switch-bd: #bdbdbd;
 }
+
+/* Localizar na página (Ctrl+F): todas as ocorrências em amarelo e a atual em laranja, como no Chrome, com texto escuro
+   para ler nos temas escuros. */
+::highlight(orquestra-find) {
+  background-color: #f8e45c;
+  color: #111111;
+}
+
+::highlight(orquestra-find-current) {
+  background-color: #ff9632;
+  color: #111111;
+}

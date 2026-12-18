@@ -29,6 +29,7 @@ export const app: typeof Source = {
     previousConversation: 'Previous conversation in the list',
     nextConversation: 'Next conversation in the list',
     search: 'Search chats',
+    find: 'Find in page (in the chat, the tabs and the editors)',
     focusComposer: 'Go to the message field',
     runOverview: 'Track runs',
     toggleSidebar: 'Show or hide the sidebar',
@@ -36,6 +37,14 @@ export const app: typeof Source = {
     shortcuts: 'This list of shortcuts',
     composerHint: 'In the message field: Enter sends and Shift+Enter adds a line break.',
     showAll: 'View keyboard shortcuts',
+  },
+  /** Find in page (Ctrl+F). */
+  find: {
+    placeholder: 'Find',
+    previous: 'Previous (Shift+Enter)',
+    next: 'Next (Enter)',
+    close: 'Close (Esc)',
+    ariaLabel: 'Find in page',
   },
   updates: {
     sectionTitle: 'Updates',

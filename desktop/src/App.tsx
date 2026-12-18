@@ -3,6 +3,7 @@ import { Notifications } from '@mantine/notifications';
 import { useEffect, useMemo } from 'react';
 
 import { ImageContextMenu } from './components/organisms/ImageContextMenu';
+import { FindBar } from './components/organisms/FindBar';
 import { ShortcutsModal } from './components/organisms/ShortcutsModal';
 import { WhatsNewModal } from './components/organisms/WhatsNewModal';
 import { ChatPage } from './components/pages/ChatPage';
@@ -44,6 +45,7 @@ export function App() {
     <MantineProvider theme={mantineTheme} cssVariablesResolver={cssVariablesResolver} forceColorScheme={definition.scheme}>
       <Notifications position="top-right" />
       <ShortcutsModal />
+      <FindBar />
       <WhatsNewModal />
       <ImageContextMenu />
       {isLoadingSetup ? (

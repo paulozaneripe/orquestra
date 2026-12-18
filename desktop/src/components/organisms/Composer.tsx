@@ -5,6 +5,7 @@ import { useEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactN
 import type { DraftAttachment } from '../../hooks/useAttachmentDraft';
 import { useMessages } from '../../i18n';
 import { useCoreStore } from '../../stores/useCoreStore';
+import { useFindStore } from '../../stores/useFindStore';
 import { AttachmentChip } from '../molecules/AttachmentChip';
 import { ChatContextChip } from '../molecules/ChatContextChip';
 import { readCopiedMessage } from '../../utils/messageClipboard';
@@ -58,8 +59,9 @@ export function Composer({
   const canSubmit = canWrite && hasContent && !isAttachmentBlocked;
   const sendLabel = isStreaming ? m.chat.composer.queueMessage : m.chat.composer.sendMessage;
 
+  // Com a busca (Ctrl+F) aberta, o foco fica nela: a conversa liberando o campo não o rouba.
   useEffect(() => {
-    if (autoFocus && !isLocked) textareaRef.current?.focus();
+    if (autoFocus && !isLocked && !useFindStore.getState().isOpen) textareaRef.current?.focus();
   }, [autoFocus, isLocked]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

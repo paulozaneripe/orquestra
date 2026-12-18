@@ -27,7 +27,7 @@ export function ChatHeader() {
   const title = isRunOverviewOpen ? m.chat.runOverview : conversationTitle;
 
   return (
-    <Group className={`${classes.header} drag`} justify="space-between" wrap="nowrap">
+    <Group className={`${classes.header} drag`} justify="space-between" wrap="nowrap" data-find-anchor>
       <Group gap={4} wrap="nowrap" className={classes.titleArea}>
         {!isSidebarOpen && (
           <>

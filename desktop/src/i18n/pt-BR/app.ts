@@ -28,6 +28,7 @@ export const app = {
     previousConversation: 'Conversa anterior da lista',
     nextConversation: 'Próxima conversa da lista',
     search: 'Buscar chats',
+    find: 'Localizar na página (no chat, nas abas e nos editores)',
     focusComposer: 'Ir para o campo de mensagem',
     runOverview: 'Acompanhar execuções',
     toggleSidebar: 'Mostrar ou esconder a barra lateral',
@@ -35,6 +36,14 @@ export const app = {
     shortcuts: 'Esta lista de atalhos',
     composerHint: 'No campo de mensagem: Enter envia e Shift+Enter quebra a linha.',
     showAll: 'Ver atalhos de teclado',
+  },
+  /** Localizar na página (Ctrl+F). */
+  find: {
+    placeholder: 'Localizar',
+    previous: 'Anterior (Shift+Enter)',
+    next: 'Próxima (Enter)',
+    close: 'Fechar (Esc)',
+    ariaLabel: 'Localizar na página',
   },
   updates: {
     sectionTitle: 'Atualizações',

@@ -8,6 +8,7 @@ export type ShortcutAction =
   | 'previousConversation'
   | 'nextConversation'
   | 'search'
+  | 'find'
   | 'focusComposer'
   | 'runOverview'
   | 'toggleSidebar'
@@ -38,6 +39,7 @@ export const SHORTCUTS: ShortcutDefinition[] = [
   { action: 'previousConversation', hotkeys: ['alt+ArrowUp'], keys: ['Alt', '↑'], label: (s) => s.previousConversation },
   { action: 'nextConversation', hotkeys: ['alt+ArrowDown'], keys: ['Alt', '↓'], label: (s) => s.nextConversation },
   { action: 'search', hotkeys: ['mod+K'], keys: ['Ctrl', 'K'], label: (s) => s.search },
+  { action: 'find', hotkeys: ['mod+F'], keys: ['Ctrl', 'F'], label: (s) => s.find },
   { action: 'focusComposer', hotkeys: ['mod+L'], keys: ['Ctrl', 'L'], label: (s) => s.focusComposer },
   { action: 'runOverview', hotkeys: ['mod+shift+E'], keys: ['Ctrl', 'Shift', 'E'], label: (s) => s.runOverview },
   { action: 'toggleSidebar', hotkeys: ['mod+B'], keys: ['Ctrl', 'B'], label: (s) => s.toggleSidebar },

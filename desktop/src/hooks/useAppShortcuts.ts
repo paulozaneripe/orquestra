@@ -7,6 +7,7 @@ import type { SetupStep } from '../core/types';
 import { messages } from '../i18n';
 import { selectCurrentQueueId, useChatStore } from '../stores/useChatStore';
 import { useCoreStore } from '../stores/useCoreStore';
+import { useFindStore } from '../stores/useFindStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useSetupStore } from '../stores/useSetupStore';
 import { useShortcutHelpStore } from '../stores/useShortcutHelpStore';
@@ -63,6 +64,7 @@ const ACTIONS: Record<Exclude<ShortcutAction, 'openQueue'>, () => void> = {
   previousConversation: () => openConversationAt(-1),
   nextConversation: () => openConversationAt(1),
   search: () => useUiStore.getState().openSearch(),
+  find: () => useFindStore.getState().open(),
   focusComposer: () => focusComposer(),
   runOverview: () => useUiStore.getState().openRunOverview(),
   toggleSidebar: () => useSettingsStore.getState().toggleSidebar(),

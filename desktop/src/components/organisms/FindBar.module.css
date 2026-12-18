@@ -1,0 +1,44 @@
+/* Barra flutuante no canto da área em uso (a janela aberta ou a área principal), acima das janelas modais. */
+.bar {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--o-border);
+  background: var(--o-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
+}
+
+.input {
+  width: 220px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--o-text);
+  font-size: 13px;
+  font-family: inherit;
+
+  &::placeholder {
+    color: var(--o-text-dimmed);
+  }
+}
+
+.count {
+  min-width: 44px;
+  padding: 0 6px;
+  text-align: right;
+  color: var(--o-text-dimmed);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.separator {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--o-border);
+}
