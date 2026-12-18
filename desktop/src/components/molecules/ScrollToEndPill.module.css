@@ -13,17 +13,8 @@
    do que passa por baixo) para atrapalhar menos a leitura; o conteúdo e a borda continuam opacos, e o hover os deixa
    sólidos. */
 .pill[data-variant='default'] {
-  background: color-mix(in srgb, var(--o-surface) 58%, transparent);
-  backdrop-filter: blur(1px);
-
-  &:hover {
-    background: var(--o-surface);
-  }
-}
-
-/* O círculo de trabalhando fica mais tempo na tela que a pílula: um pouco menos transparente. */
-.pill[data-variant='default'][data-working] {
   background: color-mix(in srgb, var(--o-surface) 66%, transparent);
+  backdrop-filter: blur(1px);
 
   &:hover {
     background: var(--o-surface);
