@@ -174,6 +174,7 @@ export const panels: typeof Source = {
     fullScreen: 'View full screen',
     commentFullScreenAriaLabel: (author: string) => `View ${author}'s comment in full screen`,
     scrollToEnd: 'Go to the end',
+    scrollToTop: 'Back to top',
     reviewToChat: 'Bring to chat',
     reviewToChatHint: 'Attaches this code review to the chat as an image, with the request to fix it. You review it and send.',
     reviewToChatImageError: "Couldn't create the comment image; it went to the chat as text",

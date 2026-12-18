@@ -1,5 +1,5 @@
 import { ActionIcon, Alert, Anchor, Button, Divider, Group, Loader, Modal, Popover, Stack, Text, Tooltip } from '@mantine/core';
-import { IconAlertCircle, IconArrowsMaximize, IconExternalLink, IconMessage2Share, IconRobot } from '@tabler/icons-react';
+import { IconAlertCircle, IconArrowUp, IconArrowsMaximize, IconExternalLink, IconMessage2Share, IconRobot } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 
 import {
@@ -21,7 +21,7 @@ import { CAPTURE_HIDDEN_ATTRIBUTE, elementToPngFile } from '../../utils/elementI
 import { notifyError } from '../../utils/notify';
 import { avatarColorOf } from '../../utils/userProfile';
 import { UserAvatar } from '../atoms/UserAvatar';
-import { ConversationPanelFrame } from '../molecules/ConversationPanelFrame';
+import { ConversationPanelFrame, type StickyHeaderState } from '../molecules/ConversationPanelFrame';
 import { MarkdownContent } from '../molecules/MarkdownContent';
 import classes from './TaskPanel.module.css';
 
@@ -41,6 +41,9 @@ export function TaskPanel({ conversationId, entry, onDraftToChat }: TaskPanelPro
   const m = useMessages().panels.task;
   const load = useTaskStore((s) => s.load);
   const issue = entry.result?.issue ?? null;
+  const reviewAction = issue && entry.result?.canRequestReview && (
+    <RequestReviewButton conversationId={conversationId} issueKey={issue.key} />
+  );
 
   return (
     <ConversationPanelFrame
@@ -49,6 +52,7 @@ export function TaskPanel({ conversationId, entry, onDraftToChat }: TaskPanelPro
       isLoading={entry.isLoading}
       onRefresh={() => void load(conversationId)}
       scrollToEndLabel={m.scrollToEnd}
+      stickyHeader={issue ? (state) => <IssueHeader issue={issue} reviewAction={reviewAction} {...state} /> : undefined}
       testId="task-panel"
     >
       {entry.error && (
@@ -62,13 +66,7 @@ export function TaskPanel({ conversationId, entry, onDraftToChat }: TaskPanelPro
           {m.notFound(entry.result.keys.join(', ') || m.thisConversation)}
         </Text>
       )}
-      {issue && (
-        <IssueCard
-          issue={issue}
-          reviewAction={entry.result?.canRequestReview && <RequestReviewButton conversationId={conversationId} issueKey={issue.key} />}
-          onDraftToChat={onDraftToChat}
-        />
-      )}
+      {issue && <IssueCard issue={issue} onDraftToChat={onDraftToChat} />}
     </ConversationPanelFrame>
   );
 }
@@ -119,28 +117,46 @@ function RequestReviewButton({ conversationId, issueKey }: { conversationId: str
   );
 }
 
-interface IssueCardProps {
+interface IssueHeaderProps extends StickyHeaderState {
   issue: IssueDetails;
   reviewAction: ReactNode;
-  onDraftToChat: (draft: DevIaReviewChatDraft) => void;
 }
 
-function IssueCard({ issue, reviewAction, onDraftToChat }: IssueCardProps) {
+/**
+ * Cabeçalho da tarefa, grudado no topo da aba ao rolar: chave, ações e título. Grudado, sai a linha de quem criou e o título
+ * cabe numa linha (inteiro no tooltip nativo), e aparece o botão de subir ao topo.
+ */
+function IssueHeader({ issue, reviewAction, isStuck, scrollToTop }: IssueHeaderProps) {
   const m = useMessages().panels.task;
-  const fields = [...issue.fields].sort((a, b) => ISSUE_FIELD_ORDER.indexOf(a.kind) - ISSUE_FIELD_ORDER.indexOf(b.kind));
   return (
-    <Stack gap="md" data-testid="task-issue">
-      <Stack gap={4}>
-        <Group justify="space-between" wrap="nowrap">
-          <Text className={classes.key}>{issue.key}</Text>
-          <Group gap="sm" wrap="nowrap">
-            {reviewAction}
-            <Anchor href={issue.url} target="_blank" rel="noreferrer" size="sm" className={classes.external}>
-              {m.openInYouTrack} <IconExternalLink size={14} />
-            </Anchor>
-          </Group>
+    <Stack gap={4} data-testid="task-issue-header">
+      <Group justify="space-between" wrap="nowrap">
+        <Text className={classes.key}>{issue.key}</Text>
+        <Group gap="sm" wrap="nowrap">
+          {reviewAction}
+          <Anchor href={issue.url} target="_blank" rel="noreferrer" size="sm" className={classes.external}>
+            {m.openInYouTrack} <IconExternalLink size={14} />
+          </Anchor>
+          {isStuck && (
+            <Tooltip label={m.scrollToTop}>
+              <ActionIcon
+                variant="default"
+                radius="xl"
+                size={26}
+                onClick={scrollToTop}
+                aria-label={m.scrollToTop}
+                data-testid="task-to-top"
+              >
+                <IconArrowUp size={14} />
+              </ActionIcon>
+            </Tooltip>
+          )}
         </Group>
-        <Text className={classes.summary}>{issue.summary}</Text>
+      </Group>
+      <Text className={classes.summary} data-compact={isStuck || undefined} title={isStuck ? issue.summary : undefined}>
+        {issue.summary}
+      </Text>
+      {!isStuck && (
         <Text size="xs" c="dimmed">
           {[
             issue.reporter && m.createdBy(issue.reporter.name),
@@ -150,7 +166,22 @@ function IssueCard({ issue, reviewAction, onDraftToChat }: IssueCardProps) {
             .filter(Boolean)
             .join(' ')}
         </Text>
-      </Stack>
+      )}
+    </Stack>
+  );
+}
+
+interface IssueCardProps {
+  issue: IssueDetails;
+  onDraftToChat: (draft: DevIaReviewChatDraft) => void;
+}
+
+/** O corpo da tarefa abaixo do cabeçalho: campos, descrição e comentários. */
+function IssueCard({ issue, onDraftToChat }: IssueCardProps) {
+  const m = useMessages().panels.task;
+  const fields = [...issue.fields].sort((a, b) => ISSUE_FIELD_ORDER.indexOf(a.kind) - ISSUE_FIELD_ORDER.indexOf(b.kind));
+  return (
+    <Stack gap="md" data-testid="task-issue">
       {(fields.length > 0 || issue.tags.length > 0) && (
         <Group gap={6}>
           {fields.map((field) => (

@@ -19,7 +19,29 @@
 
 .column {
   max-width: 780px;
-  margin: 0 auto;
+  margin-inline: auto;
+}
+
+/* Cabeçalho do conteúdo que gruda no topo ao rolar, de borda a borda da aba (por cima dos recuos da rolagem). A linha e a
+   sombra só aparecem grudado, separando-o do que rola por baixo, como as divisões das partes da janela. */
+.sticky {
+  position: sticky;
+  /* O recuo de cima da rolagem (20px) conta para o sticky: sem compensar, ele grudaria abaixo da borda e o texto passaria
+     visível por cima dele. */
+  top: -20px;
+  z-index: 1;
+  margin: 6px -24px 6px;
+  padding: 10px 24px;
+  background: var(--o-main-bg);
+  border-bottom: 1px solid transparent;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+
+  &[data-stuck] {
+    border-bottom-color: var(--o-border);
+    box-shadow: 0 6px 14px -8px rgb(0 0 0 / 35%);
+  }
 }
 
 /* O diff precisa de largura (linhas de código não quebram), mais a árvore dos arquivos ao lado. */

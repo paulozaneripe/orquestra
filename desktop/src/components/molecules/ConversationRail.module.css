@@ -27,15 +27,16 @@
     background 120ms ease,
     color 120ms ease;
 
-  /* A vista ativa mantém o azul no hover. */
+  /* A vista ativa mantém o destaque no hover. */
   &:hover:not(:disabled):not([data-active]) {
     background: var(--o-surface-hover);
     color: var(--o-text);
   }
 
+  /* Ícone no contraste do destaque, como nas abas das Configurações: branco no azul, preto nos destaques claros. */
   &[data-active] {
     background: var(--o-accent);
-    color: var(--mantine-color-white);
+    color: var(--mantine-primary-color-contrast);
   }
 
   /* Desabilitado não recebe o mouse: o tooltip com o motivo fica no invólucro. */

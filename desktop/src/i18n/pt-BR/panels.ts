@@ -180,6 +180,7 @@ export const panels = {
     fullScreen: 'Ver em tela cheia',
     commentFullScreenAriaLabel: (author: string) => `Ver o comentário de ${author} em tela cheia`,
     scrollToEnd: 'Ir ao fim',
+    scrollToTop: 'Subir ao topo',
     reviewToChat: 'Levar ao chat',
     reviewToChatHint: 'Anexa este code review ao chat como imagem, com o pedido de correção. Você revisa e envia.',
     reviewToChatImageError: 'Não foi possível gerar a imagem do comentário; ele foi para o chat como texto',

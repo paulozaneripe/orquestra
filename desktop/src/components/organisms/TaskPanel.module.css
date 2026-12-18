@@ -11,6 +11,14 @@
   color: var(--o-text);
 }
 
+/* Grudado no topo ao rolar: o título cabe numa linha, menor, cortado com reticências. */
+.summary[data-compact] {
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Campo da tarefa: nome esmaecido e o valor, com as cores do YouTrack quando ele tem. */
 .field {
   display: inline-flex;

@@ -27,7 +27,7 @@ export function ScrollToEndPill({ label, title, bottom, isWorking = false, onCli
         style={{ bottom }}
         variant="default"
         radius="xl"
-        size={34}
+        size={38}
         onClick={onClick}
         aria-label={label}
         title={title ?? label}
@@ -37,7 +37,7 @@ export function ScrollToEndPill({ label, title, bottom, isWorking = false, onCli
         <span className={classes.dots}>
           <WorkingDots />
         </span>
-        <IconArrowDown size={16} className={classes.arrow} aria-hidden="true" />
+        <IconArrowDown size={18} className={classes.arrow} aria-hidden="true" />
       </ActionIcon>
     );
   return (
@@ -46,8 +46,8 @@ export function ScrollToEndPill({ label, title, bottom, isWorking = false, onCli
       style={{ bottom }}
       variant="default"
       radius="xl"
-      size="compact-sm"
-      leftSection={<IconArrowDown size={14} />}
+      size="sm"
+      leftSection={<IconArrowDown size={16} />}
       onClick={onClick}
       title={title}
       data-testid={testId}
