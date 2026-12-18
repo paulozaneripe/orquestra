@@ -9,6 +9,16 @@ export const INTEGRATION_LABEL: Record<IntegrationKind, string> = { gitlab: 'Git
 /** Hosts de código, na ordem da tela (espelha `IntegrationKind::CODE_HOSTS` do núcleo). */
 export const CODE_HOSTS: CodeHost[] = ['gitlab', 'github'];
 
+/**
+ * Cor do ícone de cada servidor MCP personalizado, na ordem em que foram adicionados: o primeiro roxo, o segundo verde-
+ * azulado e assim por diante, voltando ao começo depois do último. Fica de fora o que já tem dono na tela: o laranja do
+ * GitLab, o azul do AGENTS.md e os cinzas.
+ */
+export const MCP_SERVER_COLORS = ['#8250DF', '#1B7C83', '#BF3989', '#BF8700', '#1A7F37', '#D97757', '#0969DA', '#CF222E'];
+
+/** Cor do servidor MCP na posição dada da lista (a ordem em que foram adicionados). */
+export const mcpServerColor = (position: number) => MCP_SERVER_COLORS[position % MCP_SERVER_COLORS.length];
+
 export const isCodeHost = (kind: IntegrationKind): kind is CodeHost => (CODE_HOSTS as IntegrationKind[]).includes(kind);
 
 /** Nome de cada grupo de ferramentas na tela, no idioma em uso. */

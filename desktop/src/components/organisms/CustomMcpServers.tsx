@@ -7,7 +7,9 @@ import { messages, useMessages } from '../../i18n';
 import { useMcpServerStore } from '../../stores/useMcpServerStore';
 import { useUiStore } from '../../stores/useUiStore';
 import { notifyError } from '../../utils/notify';
-import { CustomMcpIcon } from '../atoms/ServiceIcons';
+import { mcpServerColor } from '../../config/tools';
+import { CustomMcpIcon, McpServerIcon } from '../atoms/ServiceIcons';
+import { deleteButtonProps } from '../molecules/deleteButton';
 import classes from './CustomMcpServers.module.css';
 
 /** As duas escolhas de acesso de uma ferramenta personalizada (as mesmas que o núcleo aceita). */
@@ -124,8 +126,7 @@ function RemoveServerButton({ server }: { server: McpServerView }) {
   return (
     <Tooltip label={t.removeHint} multiline w={280} position="top" disabled={!isConfirming}>
       <Button
-        variant={isConfirming ? 'filled' : 'subtle'}
-        color="red"
+        {...deleteButtonProps(isConfirming)}
         size="compact-sm"
         ml="auto"
         leftSection={<IconTrash size={14} />}
@@ -145,7 +146,7 @@ function RemoveServerButton({ server }: { server: McpServerView }) {
  * Cartão de um servidor: no topo, o ícone, o nome, o que ele roda, a situação e o liga/desliga; no rodapé, as ações
  * (ferramentas, reconectar e editar à esquerda; remover à direita).
  */
-function ServerCard({ server }: { server: McpServerView }) {
+function ServerCard({ server, color }: { server: McpServerView; color: string }) {
   const t = useMessages().settings.mcp.custom;
   const isBusy = useMcpServerStore((s) => s.busyIds.includes(server.id));
   const { setEnabled, reconnect } = useMcpServerStore.getState();
@@ -157,7 +158,7 @@ function ServerCard({ server }: { server: McpServerView }) {
     <Paper radius="md" withBorder className={classes.card} data-testid={`mcp-server-${server.prefix}`}>
       <Group justify="space-between" wrap="nowrap" gap="sm" p="sm">
         <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-          <CustomMcpIcon size={SERVER_ICON_SIZE} />
+          <McpServerIcon name={server.name} color={color} size={SERVER_ICON_SIZE} />
           <Stack gap={2} style={{ minWidth: 0 }}>
             <Text fw={600} size="sm" truncate="end">
               {server.name}
@@ -294,8 +295,8 @@ export function CustomMcpServers() {
             {t.empty}
           </Text>
         )}
-        {servers?.map((server) => (
-          <ServerCard key={server.id} server={server} />
+        {servers?.map((server, position) => (
+          <ServerCard key={server.id} server={server} color={mcpServerColor(position)} />
         ))}
       </Stack>
     </Paper>

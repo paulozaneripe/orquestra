@@ -55,6 +55,16 @@ export function CodeHostGlyph({ kind, size = 14 }: { kind: CodeHost; size?: numb
   );
 }
 
+/** Servidor MCP personalizado: a inicial do nome sobre a cor dele (`mcpServerColor`). */
+export function McpServerIcon({ name, color, size = CARD_ICON_SIZE }: { name: string; color: string; size?: number }) {
+  const initial = /[\p{L}\p{N}]/u.exec(name)?.[0]?.toUpperCase() ?? '?';
+  return (
+    <CircleIcon size={size} background={color} label={name}>
+      <span style={{ fontSize: Math.round(size * 0.46), fontWeight: 700, lineHeight: 1 }}>{initial}</span>
+    </CircleIcon>
+  );
+}
+
 export function CustomMcpIcon({ size = CARD_ICON_SIZE }: { size?: number }) {
   return (
     <CircleIcon size={size} background="#3F3F46">
