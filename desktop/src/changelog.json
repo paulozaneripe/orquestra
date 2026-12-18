@@ -1,5 +1,75 @@
 [
   {
+    "version": "0.1.13",
+    "date": "2026-12-18",
+    "features": [
+      {
+        "pt-BR": "**GitHub como host de código.** Conecte o GitLab, o GitHub ou os dois. Os repositórios se ligam ao host pelo remote, os agentes usam as ferramentas do GitHub e as abas MRs e Alterações mostram os pull requests e o GitHub Actions.",
+        "en": "**GitHub as a code host.** Connect GitLab, GitHub or both. Repositories are linked to their host by the remote, agents use the GitHub tools, and the MRs and Changes tabs show pull requests and GitHub Actions."
+      },
+      {
+        "pt-BR": "**Identidade git por host.** Na etapa do Git, cada host tem a sua aba com nome, e-mail, chave SSH e assinatura GPG próprios. O selo de commits assinados, ao lado do seu nome, diz qual host assina.",
+        "en": "**Git identity per host.** In the Git step, each host has its own tab with its own name, email, SSH key and GPG signing. The signed-commits badge next to your name says which host signs."
+      },
+      {
+        "pt-BR": "**Escolher quem resolve um bloqueio.** Com a execução parada num bloqueio do Desenvolvedor, o **Para:** deixa escolher qualquer agente da fila, inclusive o Publicador, para resolvê-lo com a sua mensagem. Depois, o Desenvolvedor retoma a implementação.",
+        "en": "**Choose who clears a blocker.** When a run stops at a Developer blocker, **To:** lets you pick any agent in the queue, the Publisher included, to clear it with your message. Then the Developer resumes the implementation."
+      },
+      {
+        "pt-BR": "**Remover uma integração.** Com o GitLab e o GitHub conectados, cada um ganha o botão **Remover**: saem o token e a identidade git do host, e o outro continua com os agentes.",
+        "en": "**Remove an integration.** With GitLab and GitHub both connected, each one gets a **Remove** button: the host's token and git identity go away, and the other stays with the agents."
+      },
+      {
+        "pt-BR": "Copie uma mensagem sua junto com os anexos, e copie uma imagem pelo botão direito, no chat e nos anexos do campo.",
+        "en": "Copy one of your messages together with its attachments, and copy an image with a right-click, in the chat and in the input's attachments."
+      },
+      {
+        "pt-BR": "Acompanhar execuções em páginas de 5, 10 ou 20 execuções.",
+        "en": "Run tracking in pages of 5, 10 or 20 runs."
+      }
+    ],
+    "improvements": [
+      {
+        "pt-BR": "A mensagem que você manda enquanto um agente trabalha vai para ele por padrão, com a opção de enviar como um novo pedido do início da fila.",
+        "en": "A message you send while an agent works goes to that agent by default, with the option to send it as a new request from the start of the queue."
+      },
+      {
+        "pt-BR": "O **Para:** inclui o Publicador quando a tarefa espera a publicação, e a mensagem para ele já começa a publicar.",
+        "en": "**To:** includes the Publisher when the task is waiting to be published, and the message to it starts the publication."
+      },
+      {
+        "pt-BR": "As mensagens dos agentes mostram o ícone do LLM antes do nome do modelo, como no chat livre.",
+        "en": "Agent messages show the LLM icon before the model name, as in the free chat."
+      },
+      {
+        "pt-BR": "A etapa do Git segue o padrão das Integrações: o resultado do teste da chave SSH aparece abaixo do campo, cada host mostra **Conectado como**, há o botão Voltar e a assinatura GPG se escolhe entre **Sem assinatura** e **Verified**.",
+        "en": "The Git step follows the Integrations layout: the SSH key test result shows below the field, each host shows **Connected as**, there's a Back button and GPG signing is chosen between **Unsigned** and **Verified**."
+      },
+      {
+        "pt-BR": "A imagem anexada abre sem moldura, com zoom a partir da miniatura. Um clique, na imagem ou fora dela, fecha.",
+        "en": "An attached image opens without a frame, zooming from its thumbnail. One click, on the image or outside it, closes it."
+      },
+      {
+        "pt-BR": "O X que remove um anexo fica no mesmo tom vermelho-claro dos outros botões de remover.",
+        "en": "The X that removes an attachment uses the same light red as the other remove buttons."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "Um repositório incluído ao resolver um bloqueio ganha a cópia isolada antes de o Desenvolvedor retomar.",
+        "en": "A repository added while clearing a blocker gets its isolated copy before the Developer resumes."
+      },
+      {
+        "pt-BR": "Na configuração inicial, **Salvar e continuar** da etapa Você segue para as Integrações, em vez de pular direto para o fim quando as outras etapas já estavam preenchidas.",
+        "en": "In the initial setup, **Save and continue** on the You step goes on to Integrations, instead of jumping straight to the end when the other steps were already filled in."
+      },
+      {
+        "pt-BR": "A lista de chaves GPG não mostra mais nomes revogados ou expirados de uma chave.",
+        "en": "The GPG key list no longer shows a key's revoked or expired names."
+      }
+    ]
+  },
+  {
     "version": "0.1.12",
     "date": "2026-12-15",
     "features": [
