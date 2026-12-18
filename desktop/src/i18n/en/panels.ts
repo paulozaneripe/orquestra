@@ -126,6 +126,7 @@ export const panels: typeof Source = {
       renamed: 'renamed',
     },
     uncommittedBadge: 'uncommitted',
+    allMerged: "This conversation's branches have already been merged: there are no changes to review.",
     binaryFile: 'Binary file: the diff is not shown.',
     fileTooLarge: 'File too large to show.',
     noContentChange: 'No content change (only the name or the permissions).',

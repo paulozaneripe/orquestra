@@ -130,6 +130,7 @@ export const panels = {
       renamed: 'renomeado',
     },
     uncommittedBadge: 'sem commit',
+    allMerged: 'As branches desta conversa já foram mergeadas: não há alterações para revisar.',
     binaryFile: 'Arquivo binário: o diff não é mostrado.',
     fileTooLarge: 'Arquivo grande demais para mostrar.',
     noContentChange: 'Sem mudança de conteúdo (só o nome ou as permissões).',

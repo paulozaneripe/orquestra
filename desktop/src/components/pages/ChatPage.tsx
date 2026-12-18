@@ -363,7 +363,7 @@ export function ChatPage() {
             <MergeRequestsPanel conversationId={railConversationId} entry={mergeRequests} onDraftToChat={draftToPublisher} />
           )}
           {railConversationId && view === 'changes' && (
-            <ChangesPanel conversationId={railConversationId} entry={changes} isRunning={isRunRunning} />
+            <ChangesPanel conversationId={railConversationId} entry={changes} isRunning={isRunRunning} mergeRequests={openMergeRequests} />
           )}
           {railConversationId && view === 'task' && (
             <TaskPanel conversationId={railConversationId} entry={task} onDraftToChat={draftToChat} />

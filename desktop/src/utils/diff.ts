@@ -1,4 +1,5 @@
-import type { ChangedFile, RepositoryChanges } from '../core/types';
+import type { ChangedFile, MergeRequestOverview, RepositoryChanges } from '../core/types';
+import { isBranchMerged } from './mergeRequests';
 
 export type DiffLineKind = 'hunk' | 'added' | 'removed' | 'context' | 'note';
 
@@ -53,6 +54,15 @@ export function changeTotals(files: ChangedFile[]) {
 /** Arquivos sem commit em todos os repositórios: o contador do botão na barra. */
 export const uncommittedCount = (repositories: RepositoryChanges[]) =>
   repositories.reduce((count, repository) => count + changeTotals(repository.files).uncommitted, 0);
+
+/**
+ * Repositórios que a aba Alterações mostra: sai a branch já mergeada, que não tem mais o que revisar, a não ser que a
+ * cópia dela ainda guarde algo sem commit (o trabalho não some da tela).
+ */
+export const reviewableRepositories = (repositories: RepositoryChanges[], mergeRequests: MergeRequestOverview[]) =>
+  repositories.filter(
+    (repository) => !isBranchMerged(mergeRequests, repository.project, repository.branch) || changeTotals(repository.files).uncommitted > 0,
+  );
 
 /** Nome curto do projeto no GitLab (`grupo/sub/app` → `app`), para as pílulas. */
 export const projectShortName = (project: string) => project.split('/').pop() || project;

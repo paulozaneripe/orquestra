@@ -10,14 +10,22 @@ import {
 import { memo, useCallback, useMemo, useState } from 'react';
 
 import { fileChangeBadge, UNCOMMITTED_BADGE_COLOR } from '../../config/changes';
-import type { ChangedFile, RepositoryChanges } from '../../core/types';
+import type { ChangedFile, MergeRequestOverview, RepositoryChanges } from '../../core/types';
 import { useMessages } from '../../i18n';
 import type { ConversationResourceEntry } from '../../stores/conversationResource';
 import { chooseChangesRange, useChangesStore, useChosenChangesRange } from '../../stores/useChangesStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { isWholeBranch } from '../../utils/changesRange';
 import { loadedAtLabel } from '../../utils/dates';
-import { changeTotals, diffLines, projectShortName, splitPath, type DiffLine, type DiffLineKind } from '../../utils/diff';
+import {
+  changeTotals,
+  diffLines,
+  projectShortName,
+  reviewableRepositories,
+  splitPath,
+  type DiffLine,
+  type DiffLineKind,
+} from '../../utils/diff';
 import { ChangesFileTree } from '../molecules/ChangesFileTree';
 import { ChangesRangeBar } from '../molecules/ChangesRangeBar';
 import { ConversationPanelFrame } from '../molecules/ConversationPanelFrame';
@@ -28,15 +36,19 @@ interface ChangesPanelProps {
   entry: ConversationResourceEntry<RepositoryChanges[]>;
   /** Agentes trabalhando na cópia: o diff se atualiza sozinho. */
   isRunning: boolean;
+  /** MRs da conversa (os mesmos da aba MRs): a branch já mergeada sai das abas de repositório. */
+  mergeRequests: MergeRequestOverview[];
 }
 
 /** Aba Alterações: o diff contínuo de cada repositório da conversa, arquivo após arquivo, comparado com a branch base. */
-export function ChangesPanel({ conversationId, entry, isRunning }: ChangesPanelProps) {
+export function ChangesPanel({ conversationId, entry, isRunning, mergeRequests }: ChangesPanelProps) {
   const m = useMessages().panels.changes;
   const load = useChangesStore((s) => s.load);
-  const repositories = entry.result ?? [];
-  const [chosenProject, setChosenProject] = useState<string | null>(null);
-  const repository = repositories.find((r) => r.project === chosenProject) ?? repositories[0];
+  const allRepositories = entry.result ?? [];
+  const repositories = useMemo(() => reviewableRepositories(allRepositories, mergeRequests), [allRepositories, mergeRequests]);
+  const areAllMerged = allRepositories.length > 0 && repositories.length === 0;
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
+  const repository = repositories.find((r) => repositoryKey(r) === chosenKey) ?? repositories[0];
 
   return (
     <ConversationPanelFrame
@@ -53,22 +65,44 @@ export function ChangesPanel({ conversationId, entry, isRunning }: ChangesPanelP
         </Alert>
       )}
       {!entry.result && entry.isLoading && <Loader size="sm" />}
+      {areAllMerged && (
+        <Text size="sm" c="dimmed" data-testid="changes-all-merged">
+          {m.allMerged}
+        </Text>
+      )}
       {repositories.length > 1 && (
         <SegmentedControl
           size="xs"
           radius="xl"
-          value={repository?.project}
-          onChange={setChosenProject}
-          data={repositories.map((r) => ({ value: r.project, label: `${projectShortName(r.project)} · ${r.files.length}` }))}
+          value={repository && repositoryKey(repository)}
+          onChange={setChosenKey}
+          data={repositories.map((r) => ({ value: repositoryKey(r), label: `${repositoryLabel(r, repositories)} · ${r.files.length}` }))}
           data-testid="changes-repositories"
           style={{ alignSelf: 'flex-start' }}
         />
       )}
       {repository && (
-        <RepositoryDiff key={repository.project} conversationId={conversationId} repository={repository} isLoading={entry.isLoading} />
+        <RepositoryDiff
+          key={repositoryKey(repository)}
+          conversationId={conversationId}
+          repository={repository}
+          isLoading={entry.isLoading}
+        />
       )}
     </ConversationPanelFrame>
   );
+}
+
+/** Um repositório da aba é o projeto numa branch: a mesma conversa pode ter passado por mais de uma branch do projeto. */
+const repositoryKey = (repository: RepositoryChanges) => `${repository.project}\n${repository.branch}`;
+
+/**
+ * Nome no seletor: o do projeto ou, quando ele aparece em mais de uma branch, o fim da branch (sem o tipo, como `fix/`),
+ * que é o que as diferencia; o projeto completo e a branch inteira ficam na linha abaixo do seletor.
+ */
+function repositoryLabel(repository: RepositoryChanges, all: RepositoryChanges[]): string {
+  const isRepeated = all.some((other) => other !== repository && other.project === repository.project);
+  return isRepeated ? repository.branch.split('/').pop() || repository.branch : projectShortName(repository.project);
 }
 
 /** Rola o painel até o arquivo (só o painel: `scrollIntoView` rolaria também a janela do app). */
