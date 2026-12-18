@@ -1,5 +1,5 @@
-import { ActionIcon, Badge, Box, Group, Stack, Text, Tooltip } from '@mantine/core';
-import { IconArrowUp, IconClockHour4, IconPaperclip, IconPencil, IconTrash } from '@tabler/icons-react';
+import { ActionIcon, Badge, Box, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
+import { IconArrowUp, IconChevronDown, IconClockHour4, IconListNumbers, IconPaperclip, IconPencil, IconTrash } from '@tabler/icons-react';
 
 import type { QueuedMessagesHold } from '../../config/queuedMessages';
 import { useMessages } from '../../i18n';
@@ -9,13 +9,16 @@ import classes from './QueuedMessageList.module.css';
 interface QueuedMessageListProps {
   messages: QueuedMessage[];
   hold: QueuedMessagesHold | null;
-  onSendNow: (id: string) => void;
+  /** `isNewRequest`: como pedido novo, do início da fila; senão para o agente da vez (interrompido). */
+  onSendNow: (id: string, isNewRequest: boolean) => void;
+  /** Conversa de fila com execução: dá para escolher entre o agente da vez e o pedido novo. */
+  canSendAsNewRequest: boolean;
   onEdit: (id: string) => void;
   onRemove: (id: string) => void;
 }
 
 /** Mensagens escritas enquanto a IA trabalhava, com o motivo de ainda não terem saído e as ações de cada uma. */
-export function QueuedMessageList({ messages, hold, onSendNow, onEdit, onRemove }: QueuedMessageListProps) {
+export function QueuedMessageList({ messages, hold, onSendNow, canSendAsNewRequest, onEdit, onRemove }: QueuedMessageListProps) {
   const m = useMessages().chat.queued;
   if (messages.length === 0) return null;
   const reason = hold === 'decision' || hold === 'interrupted' || hold === 'failed' ? m[hold] : m.waiting;
@@ -59,12 +62,35 @@ export function QueuedMessageList({ messages, hold, onSendNow, onEdit, onRemove 
                   size="sm"
                   aria-label={sendNowLabel}
                   loading={message.isSendNowRequested}
-                  onClick={() => onSendNow(message.id)}
+                  onClick={() => onSendNow(message.id, false)}
                   data-testid="queued-send-now"
                 >
                   <IconArrowUp size={15} />
                 </ActionIcon>
               </Tooltip>
+              {canSendAsNewRequest && !message.isSendNowRequested && (
+                <Menu position="top-end" withinPortal>
+                  <Menu.Target>
+                    <Tooltip label={m.sendNowOptions} withArrow>
+                      <ActionIcon variant="subtle" color="gray" size="sm" aria-label={m.sendNowOptions} data-testid="queued-send-options">
+                        <IconChevronDown size={14} />
+                      </ActionIcon>
+                    </Tooltip>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    <Menu.Item leftSection={<IconArrowUp size={14} />} onClick={() => onSendNow(message.id, false)}>
+                      {m.sendNowToCurrent}
+                    </Menu.Item>
+                    <Menu.Item
+                      leftSection={<IconListNumbers size={14} />}
+                      onClick={() => onSendNow(message.id, true)}
+                      data-testid="queued-send-new-request"
+                    >
+                      {m.sendNowAsNewRequest}
+                    </Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
+              )}
               <Tooltip label={m.edit} withArrow>
                 <ActionIcon
                   variant="subtle"

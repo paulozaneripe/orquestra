@@ -11,6 +11,8 @@ export interface QueuedMessage {
   attachments: DraftAttachment[];
   /** "Enviar agora" pedido: interrompe a resposta em andamento e sai assim que ela parar. */
   isSendNowRequested: boolean;
+  /** Pedida como pedido novo (a fila do início); senão vai como o campo mandaria, para o agente interrompido. */
+  isNewRequest: boolean;
   /** O núcleo recusou o envio: a fila para nela até o usuário mandar de novo, editar ou remover. */
   hasFailed: boolean;
 }
@@ -42,12 +44,20 @@ const patchQueued = (conversationId: string, id: string, patch: Partial<QueuedMe
   update(conversationId, (list) => list.map((message) => (message.id === id ? { ...message, ...patch } : message)));
 
 export function enqueueMessage(conversationId: string, text: string, attachments: DraftAttachment[]) {
-  const message: QueuedMessage = { id: `queued-${++nextQueuedId}`, text, attachments, isSendNowRequested: false, hasFailed: false };
+  const message: QueuedMessage = {
+    id: `queued-${++nextQueuedId}`,
+    text,
+    attachments,
+    isSendNowRequested: false,
+    isNewRequest: false,
+    hasFailed: false,
+  };
   update(conversationId, (list) => [...list, message]);
 }
 
-export const requestSendNow = (conversationId: string, id: string) =>
-  patchQueued(conversationId, id, { isSendNowRequested: true, hasFailed: false });
+/** "Enviar agora": para o agente interrompido (o padrão) ou, com `isNewRequest`, como pedido novo, do início da fila. */
+export const requestSendNow = (conversationId: string, id: string, isNewRequest = false) =>
+  patchQueued(conversationId, id, { isSendNowRequested: true, isNewRequest, hasFailed: false });
 
 export const markQueuedSendFailed = (conversationId: string, id: string) =>
   patchQueued(conversationId, id, { isSendNowRequested: false, hasFailed: true });

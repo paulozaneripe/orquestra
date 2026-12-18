@@ -69,6 +69,21 @@ export function failedAgentId(run: Run, messages: RunMessage[], resumable: strin
   return lastSettledReplyOf(ofRun, agentId)?.status === 'error' ? agentId : null;
 }
 
+/**
+ * Agente interrompido no meio da resposta (parar ou "Enviar agora"), se ele pode continuar dali seguindo a fila: a próxima
+ * mensagem vai para ele, salvo outra escolha (como o pedido novo, do início da fila). Um plano descartado não conta: a
+ * resposta do Planejador terminou.
+ */
+export function interruptedAgentId(run: Run, messages: RunMessage[], resumable: string[]): string | null {
+  const agentId = run.agentIds[run.nextIndex];
+  if (run.status !== 'cancelled' || !agentId || !resumable.includes(agentId)) return null;
+  const lastReply = lastReplyOf(
+    messages.filter((m) => m.runId === run.id),
+    agentId,
+  );
+  return lastReply?.status === 'cancelled' || lastReply?.status === 'streaming' ? agentId : null;
+}
+
 /** Quem está na vez quando a execução parou: o estado dele depende de como ela terminou. */
 function stateAtCurrent(run: Run, ofRun: RunMessage[], agentId: string): Omit<RunAgentProgress, 'agentId'> {
   const t = uiTexts().runs.agentProgress;

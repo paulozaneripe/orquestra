@@ -39,7 +39,7 @@ import { uncommittedCount } from '../../utils/diff';
 import { conversationPipelineSignal } from '../../utils/mergeRequests';
 import { rememberAttachmentObjectUrl } from '../../utils/attachments';
 import { notifyError } from '../../utils/notify';
-import { failedAgentId } from '../../utils/runProgress';
+import { failedAgentId, interruptedAgentId } from '../../utils/runProgress';
 import { ConversationRail } from '../molecules/ConversationRail';
 import { FileDropOverlay } from '../molecules/FileDropOverlay';
 import { QueuedMessageList } from '../molecules/QueuedMessageList';
@@ -118,14 +118,18 @@ export function ChatPage() {
   // Com a execução parada: quem pode receber a mensagem (seguindo a fila ou com volta) e quem falhou (a mensagem vai para
   // ele, salvo outra escolha). Sem escolha nem falha, a mensagem é um pedido novo.
   const recipients = useMemo(() => (run ? messageRecipients(run, agents, publishAgentIds) : []), [run, agents, publishAgentIds]);
-  const failedAgent = run ? failedAgentId(run, messages, recipientAgentIds(run, agents, 'followQueue', publishAgentIds)) : null;
+  const resumable = run ? recipientAgentIds(run, agents, 'followQueue', publishAgentIds) : [];
+  const failedAgent = run ? failedAgentId(run, messages, resumable) : null;
+  // Interrompido (parar ou "Enviar agora"), a mensagem continua com o agente da vez, e não volta ao início da fila.
+  const interruptedAgent = run ? interruptedAgentId(run, messages, resumable) : null;
   // O agente escolhido fica gravado na conversa e vale nas próximas mensagens (se ele ainda pode receber). O pedido novo
   // apaga a escolha e vale para esta execução parada (mesmo com falha, que senão iria para quem falhou).
   const savedChoice = useSettingsStore((s) => (activeConversationId ? s.recipientChoices[activeConversationId] : undefined));
   const [newRequestRunId, setNewRequestRunId] = useState<string | null>(null);
   const isNewRequestChosen = newRequestRunId !== null && run?.id === newRequestRunId;
   const savedEntry = savedChoice && recipients.find((entry) => entry.agentId === savedChoice.agentId);
-  const recipientEntry = isNewRequestChosen ? undefined : (savedEntry ?? recipients.find((entry) => entry.agentId === failedAgent));
+  const stoppedAgent = failedAgent ?? interruptedAgent;
+  const recipientEntry = isNewRequestChosen ? undefined : (savedEntry ?? recipients.find((entry) => entry.agentId === stoppedAgent));
   const recipient = recipientEntry && agents.find((agent) => agent.id === recipientEntry.agentId);
   // Uma falha durante uma mensagem com volta continua voltando.
   const defaultAfter: AfterRecipient = run?.returnPoint ? 'returnToPrevious' : 'followQueue';
@@ -212,7 +216,9 @@ export function ChatPage() {
   const queuedHold = queuedMessagesHold(isStreaming, run?.status, messages.at(-1));
   const sendQueued = async (queued: QueuedMessage) => {
     const infos = queued.attachments.flatMap((attachment) => (attachment.info ? [attachment.info] : []));
-    const isSent = await sendMessage(queued.text, infos, recipient?.id, recipient && after);
+    // Como pedido novo, sem o "Para:": a fila inteira, do início.
+    const target = queued.isNewRequest ? undefined : recipient;
+    const isSent = await sendMessage(queued.text, infos, target?.id, target && after);
     if (isSent) {
       for (const attachment of queued.attachments) {
         if (attachment.info && attachment.previewUrl) rememberAttachmentObjectUrl(attachment.info.id, attachment.previewUrl);
@@ -275,7 +281,8 @@ export function ChatPage() {
         <QueuedMessageList
           messages={queued}
           hold={queuedHold}
-          onSendNow={(id) => requestSendNow(activeConversationId, id)}
+          onSendNow={(id, isNewRequest) => requestSendNow(activeConversationId, id, isNewRequest)}
+          canSendAsNewRequest={Boolean(run)}
           onEdit={editQueued}
           onRemove={(id) => discardQueuedMessage(activeConversationId, id)}
         />
