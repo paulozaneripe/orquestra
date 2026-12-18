@@ -15,7 +15,7 @@ use crate::domain::orchestration::{
     BlockerSignal, PlanSignal, Run, RunKind, RunStatus, StepKind,
 };
 use crate::domain::queue::{blocker_resolver, OrchestrationQueue, QueueFlow};
-use crate::domain::repository::{parse_planned_repositories, BranchChoice, LocalRepository, WorkCopyState};
+use crate::domain::repository::{parse_planned_repositories, BranchChoice, LocalRepository, PlannedRepository, WorkCopyState};
 
 /// Recusa de mandar a mensagem a um agente que não pode atuar ali (`can_receive`).
 fn not_resumable() -> &'static str {
@@ -620,6 +620,7 @@ impl ChatService {
                 // Parar pedido enquanto o plano (ou a resolução de um bloqueio) terminava: a execução não fica esperando o usuário.
                 Turn::Done { .. } if waits_for_user && cancel.is_cancelled() => run.cancel(),
                 Turn::Done { blocker: Some(BlockerSignal::Resolved), .. } if step == StepKind::BlockerResolution => {
+                    self.take_resolution_repositories(conversation_id, &mut run, &agent).await;
                     run.resume_after_blocker(self.developer_index(&run));
                 }
                 Turn::Done { .. } if step == StepKind::BlockerResolution => run.wait_for_blocker_answer(),
@@ -710,6 +711,39 @@ impl ChatService {
                 };
                 self.post_note(conversation_id, Message::agent_note(&planner.id, &run.id, StepKind::Plan, note, None));
                 false
+            }
+        }
+    }
+
+    /// Repositório novo na resolução de um bloqueio (o bloco ```repositories dela, ex.: o escopo ampliado para outro projeto):
+    /// entra na execução e a cópia dele abre antes de o Desenvolvedor retomar. Os que a execução já tem ficam como estão (as
+    /// cópias abertas, com o trabalho feito); só se acrescenta o que falta.
+    async fn take_resolution_repositories(&self, conversation_id: &str, run: &mut Run, resolver: &AgentProfile) {
+        let Some(repositories) = &self.repositories else { return };
+        let Ok(Some(conversation)) = self.repository.get(conversation_id) else { return };
+        let resolution = conversation.messages.iter().rev().find(|message| {
+            message.run_id.as_deref() == Some(run.id.as_str())
+                && message.step == Some(StepKind::BlockerResolution)
+                && message.status == MessageStatus::Complete
+        });
+        let Some(resolution) = resolution else { return };
+        match parse_planned_repositories(&resolution.content) {
+            None => {}
+            Some(Ok(planned)) => {
+                let is_new = |planned: &PlannedRepository| !run.repositories.iter().any(|current| current.project == planned.project);
+                let missing: Vec<_> = planned.into_iter().filter(is_new).collect();
+                run.repositories.extend(repositories.plan_repositories(missing).await);
+            }
+            Some(Err(error)) => {
+                let note = match locale() {
+                    Locale::PtBr => {
+                        format!("Os repositórios da resolução não foram lidos: {error}. O Desenvolvedor segue só com os que a tarefa já tinha.")
+                    }
+                    Locale::En => {
+                        format!("The resolution's repositories could not be read: {error}. The Developer carries on with the task's current ones.")
+                    }
+                };
+                self.post_note(conversation_id, Message::agent_note(&resolver.id, &run.id, StepKind::BlockerResolution, note, None));
             }
         }
     }

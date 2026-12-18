@@ -976,7 +976,10 @@ mod tests {
                 status_detail: None,
                 account: None,
                 requires_account: false,
-                models: ["aprova", "reprova", "muda", "falha", "espera", "planeja", "confere", "bloqueia", "decide", "resolve", "pronto"]
+                models: [
+                    "aprova", "reprova", "muda", "falha", "espera", "planeja", "confere", "bloqueia", "decide", "resolve", "pronto", "amplia",
+                    "precisa",
+                ]
                     .iter().map(|id| ModelInfo::new(id, id)).collect(),
             }
         }
@@ -1031,6 +1034,24 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n");
             let system_prompt = request.system_prompt.as_deref().unwrap_or_default();
+            // Escopo ampliado na resolução: o Desenvolvedor "precisa" da cópia de ana/pessoal; quem resolve "amplia" a tarefa
+            // com o repositório (no plano, só cloud/caixa).
+            let widened = match request.model.as_str() {
+                "amplia" if system_prompt.contains("mandou para você decidir") => Some(
+                    "Inclua ana/pessoal.\n```repositories\n[{\"project\": \"cloud/caixa\", \"branch\": \"feature/CLOUD-1\"}, \
+                     {\"project\": \"ana/pessoal\", \"branch\": \"feature/CLOUD-1\"}]\n```\nBLOQUEIO: RESOLVIDO",
+                ),
+                "amplia" => Some("Plano\n```repositories\n[{\"project\": \"cloud/caixa\", \"branch\": \"feature/CLOUD-1\"}]\n```"),
+                "precisa" if system_prompt.contains("## Bloqueios") && !system_prompt.contains("ana/pessoal:") => {
+                    Some("falta a cópia de ana/pessoal\nBLOQUEIO: ENCONTRADO")
+                }
+                _ => None,
+            };
+            if let Some(text) = widened {
+                sink.push(text);
+                let usage = crate::application::ports::TokenUsage { input_tokens: 10, output_tokens: 5 };
+                return Ok(ChatOutcome { stop_reason: StopReason::EndTurn, content: vec![crate::application::ports::ContentBlock::Text(text.into())], usage });
+            }
             let blocker_reply = match request.model.as_str() {
                 "bloqueia" if system_prompt.contains("## Bloqueios") && !history.contains("siga pela view") => {
                     Some("falta a tabela de fornecedores\nBLOQUEIO: ENCONTRADO")
@@ -1212,6 +1233,42 @@ mod tests {
             [("blockerResolution", "-"), ("implementation", "-"), ("test", "approved"), ("judgeReview", "approved"), ("verdict", "approved")]
         );
         assert!(service.dismiss_blocker(&receipt.conversation_id).await.is_err(), "não há bloqueio esperando");
+    }
+
+    #[tokio::test]
+    async fn a_repository_added_when_resolving_a_blocker_gets_its_copy_before_the_developer_resumes() {
+        use crate::application::repository_service::tests::{FakeWorkspace, Settings};
+        use crate::application::repository_service::RepositoryService;
+        use crate::domain::orchestration::RunStatus;
+
+        let root = std::env::temp_dir().join(format!("orquestra-fila-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let workspace = Arc::new(FakeWorkspace::default());
+        let repositories = Arc::new(RepositoryService::new(Arc::new(Settings::default()), workspace.clone()));
+        repositories.set_roots(&[root.display().to_string()]).await.unwrap();
+        let service = queue_service().with_repositories(repositories);
+        service.agents.set_models("planner", vec![judge("amplia")]).unwrap();
+        service.agents.set_models("developer", vec![judge("precisa")]).unwrap();
+        for id in ["tester", "reviewer"] {
+            service.agents.set_models(id, vec![judge("confere")]).unwrap();
+        }
+
+        let receipt = service.send(queue_command(None, "ajuste o caixa")).unwrap();
+        settled_run(&service, &receipt.conversation_id).await;
+        service.approve_plan(&receipt.conversation_id, &[]).await.unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        let run = conversation.run.clone().unwrap();
+        assert_eq!(run.status, RunStatus::Approved, "{:?}", conversation.messages.last().map(|m| &m.content));
+        let projects: Vec<_> = run.repositories.iter().map(|r| (r.project.as_str(), r.branch.as_str())).collect();
+        assert_eq!(projects, [("cloud/caixa", "feature/CLOUD-1"), ("ana/pessoal", "feature/CLOUD-1")]);
+        let opened: Vec<String> = workspace.opened.lock().unwrap().iter().map(|(repository, _, _)| repository.clone()).collect();
+        assert_eq!(opened.len(), 2, "a cópia nova abriu, e a do caixa não abriu de novo: {opened:?}");
+        assert_eq!(
+            steps(&conversation)[..4],
+            [("plan", "-"), ("implementation", "-"), ("blockerResolution", "-"), ("implementation", "-")],
+            "depois da resolução, o Desenvolvedor retoma já com a cópia nova"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
@@ -1697,6 +1754,25 @@ mod tests {
         let run = settled_run(&service, &receipt.conversation_id).await.run.unwrap();
         assert_eq!((run.kind, run.status), (RunKind::Task, RunStatus::Approved));
 
+        // Parada esperando o Publicar, a mensagem ao Publicador (seguindo a fila) é a publicação, com o pedido dela; com
+        // volta, não (publicar não volta). Numa conversa à parte, para a de cima seguir como estava.
+        let waiting = service.send(queue_command(None, "crie outra função")).unwrap().conversation_id;
+        assert_eq!(settled_run(&service, &waiting).await.run.map(|r| r.status), Some(RunStatus::Approved));
+        let to_publisher = |after: AfterRecipient| {
+            let mut command = queue_command(Some(waiting.clone()), "use o título 'Validação de CPF' no MR");
+            command.resume_agent_id = Some("publisher".into());
+            command.after_recipient = after;
+            command
+        };
+        assert!(matches!(service.send(to_publisher(AfterRecipient::ReturnToPrevious)), Err(AppError::RuleViolated(_))));
+        service.send(to_publisher(AfterRecipient::FollowQueue)).unwrap();
+        let conversation = settled_run(&service, &waiting).await;
+        let published = conversation.run.clone().unwrap();
+        assert_eq!((published.kind, published.status), (RunKind::Delivery, RunStatus::Delivered), "{:?}", steps(&conversation));
+        assert_eq!(steps(&conversation).last().map(|(step, _)| *step), Some("delivery"));
+        let request = conversation.messages.iter().rev().find(|m| m.role == crate::domain::conversation::Role::User).unwrap();
+        assert!(request.content.contains("Validação de CPF"), "o pedido fica na conversa, para o Publicador");
+
         // Automática: do pedido ao MR sem parar.
         service.agents.set_queue_flow("default", flow(PublicationMode::Automatic)).unwrap();
         service.send(queue_command(Some(receipt.conversation_id.clone()), "ajuste o nome")).unwrap();
@@ -1754,25 +1830,6 @@ mod tests {
         assert!(!conversation.messages.iter().any(|m| m.content.contains("A publicação não começou sozinha")));
         assert!(service.deliver(&receipt.conversation_id).is_err());
         let _ = std::fs::remove_dir_all(&root);
-        // Parada esperando o Publicar, a mensagem ao Publicador (seguindo a fila) é a publicação, com o pedido dela; com
-        // volta, não (publicar não volta). Numa conversa à parte, para a de cima seguir como estava.
-        let waiting = service.send(queue_command(None, "crie outra função")).unwrap().conversation_id;
-        assert_eq!(settled_run(&service, &waiting).await.run.map(|r| r.status), Some(RunStatus::Approved));
-        let to_publisher = |after: AfterRecipient| {
-            let mut command = queue_command(Some(waiting.clone()), "use o título 'Validação de CPF' no MR");
-            command.resume_agent_id = Some("publisher".into());
-            command.after_recipient = after;
-            command
-        };
-        assert!(matches!(service.send(to_publisher(AfterRecipient::ReturnToPrevious)), Err(AppError::RuleViolated(_))));
-        service.send(to_publisher(AfterRecipient::FollowQueue)).unwrap();
-        let conversation = settled_run(&service, &waiting).await;
-        let published = conversation.run.clone().unwrap();
-        assert_eq!((published.kind, published.status), (RunKind::Delivery, RunStatus::Delivered), "{:?}", steps(&conversation));
-        assert_eq!(steps(&conversation).last().map(|(step, _)| *step), Some("delivery"));
-        let request = conversation.messages.iter().rev().find(|m| m.role == crate::domain::conversation::Role::User).unwrap();
-        assert!(request.content.contains("Validação de CPF"), "o pedido fica na conversa, para o Publicador");
-
     }
 
     #[tokio::test]

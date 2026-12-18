@@ -436,17 +436,21 @@ fn blocker_resolution_task() -> String {
         Locale::PtBr => format!(
             "O Desenvolvedor encontrou um bloqueio na implementação (a última mensagem dele) e mandou para você decidir. Se dá para \
              resolver com o pedido, o plano, o código e o que o usuário já respondeu, diga ao Desenvolvedor exatamente como seguir \
-             (ajuste o plano no que for preciso) e termine com uma linha exatamente assim: `{prefix} {resolved}`. \
-             Se só o usuário pode decidir, faça perguntas objetivas, cada uma com a opção que você recomenda, e termine com \
-             `{prefix} {ask}`: a execução para até ele responder, e a resposta chega para você. Não implemente: \
-             quem implementa é o Desenvolvedor."
+             (ajuste o plano no que for preciso) e termine com uma linha exatamente assim: `{prefix} {resolved}`. Se a solução \
+             precisa de um repositório que a tarefa ainda não tem, declare antes dessa linha o bloco ```{REPOSITORIES_BLOCK} com os \
+             repositórios da tarefa (os atuais, nas mesmas branches, e o novo): o Orquestra abre a cópia isolada do novo antes de o \
+             Desenvolvedor retomar. Se só o usuário pode decidir, faça perguntas objetivas, cada uma com a opção que você \
+             recomenda, e termine com `{prefix} {ask}`: a execução para até ele responder, e a resposta chega para você. Não \
+             implemente: quem implementa é o Desenvolvedor."
         ),
         Locale::En => format!(
             "The Developer found a blocker in the implementation (their last message) and sent it to you to decide. If it can be \
              resolved with the request, the plan, the code and what the user has already answered, tell the Developer exactly how to \
-             proceed (adjust the plan as needed) and end with a line exactly like this: `{prefix} {resolved}`. If only the user can \
-             decide, ask objective questions, each with the option you recommend, and end with `{prefix} {ask}`: the run stops until \
-             they answer, and the answer comes to you. Don't implement: the Developer is the one who implements."
+             proceed (adjust the plan as needed) and end with a line exactly like this: `{prefix} {resolved}`. If the solution needs \
+             a repository the task doesn't have yet, declare before that line the ```{REPOSITORIES_BLOCK} block with the task's \
+             repositories (the current ones, on the same branches, and the new one): Orquestra opens the new one's isolated copy before \
+             the Developer resumes. If only the user can decide, ask objective questions, each with the option you recommend, and \
+             end with `{prefix} {ask}`: the run stops until they answer, and the answer comes to you. Don't implement: the Developer is the one who implements."
         ),
     }
 }
