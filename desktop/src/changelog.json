@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.1.20",
+    "date": "2026-12-18",
+    "features": [
+      {
+        "pt-BR": "**Localizar na página (Ctrl+F).** Procura no chat, inclusive no que foi dito lá atrás, nas abas da conversa e nos editores do AGENTS.md, sem ligar para maiúsculas e acentos. Enter e Shift+Enter navegam entre as ocorrências e o Esc fecha a busca.",
+        "en": "**Find in page (Ctrl+F).** Searches the chat, including what was said long ago, the conversation tabs and the AGENTS.md editors, ignoring case and accents. Enter and Shift+Enter move between matches and Esc closes the search."
+      },
+      {
+        "pt-BR": "**YouTrack opcional.** A configuração inicial pede só o GitLab ou o GitHub, e o YouTrack pode ser removido nas Configurações. Sem ele, a barra lateral da conversa mostra só Chat, MRs e Alterações.",
+        "en": "**Optional YouTrack.** The initial setup asks only for GitLab or GitHub, and YouTrack can be removed in Settings. Without it, the conversation's side bar shows only Chat, MRs and Changes."
+      }
+    ],
+    "improvements": [
+      {
+        "pt-BR": "Os agentes só citam as integrações conectadas: sem o YouTrack, o Publicador não comenta na tarefa nem avisa que não comentou; sem o GitHub ou o GitLab, eles não aparecem no roteiro.",
+        "en": "Agents mention only the connected integrations: without YouTrack, the Publisher doesn't comment on the task or say it didn't; without GitHub or GitLab, they don't appear in the instructions."
+      },
+      {
+        "pt-BR": "As instruções adicionais dos agentes aceitam até 32.000 caracteres (antes, 4.000).",
+        "en": "Agents' additional instructions accept up to 32,000 characters (previously 4,000)."
+      }
+    ]
+  },
+  {
     "version": "0.1.19",
     "date": "2026-12-18",
     "improvements": [
