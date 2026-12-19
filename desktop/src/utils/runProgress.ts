@@ -106,6 +106,8 @@ function stateAtCurrent(run: Run, ofRun: RunMessage[], agentId: string): Omit<Ru
       return { state: 'pending', result: t.awaitsPlanApproval };
     case 'awaitingBlockerAnswer':
       return { state: 'waiting', result: t.awaitsBlockerAnswer };
+    case 'awaitingStepApproval':
+      return { state: 'waiting', result: t.awaitsResultApproval };
     case 'rejected':
       return { state: 'rejected', result: t.rejectedAtLimit };
     case 'blocked':
@@ -182,6 +184,7 @@ export function runStatusText(run: Run, agents: AgentProfile[], statusLabel: str
   const t = uiTexts().runs.statusText;
   if (run.status === 'running' && current) return t.acting(current.name);
   if (run.status === 'awaitingBlockerAnswer' && current) return t.awaitsYourAnswer(current.name);
+  if (run.status === 'awaitingStepApproval' && current) return t.awaitsYourApproval(current.name);
   return statusLabel;
 }
 

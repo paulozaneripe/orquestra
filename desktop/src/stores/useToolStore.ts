@@ -15,7 +15,8 @@ interface ToolState {
   applyActivity: (activity: ToolActivity) => void;
   /** Chamadas gravadas no histórico, lidas com as mensagens. */
   loadCalls: (calls: ToolActivity[]) => void;
-  resolveApproval: (callId: string, approved: boolean) => Promise<void>;
+  /** `args`: aprovada com os argumentos que o usuário ajustou (a fila revisada no editor). */
+  resolveApproval: (callId: string, approved: boolean, args?: unknown) => Promise<void>;
   loadCatalog: () => Promise<void>;
   /** O núcleo reiniciou: as chamadas em andamento foram encerradas por ele. */
   reset: () => void;
@@ -53,11 +54,11 @@ export const useToolStore = create<ToolState>()((set) => ({
       return { callsByMessage };
     }),
 
-  resolveApproval: async (callId, approved) => {
+  resolveApproval: async (callId, approved, args) => {
     set((s) => ({ resolvingCallIds: [...s.resolvingCallIds, callId] }));
     try {
       // O novo estado da chamada chega por tool.activity (fonte da verdade).
-      await coreClient.resolveToolApproval(callId, approved);
+      await coreClient.resolveToolApproval(callId, approved, args);
     } finally {
       set((s) => ({ resolvingCallIds: s.resolvingCallIds.filter((id) => id !== callId) }));
     }

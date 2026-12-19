@@ -5,8 +5,10 @@ use crate::application::ports::{Binary, ContentBlock, LlmProvider, PromptMessage
 use crate::application::prompt_history::attachment_block;
 use crate::domain::conversation::{Message, MessageStatus, Role};
 use crate::domain::locale::{locale, tr, Locale};
-use crate::domain::orchestration::{blocker_marker, plan_marker, verdict_marker, BlockerMarker, PlanMarker, StepKind, VerdictMarker};
-use crate::domain::queue::PlanApproval;
+use crate::domain::orchestration::{
+    blocker_marker, plan_marker, result_marker, verdict_marker, BlockerMarker, PlanMarker, ResultMarker, StepKind, VerdictMarker,
+};
+use crate::domain::queue::{PlanApproval, ResultApproval};
 use crate::domain::repository::{LocalRepository, RunRepository, WorkCopyState, REPOSITORIES_BLOCK};
 use crate::domain::setup::IntegrationKind;
 
@@ -265,6 +267,8 @@ pub struct StageContext<'a> {
     pub uses_browser: bool,
     /// Quando a fila pede ao usuário a aprovação do plano (muda o que o Planejador escreve no fim).
     pub plan_approval: PlanApproval,
+    /// Quando a fila pede ao usuário a aprovação do resultado deste agente nesta vez (`Never` nas etapas sem essa parada).
+    pub result_approval: ResultApproval,
     /// Na resolução de um bloqueio: o usuário escolheu este agente para resolvê-lo, com a mensagem dele (age no que ela pede).
     pub resolver_chosen_by_user: bool,
     /// Integrações conectadas, na ordem da tela: o roteiro só cita estas (as ferramentas das outras não chegam ao agente).
@@ -538,6 +542,39 @@ fn plan_task(approval: PlanApproval) -> String {
     }
 }
 
+/// O que o agente sabe da parada para o usuário aprovar o resultado dele: com `Always`, que a fila para depois da resposta;
+/// com `WhenInDoubt`, que ela só para com dúvidas, ditas na linha do resultado. Sem a parada, nada.
+fn result_rule(approval: ResultApproval) -> String {
+    let ResultMarker { prefix, ready, doubts } = result_marker();
+    match (approval, locale()) {
+        (ResultApproval::Never, _) => String::new(),
+        (ResultApproval::Always, Locale::PtBr) => "\n\nA fila para depois da sua resposta: o usuário aprova o resultado ou pede \
+             ajuste antes de o próximo agente começar. Se precisar de uma decisão dele, pergunte no fim e diga qual opção você \
+             recomenda: a resposta chega como ajuste e você refaz; se ele aprovar sem responder, vale a recomendada. Não termine \
+             dizendo que vai aguardar: o app mostra ao usuário os botões de aprovar e de ajustar."
+            .to_string(),
+        (ResultApproval::Always, Locale::En) => "\n\nThe queue stops after your reply: the user approves the result or asks for \
+             adjustments before the next agent starts. If you need a decision from them, ask at the end and say which option you \
+             recommend: the answer arrives as an adjustment and you redo it; if they approve without answering, the recommended \
+             option holds. Don't end by saying you will wait: the app shows the user the approve and adjust buttons."
+            .to_string(),
+        (ResultApproval::WhenInDoubt, Locale::PtBr) => format!(
+            "\n\nSem decisões para o usuário, o próximo agente começa em seguida. Se precisar de uma decisão que só o usuário \
+             pode tomar, pergunte no fim e diga qual opção você recomenda: a fila para, a resposta chega como ajuste e você refaz; \
+             se ele aprovar sem responder, vale a recomendada. O que você resolve lendo o pedido ou o código não é pergunta. \
+             Escreva no fim uma linha exatamente assim: `{prefix} {ready}` (sem perguntas ao usuário) ou `{prefix} {doubts}` (com \
+             perguntas); sem essa linha, a fila espera o usuário."
+        ),
+        (ResultApproval::WhenInDoubt, Locale::En) => format!(
+            "\n\nWith no decisions for the user, the next agent starts right away. If you need a decision only the user can \
+             make, ask at the end and say which option you recommend: the queue stops, the answer arrives as an adjustment and you \
+             redo it; if they approve without answering, the recommended option holds. What you can settle by reading the request \
+             or the code is not a question. Write at the end a line exactly like this: `{prefix} {ready}` (no questions for the \
+             user) or `{prefix} {doubts}` (with questions); without that line, the queue waits for the user."
+        ),
+    }
+}
+
 /// Como o Desenvolvedor manda um bloqueio para trás em vez de entregar pela metade (o Testador reprovaria toda volta).
 fn blocker_rule(context: &StageContext) -> String {
     let BlockerMarker { prefix, found, .. } = blocker_marker();
@@ -755,9 +792,10 @@ pub fn stage_brief(context: &StageContext) -> String {
     let task = step_task(context, in_copies);
     let blocker = if context.step == StepKind::Implementation { blocker_rule(context) } else { String::new() };
     let verdict = if context.step.expects_verdict() { verdict_rule(in_copies) } else { String::new() };
-    // Depois do plano ninguém responde perguntas até a execução terminar (só quem resolve um bloqueio pergunta): vale sobre a
-    // instrução geral de perguntar.
-    let no_questions = if matches!(context.step, StepKind::Plan | StepKind::BlockerResolution) {
+    // Depois do plano ninguém responde perguntas até a execução terminar (só quem resolve um bloqueio e quem tem o resultado
+    // aprovado pelo usuário perguntam): vale sobre a instrução geral de perguntar.
+    let result = result_rule(context.result_approval);
+    let no_questions = if matches!(context.step, StepKind::Plan | StepKind::BlockerResolution) || context.result_approval != ResultApproval::Never {
         ""
     } else {
         tr(
@@ -768,7 +806,7 @@ pub fn stage_brief(context: &StageContext) -> String {
         )
     };
     let browser = if context.uses_browser { format!("\n\n{}", browser_testing()) } else { String::new() };
-    format!("{common}\n\n{task}{browser}{blocker}{no_questions}{verdict}")
+    format!("{common}\n\n{task}{browser}{blocker}{no_questions}{result}{verdict}")
 }
 
 /// Quem está respondendo: as respostas dele voltam como turnos do assistente; as dos outros, como texto marcado.
@@ -942,6 +980,7 @@ fn f() {{
             is_after_publication: false,
             uses_browser: false,
             plan_approval: PlanApproval::Always,
+            result_approval: ResultApproval::Never,
             resolver_chosen_by_user: false,
             integrations: &[IntegrationKind::Gitlab, IntegrationKind::Github, IntegrationKind::Youtrack],
         }
@@ -1017,6 +1056,22 @@ fn f() {{
             for text in [&test, &implementation, &resolution, &in_doubt] {
                 assert!(!text.contains("VEREDITO") && !text.contains("BLOQUEIO") && !text.contains("PLANO:") && !text.contains("Você"), "{text}");
             }
+        });
+    }
+
+    #[test]
+    fn the_result_approval_tells_the_agent_whether_the_queue_stops_and_how_to_say_it_has_doubts() {
+        let sequence = ["Desenvolvedor".to_string(), "Testador".to_string()];
+        let brief = |approval| stage_brief(&StageContext { result_approval: approval, ..context(&sequence, 0, StepKind::Implementation) });
+        let never = brief(ResultApproval::Never);
+        assert!(never.contains("não faça perguntas a ele") && !never.contains("RESULTADO:"), "sem parada, como antes");
+        let always = brief(ResultApproval::Always);
+        assert!(always.contains("A fila para depois da sua resposta") && !always.contains("não faça perguntas a ele"));
+        let in_doubt = brief(ResultApproval::WhenInDoubt);
+        assert!(in_doubt.contains("`RESULTADO: PRONTO`") && in_doubt.contains("`RESULTADO: DÚVIDAS`"));
+        with_locale(Locale::En, || {
+            let in_doubt = stage_brief(&StageContext { result_approval: ResultApproval::WhenInDoubt, ..context(&sequence, 0, StepKind::Implementation) });
+            assert!(in_doubt.contains("`RESULT: READY`") && in_doubt.contains("`RESULT: QUESTIONS`") && !in_doubt.contains("RESULTADO"));
         });
     }
 

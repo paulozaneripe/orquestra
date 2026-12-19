@@ -32,11 +32,13 @@ export const runs = {
     delivered: 'Publicada',
     awaitingBlockerAnswer: 'Bloqueio aguardando sua resposta',
     blocked: 'Bloqueada',
+    awaitingStepApproval: 'Resultado aguardando aprovação',
   },
   awaitingPublication: 'Pronta para publicar',
   statusText: {
     acting: (name: string) => `${name} atuando`,
     awaitsYourAnswer: (name: string) => `${name} aguarda sua resposta`,
+    awaitsYourApproval: (name: string) => `${name} aguarda sua aprovação`,
   },
 
   /** O que cada agente fez na execução, por extenso. */
@@ -45,6 +47,7 @@ export const runs = {
     running: 'executando',
     awaitsPlanApproval: 'aguarda a aprovação do plano',
     awaitsBlockerAnswer: 'aguarda sua resposta ao bloqueio',
+    awaitsResultApproval: 'aguarda a aprovação do resultado',
     rejectedAtLimit: 'reprovou no limite de voltas',
     stoppedAtBlocker: 'parou num bloqueio',
     failed: 'falhou',
@@ -76,7 +79,7 @@ export const runs = {
   activityFilters: {
     all: { label: 'Todas', description: 'Todas as conversas de fila.' },
     running: { label: 'Andando', description: 'Um agente está atuando agora.' },
-    waitingForUser: { label: 'Esperando você', description: 'Aprovar o plano, responder a um bloqueio ou publicar.' },
+    waitingForUser: { label: 'Esperando você', description: 'Aprovar o plano ou um resultado, responder a um bloqueio ou publicar.' },
     done: { label: 'Concluídas', description: 'Todos os agentes terminaram (publicada, ou sem nada a publicar).' },
     stopped: { label: 'Paradas', description: 'Reprovadas, bloqueadas, canceladas ou com falha.' },
   },
@@ -206,6 +209,31 @@ export const runs = {
       },
     },
     publicationNote: 'Fora de "Aprovar cada passo", abrir o MR e comentar no YouTrack seguem o modo de permissão da conversa.',
+    resultApprovalLabel: 'Aprovação do resultado',
+    resultApprovalNote:
+      'Vale depois de um veredito aprovado; uma reprovação volta sozinha ao Desenvolvedor. As permissões das ferramentas continuam valendo.',
+    /** Opções de aprovação do resultado de um agente: o nome e a frase de apoio. */
+    resultApproval: {
+      never: { label: 'Nunca solicitar', description: 'O próximo agente começa sem esperar você' },
+      whenInDoubt: {
+        label: 'Solicitar se houver dúvidas',
+        description: 'Sem dúvidas, o próximo agente começa sozinho; com dúvida, a fila espera a sua resposta',
+      },
+      always: { label: 'Sempre solicitar', description: 'A fila espera você depois de cada resultado' },
+    },
+    /** A regra do agente, curta, na linha dele no editor. */
+    resultApprovalShort: { never: 'aprovação: nunca', whenInDoubt: 'aprovação: com dúvidas', always: 'aprovação: sempre' },
+    resultApprovalToggle: (name: string) => `Aprovação do resultado de ${name}`,
+  },
+
+  /** Cartão da decisão sobre um resultado que a fila espera, logo abaixo dele na conversa. */
+  stepDecision: {
+    title: 'Aguardando sua decisão',
+    hint: (name: string) => `o resultado de ${name} só segue com o seu OK.`,
+    questionHint: (name: string) => `${name} tem uma pergunta: responda no cartão acima ou escreva abaixo.`,
+    approve: 'Aprovar resultado',
+    requestAdjustment: 'Solicitar ajuste',
+    end: 'Encerrar execução',
   },
 
   /** LLMs dos agentes: o resumo da fila, os campos do editor e o catálogo. */
@@ -273,7 +301,7 @@ export const runs = {
     newNamePlaceholder: 'Nome da nova fila',
     lockedName: (name: string) => `Fila ${name}`,
     rename: 'Renomear fila',
-    lockedNotice: 'A fila padrão é travada: mudam só a aprovação do plano e a publicação.',
+    lockedNotice: 'A fila padrão é travada: mudam só as paradas (aprovação do plano, dos resultados e a publicação).',
     agentsAndStops: 'Agentes e paradas',
     lockedHint: 'O Publicador só atua ao publicar.',
     hint: 'Arraste para ordenar. O Publicador só atua ao publicar, e quem vem depois dele, só com o MR confirmado.',
@@ -292,6 +320,10 @@ export const runs = {
     moveAria: (name: string) => `Mover ${name}. Arraste ou use as setas.`,
     removeFromQueue: 'Remover da fila',
     removeFromQueueAria: (name: string) => `Remover ${name} da fila`,
+    previewBanner: 'Prévia do Assistente: nada foi criado ainda. Ajuste o que quiser e aprove.',
+    previewAria: (name: string) => `Prévia da fila ${name}`,
+    approveCreation: 'Aprovar criação',
+    previewGone: 'O Assistente não espera mais esta aprovação: a fila não foi criada.',
   },
 
   agentEditor: {

@@ -148,6 +148,14 @@ struct ConversationIdParams {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ApproveStepParams {
+    conversation_id: String,
+    /// A mensagem do resultado que o usuário aprovou (outra, mais nova, é recusada).
+    message_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct TaskCommentTextParams {
     conversation_id: String,
     text: String,
@@ -424,6 +432,9 @@ struct AgentsMdProviderParams {
 struct ResolveApprovalParams {
     call_id: String,
     approved: bool,
+    /// Aprovada com ajustes: os argumentos revisados pelo usuário (só nas ferramentas do app que aceitam).
+    #[serde(default)]
+    arguments: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -677,6 +688,14 @@ impl JsonRpcServer {
                 let p: ConversationIdParams = parse(params)?;
                 to_json(self.chat.discard_plan(&p.conversation_id)?)
             }
+            "orchestration.approveStep" => {
+                let p: ApproveStepParams = parse(params)?;
+                to_json(self.chat.approve_step(&p.conversation_id, &p.message_id)?)
+            }
+            "orchestration.discardStep" => {
+                let p: ConversationIdParams = parse(params)?;
+                to_json(self.chat.discard_step(&p.conversation_id).await?)
+            }
             "orchestration.dismissBlocker" => {
                 let p: ConversationIdParams = parse(params)?;
                 to_json(self.chat.dismiss_blocker(&p.conversation_id).await?)
@@ -798,7 +817,11 @@ impl JsonRpcServer {
             "tools.catalog" => to_json(self.tools.catalog().await),
             "tools.resolveApproval" => {
                 let p: ResolveApprovalParams = parse(params)?;
-                json!({ "ok": self.tools.resolve_approval(&p.call_id, p.approved) })
+                let ok = match p.arguments.filter(|_| p.approved) {
+                    Some(arguments) => self.tools.approve_with_arguments(&p.call_id, arguments).map_err(AppError::RuleViolated)?,
+                    None => self.tools.resolve_approval(&p.call_id, p.approved),
+                };
+                json!({ "ok": ok })
             }
             "mcpServers.list" => to_json(self.mcp_servers.list().await),
             "mcpServers.save" => to_json(self.mcp_servers.save(parse::<McpServerDraftParams>(params)?.draft).await?),

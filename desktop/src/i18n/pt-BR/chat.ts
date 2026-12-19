@@ -12,6 +12,7 @@ export const chat = {
     placeholder: {
       planApproval: 'Escreva um ajuste no plano (ou aprove acima)',
       blockerAnswer: 'Responda ao bloqueio (ou encerre acima)',
+      stepApproval: 'Escreva um ajuste (ou aprove acima)',
       recipientReturns: (name: string) => `Escreva para ${name}: só ele atua e a fila volta a onde estava`,
       recipientResolves: (name: string) => `Escreva para ${name} o que destrava o bloqueio: depois o Desenvolvedor retoma`,
       recipientFollows: (name: string) => `Escreva para ${name}: a fila segue dele em diante, com o contexto até aqui`,
@@ -180,5 +181,7 @@ export const chat = {
       },
     },
     approvalFailed: 'Falha ao responder a aprovação',
+    reviewInEditor: 'Revisar no editor',
+    openInEditor: 'Abrir no editor',
   },
 };

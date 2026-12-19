@@ -11,10 +11,10 @@ use crate::application::events::{MessageCreated, RunUpdated};
 use crate::application::orchestration_prompt::{orchestration_history, stage_brief, Speaker, StageContext};
 use crate::domain::agent::{AgentCapability, AgentRole};
 use crate::domain::orchestration::{
-    agent_not_in_run, no_blocker_awaiting, no_developer_blocker, no_failed_run, no_plan_awaiting, nothing_to_deliver, run_not_stopped,
-    AfterRecipient, BlockerSignal, PlanSignal, Run, RunKind, RunStatus, StepKind,
+    agent_not_in_run, no_blocker_awaiting, no_developer_blocker, no_failed_run, no_plan_awaiting, no_step_awaiting, nothing_to_deliver,
+    run_not_stopped, AfterRecipient, BlockerSignal, PlanSignal, ResultSignal, Run, RunKind, RunStatus, StepKind,
 };
-use crate::domain::queue::{blocker_resolver, OrchestrationQueue, QueueFlow};
+use crate::domain::queue::{blocker_resolver, OrchestrationQueue, ResultApproval};
 use crate::domain::repository::{parse_planned_repositories, BranchChoice, LocalRepository, PlannedRepository, WorkCopyState};
 
 /// Recusa de mandar a mensagem a um agente que não pode atuar ali (`can_receive`).
@@ -35,8 +35,9 @@ fn removed_agent_name() -> String {
 /// Como terminou a vez de um agente.
 enum Turn {
     /// Concluiu; o veredito vem do Testador e do painel do Revisor, o sinal de bloqueio do Desenvolvedor e de quem resolve,
-    /// e o do plano, do Planejador.
-    Done { verdict: Option<Verdict>, blocker: Option<BlockerSignal>, plan: Option<PlanSignal> },
+    /// e o do plano, do Planejador. `result` diz se o resultado tem dúvidas para o usuário e `message_id` é a mensagem que o
+    /// traz (a resposta, ou a nota do veredito no painel): é ela que o usuário aprova quando a fila para no resultado.
+    Done { verdict: Option<Verdict>, blocker: Option<BlockerSignal>, plan: Option<PlanSignal>, result: ResultSignal, message_id: String },
     Cancelled,
     Failed,
 }
@@ -48,6 +49,21 @@ struct PreparedReply {
     /// De quem são as chamadas de ferramenta da resposta (a conversa, a mensagem e o modo de permissão).
     tools: ToolSessionContext,
     step: StepKind,
+}
+
+/// Etapas que entregam um resultado que a fila pode parar para o usuário aprovar (`ResultApproval`). As outras têm as
+/// paradas delas (plano, bloqueio, publicação) ou não são de um agente (o veredito do painel).
+fn has_result_stop(step: StepKind) -> bool {
+    matches!(step, StepKind::Implementation | StepKind::Test | StepKind::Contribution | StepKind::JudgeReview | StepKind::JudgeDebate)
+}
+
+/// Aprovação do resultado do agente nesta vez, pelo fluxo guardado na execução. Na mensagem com volta (só ele atua e a
+/// execução volta a onde estava) e nas etapas sem essa parada, a fila não para.
+fn result_approval_of(run: &Run, agent: &AgentProfile, step: StepKind) -> ResultApproval {
+    if !has_result_stop(step) || run.return_point.is_some() {
+        return ResultApproval::Never;
+    }
+    run.flow.result_approval_of(&agent.id, agent.role)
 }
 
 /// Etapa de cada papel (o Revisor tem as suas, por juiz).
@@ -157,6 +173,11 @@ impl ChatService {
                 run.answer_blocker().map_err(AppError::RuleViolated)?;
                 run
             }
+            // Com um resultado esperando aprovação, a mensagem é um ajuste: o agente dele refaz.
+            Some(mut run) if run.status == RunStatus::AwaitingStepApproval => {
+                run.adjust_step().map_err(AppError::RuleViolated)?;
+                run
+            }
             Some(mut run) => {
                 // Sem o Planejador, o ajuste não teria quem refizesse o plano (e a fila seguiria como se aprovado).
                 let planner_index = run
@@ -176,6 +197,8 @@ impl ChatService {
             None => {
                 let mut run = Run::continuing(agents.iter().map(|a| a.id.clone()).collect(), conversation.run.as_ref());
                 run.publishes = queue.as_ref().is_some_and(|queue| self.has_publisher(queue));
+                // As paradas da fila valem como estão agora durante toda a execução (editar a fila vale para a próxima).
+                run.flow = queue.as_ref().map(|queue| queue.flow.clone()).unwrap_or_default();
                 run.blocker_resolver_id = queue.and(blocker_resolver(&agents)).map(|a| a.id.clone());
                 run
             }
@@ -415,12 +438,11 @@ impl ChatService {
     }
 
     /// A tarefa terminou pronta para publicar (`Run::can_deliver`) numa fila que publica sozinha.
-    fn publishes_by_itself(&self, conversation_id: &str, run: &Run) -> bool {
+    fn publishes_by_itself(&self, run: &Run) -> bool {
         if run.kind != RunKind::Task || !run.can_deliver() {
             return false;
         }
-        let Ok(Some(conversation)) = self.repository.get(conversation_id) else { return false };
-        self.flow_of(&conversation).publication.starts_by_itself()
+        run.flow.publication.starts_by_itself()
     }
 
     /// Descarta o plano que espera aprovação: a execução termina cancelada e a próxima mensagem começa outra.
@@ -429,6 +451,37 @@ impl ChatService {
         let reservation = self.reserve_stream(conversation_id)?;
         let mut run = self.run_awaiting_plan(conversation_id)?;
         run.discard_plan().map_err(AppError::RuleViolated)?;
+        let is_saved = self.persist_run(conversation_id, &run)?;
+        drop(reservation);
+        if is_saved {
+            self.publish_run(conversation_id, &run);
+        }
+        Ok(run)
+    }
+
+    /// Resultado aprovado pelo usuário (a mensagem `message_id`, que tem de ser a que a fila espera): a execução segue do
+    /// agente seguinte.
+    pub fn approve_step(&self, conversation_id: &str, message_id: &str) -> Result<Run, AppError> {
+        let reservation = self.reserve_stream(conversation_id)?;
+        let mut run = self.run_with_status(conversation_id, RunStatus::AwaitingStepApproval, no_step_awaiting())?;
+        run.approve_step(message_id).map_err(AppError::RuleViolated)?;
+        // Quem vem depois pode ter perdido o LLM enquanto o resultado esperava (depois do último, a execução só termina).
+        let remaining = &run.agent_ids[run.next_index.min(run.agent_ids.len())..];
+        if !remaining.is_empty() {
+            self.ready_agents(remaining)?;
+        }
+        self.save_run(conversation_id, &run)?;
+        self.spawn_run(reservation, run.clone());
+        Ok(run)
+    }
+
+    /// Encerra a execução parada à espera da aprovação de um resultado: termina cancelada, as cópias sem alterações saem e
+    /// a próxima mensagem começa outra.
+    pub async fn discard_step(&self, conversation_id: &str) -> Result<Run, AppError> {
+        let reservation = self.reserve_stream(conversation_id)?;
+        let mut run = self.run_with_status(conversation_id, RunStatus::AwaitingStepApproval, no_step_awaiting())?;
+        run.discard_step().map_err(AppError::RuleViolated)?;
+        self.close_work_copies(&mut run).await;
         let is_saved = self.persist_run(conversation_id, &run)?;
         drop(reservation);
         if is_saved {
@@ -478,11 +531,6 @@ impl ChatService {
                     .into(),
                 )
             })
-    }
-
-    /// Onde a fila da conversa para e espera o usuário. Sem a fila (excluída), os padrões: pedir a aprovação e esperar o botão.
-    fn flow_of(&self, conversation: &Conversation) -> QueueFlow {
-        self.queue_of(conversation).map(|queue| queue.flow).unwrap_or_default()
     }
 
     /// Quem atua num pedido: os agentes da fila antes do Publicador (ele e quem vem depois só atuam na publicação).
@@ -545,7 +593,7 @@ impl ChatService {
             let starts_publication = matches!(saved, Ok(true))
                 && !returns_to_previous
                 && !reservation.cancel.is_cancelled()
-                && service.publishes_by_itself(&conversation_id, &run);
+                && service.publishes_by_itself(&run);
             if starts_publication {
                 // A conversa continua reservada: nenhuma outra mensagem entra entre a aprovação e a publicação. Se a
                 // publicação não começar (o Publicador sem LLM, por exemplo), a reserva sai, o motivo vai numa nota e o
@@ -673,7 +721,7 @@ impl ChatService {
                     let has_readable_repositories = self.take_planned_repositories(conversation_id, &mut run, &agent).await;
                     run.wait_for_plan_approval();
                     let signal = plan.unwrap_or(PlanSignal::Doubts);
-                    if has_readable_repositories && self.flow_of(&conversation).plan_approval.approves_by_itself(signal) {
+                    if has_readable_repositories && run.flow.plan_approval.approves_by_itself(signal) {
                         self.approve_plan_by_queue(conversation_id, &mut run, &agent).await;
                     }
                 }
@@ -682,6 +730,15 @@ impl ChatService {
                 }
                 // Quem vem depois do Publicador só atua com a publicação confirmada no GitLab.
                 Turn::Done { .. } if step == StepKind::Delivery => self.confirm_publication(conversation_id, &mut run, &agent).await,
+                // A fila para para o usuário aprovar o resultado (do Testador e do Revisor, só aprovado: a reprovação volta
+                // ao Desenvolvedor acima). Parar pedido enquanto ele terminava: a execução não fica esperando.
+                Turn::Done { result, message_id, .. } if !result_approval_of(&run, &agent, step).approves_by_itself(result) => {
+                    if cancel.is_cancelled() {
+                        run.cancel();
+                    } else {
+                        run.wait_for_step_approval(&agent.id, &message_id);
+                    }
+                }
                 Turn::Done { .. } => run.advance(),
             }
             if run.status != RunStatus::Running {
@@ -900,10 +957,14 @@ impl ChatService {
                 Err(turn) => return turn,
             };
         }
-        let verdict = Verdict::of_panel(&votes);
-        let note = self.panel_note(&judges, &votes, verdict);
-        self.post_note(&conversation.id, Message::agent_note(&agent.id, &run.id, StepKind::Verdict, note, Some(verdict)));
-        Turn::Done { verdict: Some(verdict), blocker: None, plan: None }
+        let (verdicts, results): (Vec<Verdict>, Vec<ResultSignal>) = votes.into_iter().unzip();
+        let verdict = Verdict::of_panel(&verdicts);
+        let note = self.panel_note(&judges, &verdicts, verdict);
+        let note = Message::agent_note(&agent.id, &run.id, StepKind::Verdict, note, Some(verdict));
+        let message_id = note.id.clone();
+        self.post_note(&conversation.id, note);
+        // O painel tem dúvidas se algum juiz tiver (na última rodada).
+        Turn::Done { verdict: Some(verdict), blocker: None, plan: None, result: ResultSignal::of_all(results), message_id }
     }
 
     /// Uma rodada do painel: todos os juízes respondem ao mesmo tempo. Devolve o voto de cada um, na ordem dos juízes.
@@ -915,7 +976,7 @@ impl ChatService {
         judges: &[ModelRef],
         step: StepKind,
         cancel: &CancelSignal,
-    ) -> Result<Vec<Verdict>, Turn> {
+    ) -> Result<Vec<(Verdict, ResultSignal)>, Turn> {
         let mut prepared: Vec<PreparedReply> = Vec::new();
         for judge in judges {
             match self.prepare_reply(conversation, run, agent, judge, step, judges.len()).await {
@@ -977,7 +1038,7 @@ impl ChatService {
         turns
             .into_iter()
             .map(|turn| match turn {
-                Turn::Done { verdict, .. } => Ok(Verdict::or_rejected(verdict)),
+                Turn::Done { verdict, result, .. } => Ok((Verdict::or_rejected(verdict), result)),
                 Turn::Cancelled | Turn::Failed => Err(Turn::Cancelled),
             })
             .collect()
@@ -1024,7 +1085,7 @@ impl ChatService {
         };
         let queue = conversation.queue_id.as_deref().and_then(|id| self.agents.find_queue(id));
         let queue_name = queue.as_ref().map_or_else(|| tr("Fila", "Queue").to_string(), |q| q.name.clone());
-        let flow = queue.map(|q| q.flow).unwrap_or_default();
+        let flow = &run.flow;
         let (mut workspace, local_projects) = self.workspace_for(run, step).await;
         // O teste visual no Chrome vale para o modelo desta resposta (o Testador com Claude), não para os demais.
         workspace.uses_browser = agent.role.capabilities(std::slice::from_ref(model)).contains(&AgentCapability::VisualBrowserTesting);
@@ -1044,6 +1105,7 @@ impl ChatService {
             is_after_publication: run.is_published,
             uses_browser: workspace.uses_browser,
             plan_approval: flow.plan_approval,
+            result_approval: result_approval_of(run, agent, step),
             resolver_chosen_by_user: run.chosen_resolver_id.as_deref() == Some(agent.id.as_str()),
             integrations: &integrations,
         });
@@ -1076,11 +1138,12 @@ impl ChatService {
         let text = sink.take_text();
         let blocker = BlockerSignal::of_step(reply.step, &text);
         let plan = (reply.step == StepKind::Plan).then(|| PlanSignal::parse(&text));
+        let result = ResultSignal::parse(&text);
         let (status, verdict) = self.record_reply(&conversation_id, &message_id, text, outcome, |text| {
             expects_verdict.then(|| Verdict::or_rejected(Verdict::parse(text)))
         });
         match status {
-            MessageStatus::Complete => Turn::Done { verdict, blocker, plan },
+            MessageStatus::Complete => Turn::Done { verdict, blocker, plan, result, message_id },
             MessageStatus::Cancelled => Turn::Cancelled,
             MessageStatus::Error | MessageStatus::Streaming => Turn::Failed,
         }

@@ -99,6 +99,12 @@ impl AgentRole {
         self == AgentRole::Publisher
     }
 
+    /// A fila pode parar para o usuário aprovar o resultado deste agente (`ResultApproval`). O Planejador tem a aprovação do
+    /// plano e o Publicador as paradas da publicação: uma segunda parada para eles duplicaria a decisão.
+    pub fn has_result_approval(self) -> bool {
+        matches!(self, AgentRole::Developer | AgentRole::Tester | AgentRole::Reviewer | AgentRole::Custom)
+    }
+
     /// Etapa do papel numa fila: planejar (1) → desenvolver (2) → verificar (3, Testador e Revisor em qualquer ordem) →
     /// publicar (4). Agentes personalizados não têm etapa e entram em qualquer posição.
     pub fn stage(self) -> Option<u8> {

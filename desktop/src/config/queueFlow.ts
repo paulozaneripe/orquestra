@@ -1,4 +1,4 @@
-import type { PlanApproval, PublicationMode, QueueFlow } from '../core/types';
+import type { AgentRole, PlanApproval, PublicationMode, QueueFlow, ResultApproval } from '../core/types';
 import { messages } from '../i18n';
 
 /** Escolha da fila: o nome e a frase de apoio, nas paradas da linha do tempo do editor. */
@@ -15,6 +15,28 @@ export const PLAN_APPROVAL_ORDER: PlanApproval[] = ['never', 'whenInDoubt', 'alw
 
 /** A aprovação do plano numa frase, para a apresentação da fila na conversa vazia. */
 export const planApprovalSentence = (planApproval: PlanApproval) => messages().runs.queueFlow.planApprovalSentence[planApproval];
+
+/** Opções de aprovação do resultado de um agente, na ordem do editor; nomes e frases em `runs.queueFlow.resultApproval`. */
+export const RESULT_APPROVAL_ORDER: ResultApproval[] = ['never', 'whenInDoubt', 'always'];
+
+/** A fila pode parar para o usuário aprovar o resultado do agente: o Planejador e o Publicador têm as paradas deles (plano e
+ * publicação). Mesma regra de `AgentRole::has_result_approval` no núcleo. */
+export const hasResultApproval = (role: AgentRole) => role === 'developer' || role === 'tester' || role === 'reviewer' || role === 'custom';
+
+/** Aprovação do resultado do agente na fila (sem entrada, `never`). */
+export const resultApprovalOf = (flow: QueueFlow, agentId: string): ResultApproval => flow.stepPolicies?.[agentId] ?? 'never';
+
+/**
+ * Regras de resultado só dos agentes que estão na fila e aceitam a parada, sem as `never` (o padrão): o que o editor envia
+ * ao salvar, para o núcleo não recusar a regra de um agente que saiu da fila.
+ */
+export function stepPoliciesFor(policies: Record<string, ResultApproval> | undefined, agents: { id: string; role: AgentRole }[]) {
+  const kept = agents.flatMap(({ id, role }) => {
+    const approval = policies?.[id];
+    return approval && approval !== 'never' && hasResultApproval(role) ? [[id, approval] as const] : [];
+  });
+  return Object.fromEntries(kept) as Record<string, ResultApproval>;
+}
 
 /** Opções de publicação, na ordem do editor; nomes e frases em `runs.queueFlow`. */
 export const PUBLICATION_ORDER: PublicationMode[] = ['automatic', 'onClick', 'approveEachStep'];

@@ -150,10 +150,11 @@ pub struct ToolSummary {
     pub access: ToolAccess,
 }
 
-/// Resposta do usuário a uma aprovação (ou o fim da resposta antes dela).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Resposta do usuário a uma aprovação (ou o fim da resposta antes dela). Aprovada, pode trazer os argumentos que o
+/// usuário ajustou antes de aprovar (só nas ferramentas do app que aceitam, `AppTool::accepts_edited_arguments`).
+#[derive(Debug, Clone, PartialEq)]
 enum ApprovalAnswer {
-    Approved,
+    Approved(Option<Value>),
     Denied,
     Closed,
     Expired,
@@ -345,9 +346,23 @@ impl ToolHub {
             detail: None,
         };
         let by_mode = PublishingApproval::ByPermissionMode;
-        if let CliVerdict::Refuse(reason) = self.authorize(token, context.permission_mode, by_mode, &activity).await {
-            return ToolOutput::error(reason);
-        }
+        let prepared = match self.authorize_editable(token, context.permission_mode, by_mode, &activity).await {
+            Err(reason) => return ToolOutput::error(reason),
+            Ok(None) => prepared,
+            // O usuário ajustou no editor antes de aprovar (conferido em `approve_with_arguments`): vale o que ele aprovou, e
+            // o histórico mostra a versão dele.
+            Ok(Some(edited)) => match app_tools.prepare(app_tool, edited.clone()) {
+                Ok(edited_call) => {
+                    activity.arguments = edited;
+                    activity.preview = edited_call.preview.clone();
+                    edited_call
+                }
+                Err(reason) => {
+                    self.publish(&activity, ToolCallStatus::Failed, Some(&reason));
+                    return ToolOutput::error(reason);
+                }
+            },
+        };
         let output = app_tools.run(prepared).await;
         activity.detail = output.is_error.then(|| first_text(&output.content));
         let status = if output.is_error { ToolCallStatus::Failed } else { ToolCallStatus::Done };
@@ -417,13 +432,32 @@ impl ToolHub {
     pub fn resolve_approval(&self, call_id: &str, approved: bool) -> bool {
         let Some(pending) = self.approvals.lock().unwrap().remove(call_id) else { return false };
         let (answer, status, detail) = if approved {
-            (ApprovalAnswer::Approved, ToolCallStatus::Running, None)
+            (ApprovalAnswer::Approved(None), ToolCallStatus::Running, None)
         } else {
             (ApprovalAnswer::Denied, ToolCallStatus::Denied, Some(tr("Negada pelo usuário.", "Denied by the user.")))
         };
         self.publish(&pending.activity, status, detail);
         let _ = pending.answer.send(answer);
         true
+    }
+
+    /// Aprovação com os argumentos que o usuário ajustou (a fila revisada no editor antes de criar). Só vale para as
+    /// ferramentas do app que aceitam ajuste, e os argumentos passam pelas mesmas validações antes: recusados, a chamada
+    /// continua esperando, para o usuário corrigir. `Ok(false)` = a chamada não está mais esperando.
+    pub fn approve_with_arguments(&self, call_id: &str, arguments: Value) -> Result<bool, String> {
+        let mut approvals = self.approvals.lock().unwrap();
+        let Some(pending) = approvals.get(call_id) else { return Ok(false) };
+        let tool = AppTool::from_name(&pending.activity.tool).filter(|_| pending.activity.family == ToolFamily::Orquestra);
+        let tool = tool.filter(|tool| tool.accepts_edited_arguments()).ok_or_else(|| {
+            tr("Esta chamada não aceita ajustes: aprove ou negue.", "This call doesn't accept adjustments: approve or deny it.").to_string()
+        })?;
+        let app_tools = self.app_tools.as_ref().ok_or_else(|| tr("Ferramentas do app indisponíveis.", "App tools unavailable.").to_string())?;
+        app_tools.prepare(tool, arguments.clone())?;
+        let pending = approvals.remove(call_id).expect("conferida acima, com a trava");
+        drop(approvals);
+        self.publish(&pending.activity, ToolCallStatus::Running, None);
+        let _ = pending.answer.send(ApprovalAnswer::Approved(Some(arguments)));
+        Ok(true)
     }
 
     /// Ferramentas de cada integração, para a tela de configurações.
@@ -468,20 +502,34 @@ impl ToolHub {
 
     /// Aplica o modo de permissão da conversa e a preferência da publicação à chamada e publica o andamento dela no chat.
     async fn authorize(&self, token: &str, mode: PermissionMode, publishing: PublishingApproval, activity: &ToolActivity) -> CliVerdict {
+        match self.authorize_editable(token, mode, publishing, activity).await {
+            Ok(_) => CliVerdict::Allow,
+            Err(reason) => CliVerdict::Refuse(reason),
+        }
+    }
+
+    /// `authorize` que devolve, liberada, os argumentos que o usuário ajustou ao aprovar (`None`: os do LLM).
+    async fn authorize_editable(
+        &self,
+        token: &str,
+        mode: PermissionMode,
+        publishing: PublishingApproval,
+        activity: &ToolActivity,
+    ) -> Result<Option<Value>, &'static str> {
         match mode.decide(activity.access, publishing) {
             ToolDecision::Allow => {
                 self.publish(activity, ToolCallStatus::Running, None);
-                CliVerdict::Allow
+                Ok(None)
             }
             ToolDecision::Deny => {
                 self.publish(activity, ToolCallStatus::Denied, Some(plan_mode_refusal()));
-                CliVerdict::Refuse(plan_mode_refusal())
+                Err(plan_mode_refusal())
             }
             ToolDecision::Ask => match self.ask_approval(token, activity).await {
-                ApprovalAnswer::Approved => CliVerdict::Allow,
-                ApprovalAnswer::Denied => CliVerdict::Refuse(user_refusal()),
-                ApprovalAnswer::Closed => CliVerdict::Refuse(closed_refusal()),
-                ApprovalAnswer::Expired => CliVerdict::Refuse(expired_refusal()),
+                ApprovalAnswer::Approved(edited) => Ok(edited),
+                ApprovalAnswer::Denied => Err(user_refusal()),
+                ApprovalAnswer::Closed => Err(closed_refusal()),
+                ApprovalAnswer::Expired => Err(expired_refusal()),
             },
         }
     }
@@ -865,6 +913,58 @@ mod tests {
         assert!(!output.is_error, "ignorar permissões cria direto: {output:?}");
         assert_eq!(events.statuses(), [ToolCallStatus::Running, ToolCallStatus::Done]);
         assert!(agents.list_queues().iter().any(|q| q.name == "Layout"));
+    }
+
+    #[tokio::test]
+    async fn the_queue_the_user_adjusted_in_the_editor_is_the_one_created() {
+        use crate::domain::queue::ResultApproval;
+        let (hub, agents, events) = hub_with_app_tools();
+        let session = hub.open_session(free_chat(PermissionMode::Ask));
+        let token = session.endpoint().unwrap().token;
+        let proposed = json!({ "name": "Rápida", "agentIds": ["planner", "developer", "tester"], "stepPolicies": { "developer": "always" } });
+        let call = tokio::spawn({
+            let (hub, token) = (hub.clone(), token.clone());
+            async move { hub.call_tool(&token, "orquestra_create_queue", proposed).await.unwrap() }
+        });
+        let activity = loop {
+            if let Some(activity) = events.0.lock().unwrap().first().cloned() {
+                break activity;
+            }
+            tokio::task::yield_now().await;
+        };
+        assert!(activity.preview.unwrap().content.unwrap().contains("2. Desenvolvedor (aprovação do resultado: sempre)"));
+
+        // Ajuste inválido (regra para o Planejador): recusado, e a chamada continua esperando o usuário corrigir.
+        let invalid = json!({ "name": "Rápida", "agentIds": ["planner", "developer"], "stepPolicies": { "planner": "always" } });
+        assert!(hub.approve_with_arguments(&activity.call_id, invalid).is_err());
+        let edited = json!({ "name": "Rápida", "agentIds": ["planner", "developer", "tester"], "stepPolicies": { "tester": "whenInDoubt" } });
+        assert_eq!(hub.approve_with_arguments(&activity.call_id, edited.clone()), Ok(true));
+        let output = call.await.unwrap();
+        assert!(!output.is_error && first_text(&output.content).contains("3. Testador (aprovação do resultado: só com dúvidas)"), "{output:?}");
+        let queue = agents.list_queues().into_iter().find(|q| q.name == "Rápida").expect("criada");
+        assert_eq!(queue.flow.step_policies, [("tester".to_string(), ResultApproval::WhenInDoubt)].into());
+        assert_eq!(events.0.lock().unwrap().last().map(|a| a.arguments.clone()), Some(edited), "o histórico mostra o que o usuário aprovou");
+        assert_eq!(hub.approve_with_arguments(&activity.call_id, json!({})), Ok(false), "cada aprovação vale uma vez");
+    }
+
+    #[tokio::test]
+    async fn only_the_queue_creation_accepts_adjusted_arguments() {
+        let (hub, _, events) = hub_with_app_tools();
+        let session = hub.open_session(free_chat(PermissionMode::Ask));
+        let token = session.endpoint().unwrap().token;
+        let call = tokio::spawn({
+            let (hub, token) = (hub.clone(), token.clone());
+            async move { hub.call_tool(&token, "orquestra_create_agent", json!({ "name": "Doc", "instructions": "Documenta." })).await.unwrap() }
+        });
+        let call_id = loop {
+            if let Some(activity) = events.0.lock().unwrap().first() {
+                break activity.call_id.clone();
+            }
+            tokio::task::yield_now().await;
+        };
+        assert!(hub.approve_with_arguments(&call_id, json!({ "name": "Outro", "instructions": "x" })).is_err());
+        assert!(hub.resolve_approval(&call_id, false), "continua esperando a resposta");
+        assert!(call.await.unwrap().is_error);
     }
 
     #[tokio::test]

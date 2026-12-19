@@ -25,7 +25,7 @@ use crate::domain::conversation::{
 };
 
 /// Migrações em ordem; a versão aplicada fica em `PRAGMA user_version`. Nunca editar uma já publicada: criar a próxima.
-const MIGRATIONS: &[(&str, &str)] = &[("0001_conversas_mensagens_busca", MIGRATION_0001), ("0002_anexos", MIGRATION_0002), ("0003_esforco_permissao_contexto", MIGRATION_0003), ("0004_orquestracao", MIGRATION_0004), ("0005_repositorios_da_execucao", MIGRATION_0005), ("0006_tipo_da_execucao", MIGRATION_0006), ("0007_bloqueios_da_execucao", MIGRATION_0007), ("0008_publicacao_confirmada", MIGRATION_0008), ("0009_volta_depois_do_agente", MIGRATION_0009), ("0010_fila_que_publica", MIGRATION_0010), ("0011_chamadas_de_ferramenta", MIGRATION_0011), ("0012_servidor_da_chamada", MIGRATION_0012), ("0013_publicacao_anterior_do_pedido", MIGRATION_0013), ("0014_quem_resolve_escolhido", MIGRATION_0014)];
+const MIGRATIONS: &[(&str, &str)] = &[("0001_conversas_mensagens_busca", MIGRATION_0001), ("0002_anexos", MIGRATION_0002), ("0003_esforco_permissao_contexto", MIGRATION_0003), ("0004_orquestracao", MIGRATION_0004), ("0005_repositorios_da_execucao", MIGRATION_0005), ("0006_tipo_da_execucao", MIGRATION_0006), ("0007_bloqueios_da_execucao", MIGRATION_0007), ("0008_publicacao_confirmada", MIGRATION_0008), ("0009_volta_depois_do_agente", MIGRATION_0009), ("0010_fila_que_publica", MIGRATION_0010), ("0011_chamadas_de_ferramenta", MIGRATION_0011), ("0012_servidor_da_chamada", MIGRATION_0012), ("0013_publicacao_anterior_do_pedido", MIGRATION_0013), ("0014_quem_resolve_escolhido", MIGRATION_0014), ("0015_fluxo_e_resultado_aguardando", MIGRATION_0015)];
 
 /// `seq INTEGER PRIMARY KEY` é o rowid estável que o índice FTS usa (um VACUUM não o renumera); `id` é o UUID público.
 /// Datas em microssegundos UTC. A busca usa índices FTS5 de conteúdo externo, mantidos por triggers.
@@ -220,6 +220,13 @@ UPDATE runs SET previous_publication = (
 /// Quem o usuário escolheu para resolver um bloqueio do Desenvolvedor (18/12). Nenhuma execução gravada antes tinha.
 const MIGRATION_0014: &str = r#"
 ALTER TABLE runs ADD COLUMN chosen_resolver_id TEXT;
+"#;
+
+/// Fluxo da fila no início da execução (`QueueFlow`, em JSON) e o resultado que espera a aprovação do usuário
+/// (`AwaitingStep`, em JSON) (19/12). As execuções gravadas antes ficam sem fluxo e leem o padrão.
+const MIGRATION_0015: &str = r#"
+ALTER TABLE runs ADD COLUMN flow TEXT;
+ALTER TABLE runs ADD COLUMN awaiting_step TEXT;
 "#;
 
 /// Marcadores que o `snippet()` do FTS5 põe em volta dos termos encontrados (caracteres de controle, nunca digitados).
@@ -797,18 +804,21 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
         .map(serde_json::to_string)
         .transpose()
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+    let flow = serde_json::to_string(&run.flow).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+    let awaiting_step =
+        run.awaiting_step.as_ref().map(serde_json::to_string).transpose().map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
     connection
         .prepare_cached(
             "INSERT INTO runs (id, conversation_id, status, agent_ids, next_index, developer_returns, max_developer_returns,
                 created_at, updated_at, repositories, kind, blocker_returns, max_blocker_returns, blocker_resolver_id, has_open_blocker,
-                published, return_index, return_status, publishes, previous_publication, chosen_resolver_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
+                published, return_index, return_status, publishes, previous_publication, chosen_resolver_id, flow, awaiting_step)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
              ON CONFLICT (id) DO UPDATE SET status = excluded.status, agent_ids = excluded.agent_ids, next_index = excluded.next_index,
                 developer_returns = excluded.developer_returns, updated_at = excluded.updated_at,
                 repositories = excluded.repositories, blocker_returns = excluded.blocker_returns,
                 has_open_blocker = excluded.has_open_blocker, published = excluded.published,
                 return_index = excluded.return_index, return_status = excluded.return_status,
-                chosen_resolver_id = excluded.chosen_resolver_id",
+                chosen_resolver_id = excluded.chosen_resolver_id, awaiting_step = excluded.awaiting_step",
         )?
         .execute(params![
             run.id,
@@ -832,6 +842,8 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
             run.publishes,
             previous_publication,
             run.chosen_resolver_id,
+            flow,
+            awaiting_step,
         ])?;
     Ok(())
 }
@@ -839,9 +851,9 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
 /// Colunas de uma execução, na ordem que `run_from_row` lê.
 const RUN_COLUMNS: &str = "r.id, r.status, r.agent_ids, r.next_index, r.developer_returns, r.max_developer_returns, r.created_at,
     r.updated_at, r.repositories, r.kind, r.blocker_returns, r.max_blocker_returns, r.blocker_resolver_id, r.has_open_blocker,
-    r.published, r.return_index, r.return_status, r.publishes, r.previous_publication, r.chosen_resolver_id";
+    r.published, r.return_index, r.return_status, r.publishes, r.previous_publication, r.chosen_resolver_id, r.flow, r.awaiting_step";
 /// Quantas colunas `RUN_COLUMNS` tem (as que vêm depois na consulta começam aqui).
-const RUN_COLUMN_COUNT: usize = 20;
+const RUN_COLUMN_COUNT: usize = 22;
 
 /// Execução mais recente da conversa (a que a tela mostra e que uma nova mensagem continua ou substitui).
 fn read_latest_run(connection: &Connection, conversation_id: &str) -> rusqlite::Result<Option<Run>> {
@@ -859,6 +871,8 @@ fn run_from_row(row: &Row, first: usize) -> rusqlite::Result<Run> {
     let return_index: Option<i64> = row.get(column(15))?;
     let return_status = optional_key(row, column(16), RunStatus::from_key)?;
     let previous_publication: Option<String> = row.get(column(18))?;
+    let flow: Option<String> = row.get(column(20))?;
+    let awaiting_step: Option<String> = row.get(column(21))?;
     Ok(Run {
         id: row.get(column(0))?,
         kind: parse_key(row, column(9), RunKind::from_key)?,
@@ -884,6 +898,16 @@ fn run_from_row(row: &Row, first: usize) -> rusqlite::Result<Run> {
             .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(18), Type::Text, e.into()))?,
         repositories: serde_json::from_str(&repositories)
             .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(8), Type::Text, e.into()))?,
+        // Gravada antes de guardar o fluxo: o padrão.
+        flow: flow
+            .map(|json| serde_json::from_str(&json))
+            .transpose()
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(20), Type::Text, e.into()))?
+            .unwrap_or_default(),
+        awaiting_step: awaiting_step
+            .map(|json| serde_json::from_str(&json))
+            .transpose()
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(21), Type::Text, e.into()))?,
         created_at: timestamp(row, column(6))?,
         updated_at: timestamp(row, column(7))?,
     })
@@ -1212,6 +1236,32 @@ mod tests {
         assert!(repository.search("apagar", 10).unwrap().is_empty());
         let orphans: i64 = repository.connection.lock().unwrap().query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0)).unwrap();
         assert_eq!(orphans, 0);
+    }
+
+    #[test]
+    fn a_run_keeps_its_flow_and_the_result_awaiting_approval_across_reopening() {
+        use crate::domain::orchestration::{Run, RunStatus};
+        use crate::domain::queue::{PlanApproval, ResultApproval};
+        let repository = SqliteConversationRepository::open_in_memory();
+        let mut conversation = conversation_with(&["pedido"]);
+        let mut run = Run::new(vec!["developer".into(), "tester".into()]);
+        run.flow.plan_approval = PlanApproval::Never;
+        run.flow.step_policies.insert("developer".into(), ResultApproval::Always);
+        run.wait_for_step_approval("developer", "m1");
+        conversation.run = Some(run.clone());
+        repository.save(&conversation).unwrap();
+        // Esperar o usuário sobrevive a fechar o app: só a execução em andamento vira cancelada.
+        repository.close_interrupted_replies().unwrap();
+
+        let loaded = repository.get(&conversation.id).unwrap().unwrap().run.unwrap();
+        assert_eq!((loaded.status, loaded.awaiting_step.clone(), loaded.flow.clone()), (RunStatus::AwaitingStepApproval, run.awaiting_step, run.flow));
+
+        let mut approved = loaded;
+        approved.approve_step("m1").unwrap();
+        conversation.run = Some(approved);
+        repository.save(&conversation).unwrap();
+        let loaded = repository.get(&conversation.id).unwrap().unwrap().run.unwrap();
+        assert_eq!((loaded.status, loaded.awaiting_step, loaded.next_index), (RunStatus::Running, None, 1));
     }
 
     #[test]

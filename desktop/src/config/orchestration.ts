@@ -25,15 +25,16 @@ export const RUN_STATUS_COLOR: Record<RunStatus, MantineColor> = {
   delivered: 'teal',
   awaitingBlockerAnswer: 'yellow',
   blocked: 'orange',
+  awaitingStepApproval: 'yellow',
 };
 
 /** Situação da execução em texto curto. */
 export const runStatusLabel = (status: RunStatus) => messages().runs.status[status];
 
-/** Parada esperando o usuário (aprovar o plano ou responder ao bloqueio): a mensagem continua a mesma execução, com os
- * agentes dela. Mesma regra de `Run::is_waiting_for_user` no núcleo. */
+/** Parada esperando o usuário (aprovar o plano ou um resultado, ou responder ao bloqueio): a mensagem continua a mesma
+ * execução, com os agentes dela. Mesma regra de `Run::is_waiting_for_user` no núcleo. */
 export const isWaitingForUser = (run: Run | null | undefined) =>
-  run?.status === 'awaitingPlanApproval' || run?.status === 'awaitingBlockerAnswer';
+  run?.status === 'awaitingPlanApproval' || run?.status === 'awaitingBlockerAnswer' || run?.status === 'awaitingStepApproval';
 
 /**
  * Cabe publicar (commit, push, MR e comentário no YouTrack): depois de uma execução aprovada (ou concluída, sem verificação)

@@ -1,12 +1,16 @@
 import { create } from 'zustand';
 
+import type { QueueDraft } from '../core/types';
+
 export type SettingsTab = 'general' | 'agents' | 'appearance' | 'notifications' | 'providers' | 'mcp' | 'git' | 'repositories' | 'about';
 
 /** Editor de agente aberto: criação, ou edição do agente indicado. */
 export type AgentEditorTarget = { mode: 'create' } | { mode: 'edit'; agentId: string };
 
-/** Editor de fila aberto: criação (a partir da fila padrão), ou edição da fila indicada. */
-export type QueueEditorTarget = { mode: 'create' } | { mode: 'edit'; queueId: string };
+/** Editor de fila aberto: criação (a partir da fila padrão), edição da fila indicada, ou a prévia da fila que o chat livre quer criar (`callId` da aprovação dela; aprovar
+ * no editor cria a fila como ficou). */
+export type QueueEditorTarget =
+  { mode: 'create' } | { mode: 'edit'; queueId: string } | { mode: 'preview'; callId: string; draft: QueueDraft };
 
 /** Editor de AGENTS.md aberto: o texto global ou o específico de um provedor. */
 export type AgentsMdEditorTarget = { scope: 'global' } | { scope: 'provider'; providerId: string };

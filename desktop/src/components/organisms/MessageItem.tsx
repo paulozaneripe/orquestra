@@ -5,13 +5,14 @@ import { memo, useMemo } from 'react';
 import { stepLabel, VERDICT_COLOR, verdictLabel } from '../../config/orchestration';
 import type { Message } from '../../core/types';
 import { useMessages } from '../../i18n';
-import { selectIsActiveStreaming, useChatStore } from '../../stores/useChatStore';
+import { selectActiveRun, selectIsActiveStreaming, useChatStore } from '../../stores/useChatStore';
 import { findModelName, useCoreStore } from '../../stores/useCoreStore';
 import { AgentIcon } from '../atoms/AgentIcon';
 import { ProviderIcon } from '../atoms/ProviderIcon';
 import { MarkdownContent } from '../molecules/MarkdownContent';
 import { MessageAttachments } from '../molecules/MessageAttachments';
 import { MessageActions } from '../molecules/MessageActions';
+import { StepDecisionCard } from '../molecules/StepDecisionCard';
 import { ToolCallList } from '../molecules/ToolCallList';
 import { RichBlockContext } from '../molecules/rich/RichBlockContext';
 import { WorkingStatusLine } from '../molecules/WorkingStatusLine';
@@ -74,6 +75,23 @@ function AuthorLine({ message }: { message: Message }) {
   );
 }
 
+/** Bloco de perguntas na resposta (o cartão de opções): a resposta do usuário a ele é o ajuste. */
+const QUESTION_BLOCK = /```question\b/;
+
+/** O resultado desta mensagem espera a aprovação do usuário: o cartão da decisão vem logo abaixo dele. */
+function AwaitingStepDecision({ message }: { message: Message }) {
+  const m = useMessages();
+  const awaitingStep = useChatStore((s) => {
+    const run = selectActiveRun(s);
+    return run?.status === 'awaitingStepApproval' ? run.awaitingStep : null;
+  });
+  const agentName = useCoreStore((s) => s.agents.find((a) => a.id === awaitingStep?.agentId)?.name);
+  if (awaitingStep?.messageId !== message.id) return null;
+  return (
+    <StepDecisionCard messageId={message.id} agentName={agentName ?? m.runs.someAgent} hasQuestion={QUESTION_BLOCK.test(message.content)} />
+  );
+}
+
 function AssistantMessage({ message, isLatest }: { message: Message; isLatest: boolean }) {
   const m = useMessages();
   const sendMessage = useChatStore((s) => s.sendMessage);
@@ -121,6 +139,7 @@ function AssistantMessage({ message, isLatest }: { message: Message; isLatest: b
           <MessageActions content={message.content} />
         </Box>
       )}
+      {message.runId && <AwaitingStepDecision message={message} />}
     </Box>
   );
 }

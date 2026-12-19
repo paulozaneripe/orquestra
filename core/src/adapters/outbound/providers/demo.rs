@@ -8,7 +8,10 @@ use crate::application::ports::{
 use crate::application::orchestration_prompt::{ORCHESTRATION_HEADING, ORCHESTRATION_HEADING_EN, YOUR_TURN, YOUR_TURN_EN};
 use crate::domain::attachment::AttachmentKind;
 use crate::domain::locale::{locale, tr, Locale};
-use crate::domain::orchestration::{blocker_marker, verdict_marker, BlockerMarker, VerdictMarker, BLOCKER_MARKERS, VERDICT_MARKERS};
+use crate::domain::orchestration::{
+    blocker_marker, result_marker, verdict_marker, BlockerMarker, ResultMarker, VerdictMarker, BLOCKER_MARKERS, RESULT_MARKERS,
+    VERDICT_MARKERS,
+};
 use crate::domain::conversation::Role;
 use crate::domain::effort::Effort;
 use crate::domain::provider::{ModelInfo, ProviderInfo, ProviderStatus};
@@ -112,6 +115,10 @@ const DEMO_REJECT_TRIGGER_EN: &str = "always reject";
 /// resposta do usuário (sem o gatilho) resolve e a fila segue.
 pub const DEMO_BLOCKER_TRIGGER: &str = "simule um bloqueio";
 const DEMO_BLOCKER_TRIGGER_EN: &str = "simulate a blocker";
+/// Pedido que, numa fila que pede a linha do resultado, faz o agente da demonstração terminar com uma pergunta ao usuário
+/// (o resultado com dúvidas); a resposta do usuário (sem o gatilho) deixa o resultado pronto.
+pub const DEMO_DOUBT_TRIGGER: &str = "simule uma dúvida";
+const DEMO_DOUBT_TRIGGER_EN: &str = "simulate a doubt";
 /// Pedido que, numa fila, faz o Testador da demonstração falhar como um LLM fora do ar (para ver o "Continuar" e a escolha
 /// do agente que recebe a próxima mensagem); uma mensagem sem o gatilho segue normal.
 pub const DEMO_FAILURE_TRIGGER: &str = "simule uma falha";
@@ -218,6 +225,33 @@ fn requested_verdict_marker(system: &str) -> Option<&'static VerdictMarker> {
     std::iter::once(verdict_marker()).chain(VERDICT_MARKERS.iter()).find(|marker| system.contains(marker.prefix))
 }
 
+/// A linha do resultado que a instrução da etapa pede (a do idioma em uso primeiro).
+fn requested_result_marker(system: &str) -> Option<&'static ResultMarker> {
+    std::iter::once(result_marker()).chain(RESULT_MARKERS.iter()).find(|marker| system.contains(&format!("`{} ", marker.prefix)))
+}
+
+/// Linha do resultado da demonstração, quando a etapa pede: com o gatilho, uma pergunta (bloco question) e a dúvida;
+/// senão, pronto.
+fn demo_result_line(system: &str, simulates_doubt: bool) -> String {
+    let Some(marker) = requested_result_marker(system) else { return String::new() };
+    if !simulates_doubt {
+        return format!("\n\n{} {}", marker.prefix, marker.ready);
+    }
+    let question = match locale() {
+        Locale::PtBr => r#"Dúvida simulada: qual caminho seguir? Recomendo o primeiro.
+
+```question
+[{ "question": "Qual caminho seguir?", "kind": "single", "options": [{ "label": "Manter o nome atual", "description": "Recomendado" }, { "label": "Renomear" }], "allowOther": true }]
+```"#,
+        Locale::En => r#"Simulated doubt: which way should I go? I recommend the first one.
+
+```question
+[{ "question": "Which way should I go?", "kind": "single", "options": [{ "label": "Keep the current name", "description": "Recommended" }, { "label": "Rename" }], "allowOther": true }]
+```"#,
+    };
+    format!("\n\n{question}\n\n{} {}", marker.prefix, marker.doubts)
+}
+
 /// A linha de bloqueio que a instrução da etapa pede (a do idioma em uso primeiro).
 fn requested_blocker_marker(system: &str) -> Option<&'static BlockerMarker> {
     std::iter::once(blocker_marker()).chain(BLOCKER_MARKERS.iter()).find(|marker| system.contains(marker.prefix))
@@ -230,6 +264,7 @@ fn orchestration_reply(request: &ChatRequest, system: &str) -> String {
     let latest_request = latest_user_request(request).map(|text| text.to_lowercase());
     let reject = latest_request.as_deref().is_some_and(|text| mentions(text, &[DEMO_REJECT_TRIGGER, DEMO_REJECT_TRIGGER_EN]));
     let simulates_blocker = latest_request.as_deref().is_some_and(|text| mentions(text, &[DEMO_BLOCKER_TRIGGER, DEMO_BLOCKER_TRIGGER_EN]));
+    let simulates_doubt = latest_request.as_deref().is_some_and(|text| mentions(text, &[DEMO_DOUBT_TRIGGER, DEMO_DOUBT_TRIGGER_EN]));
     let demo_mode = tr("**Modo demonstração**", "**Demo mode**");
     if let Some(reply) = demo_blocker_reply(system, simulates_blocker) {
         return format!("{demo_mode} - {reply}");
@@ -246,16 +281,17 @@ fn orchestration_reply(request: &ChatRequest, system: &str) -> String {
         Some(marker) => format!("\n\n{} {}", marker.prefix, marker.approved),
     };
     let repositories = latest_user_request(request).and_then(|text| demo_repositories_block(system, text)).unwrap_or_default();
+    let result = demo_result_line(system, simulates_doubt);
     match locale() {
         Locale::PtBr => format!(
             "**Modo demonstração** - resposta simulada deste agente na fila{effort}.\n\n\
 Papel: _{role}_\n\n\
-Com um provedor conectado, aqui viria o trabalho real da etapa (plano, código, testes ou avaliação).{repositories}{verdict}"
+Com um provedor conectado, aqui viria o trabalho real da etapa (plano, código, testes ou avaliação).{repositories}{result}{verdict}"
         ),
         Locale::En => format!(
             "**Demo mode** - simulated reply from this agent in the queue{effort}.\n\n\
 Role: _{role}_\n\n\
-With a connected provider, the real work of the step would come here (plan, code, tests or review).{repositories}{verdict}"
+With a connected provider, the real work of the step would come here (plan, code, tests or review).{repositories}{result}{verdict}"
         ),
     }
 }
@@ -597,6 +633,19 @@ mod tests {
         assert!(reply.ends_with("VERDICT: APPROVED"), "{reply}");
         let rejected = with_locale(Locale::En, || compose_reply(&request(Some(&en_tester), "build it and always reject")));
         assert!(rejected.ends_with("VERDICT: REJECTED"), "{rejected}");
+    }
+
+    #[test]
+    fn answers_the_result_line_only_when_the_step_asks_and_simulates_a_doubt() {
+        let developer = format!("Desenvolvedor\n{ORCHESTRATION_HEADING}\nEscreva no fim `RESULTADO: PRONTO` ou `RESULTADO: DÚVIDAS`.");
+        assert!(compose_reply(&request(Some(&developer), "crie a função")).ends_with("RESULTADO: PRONTO"));
+        let doubt = compose_reply(&request(Some(&developer), "crie e simule uma dúvida"));
+        assert!(doubt.contains("```question") && doubt.ends_with("RESULTADO: DÚVIDAS"), "{doubt}");
+        let without = format!("Desenvolvedor\n{ORCHESTRATION_HEADING}\nFaça.");
+        assert!(!compose_reply(&request(Some(&without), "crie e simule uma dúvida")).contains("RESULTADO"));
+        let en = format!("Developer\n{ORCHESTRATION_HEADING_EN}\nWrite `RESULT: READY` or `RESULT: QUESTIONS`.");
+        let reply = with_locale(Locale::En, || compose_reply(&request(Some(&en), "do it and simulate a doubt")));
+        assert!(reply.contains("Which way") && reply.ends_with("RESULT: QUESTIONS"), "{reply}");
     }
 
     #[test]

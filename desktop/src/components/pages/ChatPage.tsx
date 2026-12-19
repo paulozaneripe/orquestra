@@ -1,6 +1,5 @@
 import { Box, Text } from '@mantine/core';
-import { useElementSize } from '@mantine/hooks';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { CHANGES_POLL_MS } from '../../config/changes';
 import { CONVERSATION_VIEW_EMPTY, conversationViews, type ConversationView } from '../../config/conversationRail';
@@ -12,6 +11,7 @@ import { useAttachmentDraft } from '../../hooks/useAttachmentDraft';
 import { useConversationMergeRequests } from '../../hooks/useConversationMergeRequests';
 import { useConversationResource } from '../../hooks/useConversationResource';
 import { actsOnlyOnPublish, resolveQueueAgents, splitAtPublisher, useCurrentQueue } from '../../hooks/useCurrentQueue';
+import { useElementHeight } from '../../hooks/useElementHeight';
 import { useFileDrop } from '../../hooks/useFileDrop';
 import { useQueuedMessageSender } from '../../hooks/useQueuedMessageSender';
 import { useMessages, type Messages } from '../../i18n';
@@ -76,6 +76,7 @@ function composerPlaceholder(
 ): string | undefined {
   if (status === 'awaitingPlanApproval') return texts.planApproval;
   if (status === 'awaitingBlockerAnswer') return texts.blockerAnswer;
+  if (status === 'awaitingStepApproval') return texts.stepApproval;
   if (recipient && after === 'returnToPrevious') return texts.recipientReturns(recipient.name);
   if (recipient && after === 'resolveBlocker') return texts.recipientResolves(recipient.name);
   if (recipient) return texts.recipientFollows(recipient.name);
@@ -86,15 +87,15 @@ export function ChatPage() {
   const m = useMessages();
   const [draft, setDraft] = useState('');
   // Altura do campo flutuante (cresce com a faixa de ações, os anexos e o texto): a conversa reserva esse espaço no fim.
-  const { ref: composerDockRef, height: composerDockHeight } = useElementSize<HTMLDivElement>();
+  const { ref: composerDockRef, height: composerDockHeight, element: composerDock } = useElementHeight<HTMLDivElement>();
   // Do fim do campo de mensagem ao fim da janela (controles e aviso embaixo dele): onde a barra de rolagem do chat termina.
   const composerSlotRef = useRef<HTMLDivElement>(null);
   const [inputBottomInset, setInputBottomInset] = useState(0);
   useLayoutEffect(() => {
-    const dock = composerDockRef.current as HTMLDivElement | null;
     const slot = composerSlotRef.current;
-    if (dock && slot) setInputBottomInset(Math.round(dock.getBoundingClientRect().bottom - slot.getBoundingClientRect().bottom));
-  }, [composerDockHeight, composerDockRef]);
+    if (composerDock && slot)
+      setInputBottomInset(Math.round(composerDock.getBoundingClientRect().bottom - slot.getBoundingClientRect().bottom));
+  }, [composerDockHeight, composerDock]);
   const messages = useChatStore(selectActiveMessages);
   const isStreaming = useChatStore(selectIsActiveStreaming);
   const activeConversationId = useChatStore((s) => s.activeConversationId);
@@ -362,7 +363,7 @@ export function ChatPage() {
               scrollbarBottomInset={inputBottomInset}
               isResponding={isStreaming}
             />
-            <div ref={composerDockRef as RefObject<HTMLDivElement>} className={classes.composerDock}>
+            <div ref={composerDockRef} className={classes.composerDock}>
               <Box px={24} pb={10} maw={828} w="100%" mx="auto" className={classes.composerColumn}>
                 {composer}
                 <Text size="xs" c="dimmed" ta="center" mt={8}>

@@ -1,11 +1,14 @@
 import { Badge, Button, Code, Group, Paper, Stack, Text } from '@mantine/core';
-import { IconFileDiff, IconPencil, IconSearch, IconTerminal2 } from '@tabler/icons-react';
+import { IconFileDiff, IconListDetails, IconPencil, IconSearch, IconTerminal2 } from '@tabler/icons-react';
 import { useEffect, useRef } from 'react';
 
 import { approvalRequest, TOOL_ACCESS, TOOL_CALL_STATUS_COLOR, toolSourceLabel } from '../../config/tools';
-import type { ToolAccess, ToolActivity } from '../../core/types';
+import { DEFAULT_QUEUE_FLOW } from '../../config/queueFlow';
+import type { QueueDraft, ToolAccess, ToolActivity } from '../../core/types';
 import { useMessages } from '../../i18n';
+import { useCoreStore } from '../../stores/useCoreStore';
 import { selectMessageToolCalls, useToolStore } from '../../stores/useToolStore';
+import { useUiStore } from '../../stores/useUiStore';
 import { notifyError } from '../../utils/notify';
 
 const ACCESS_ICON: Record<ToolAccess, typeof IconSearch> = {
@@ -51,11 +54,27 @@ function CallContent({ call }: { call: ToolActivity }) {
   );
 }
 
+/** Criação de fila pelo Assistente (chat livre): a prévia abre no editor, onde o usuário ajusta e aprova. */
+const isQueueCreation = (call: ToolActivity) => call.family === 'orquestra' && call.tool === 'create_queue';
+
+/** A fila que o Assistente pediu, com os padrões do núcleo no que ele não disse (o mesmo de `CreateQueueArgs`). */
+function queueDraftOf(call: ToolActivity): QueueDraft {
+  const args = (call.arguments ?? {}) as Partial<QueueDraft>;
+  return {
+    name: args.name ?? '',
+    agentIds: args.agentIds ?? [],
+    planApproval: args.planApproval ?? DEFAULT_QUEUE_FLOW.planApproval,
+    publication: args.publication ?? DEFAULT_QUEUE_FLOW.publication,
+    stepPolicies: args.stepPolicies ?? {},
+  };
+}
+
 /** Ação esperando o usuário: o que vai acontecer e os botões de aprovar e negar. */
 function ApprovalCard({ call }: { call: ToolActivity }) {
   const m = useMessages();
   const resolveApproval = useToolStore((s) => s.resolveApproval);
   const isResolving = useToolStore((s) => s.resolvingCallIds.includes(call.callId));
+  const openQueueEditor = useUiStore((s) => s.openQueueEditor);
   const answer = (approved: boolean) =>
     void resolveApproval(call.callId, approved).catch((e) => notifyError(m.chat.tools.approvalFailed, e));
   // O agente fica parado esperando: o cartão inteiro (com o diff) entra na tela.
@@ -73,6 +92,17 @@ function ApprovalCard({ call }: { call: ToolActivity }) {
         )}
         <CallContent call={call} />
         <Group gap="xs">
+          {isQueueCreation(call) && (
+            <Button
+              size="xs"
+              leftSection={<IconListDetails size={14} />}
+              disabled={isResolving}
+              onClick={() => openQueueEditor({ mode: 'preview', callId: call.callId, draft: queueDraftOf(call) })}
+              data-testid="tool-review-in-editor"
+            >
+              {m.chat.tools.reviewInEditor}
+            </Button>
+          )}
           <Button size="xs" color="green" loading={isResolving} onClick={() => answer(true)} data-testid="tool-approve">
             {m.common.actions.approve}
           </Button>
@@ -82,6 +112,27 @@ function ApprovalCard({ call }: { call: ToolActivity }) {
         </Group>
       </Stack>
     </Paper>
+  );
+}
+
+/** Fila criada pelo Assistente: abre no editor (a mais recente com o nome que ela recebeu). */
+function OpenCreatedQueue({ call }: { call: ToolActivity }) {
+  const m = useMessages();
+  const name = queueDraftOf(call).name;
+  const queue = useCoreStore((s) => s.queues.filter((q) => q.name === name).at(-1));
+  const openQueueEditor = useUiStore((s) => s.openQueueEditor);
+  if (!queue) return null;
+  return (
+    <Button
+      size="compact-xs"
+      variant="subtle"
+      leftSection={<IconListDetails size={12} />}
+      onClick={() => openQueueEditor({ mode: 'edit', queueId: queue.id })}
+      style={{ flexShrink: 0 }}
+      data-testid="tool-open-queue"
+    >
+      {m.chat.tools.openInEditor}
+    </Button>
   );
 }
 
@@ -98,6 +149,7 @@ function ToolCallRow({ call }: { call: ToolActivity }) {
         <Badge size="xs" variant="light" color={TOOL_CALL_STATUS_COLOR[call.status]} style={{ flexShrink: 0 }}>
           {m.chat.tools.status[call.status]}
         </Badge>
+        {call.status === 'done' && isQueueCreation(call) && <OpenCreatedQueue call={call} />}
       </Group>
       {call.detail && (
         <Text size="xs" c="dimmed" pl={20} lineClamp={2}>

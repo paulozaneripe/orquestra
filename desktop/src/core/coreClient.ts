@@ -166,6 +166,10 @@ export const coreClient = {
   discardPlan: (conversationId: string) => invoke<Run>('orchestration.discardPlan', { conversationId }),
   /** Encerra a execução parada à espera da resposta sobre um bloqueio (termina cancelada). */
   dismissBlocker: (conversationId: string) => invoke<Run>('orchestration.dismissBlocker', { conversationId }),
+  /** Aprova o resultado que a fila espera (`messageId` é a mensagem dele; outra é recusada): a fila segue do agente seguinte. */
+  approveStep: (conversationId: string, messageId: string) => invoke<Run>('orchestration.approveStep', { conversationId, messageId }),
+  /** Encerra a execução parada à espera da aprovação de um resultado (termina cancelada). */
+  discardStep: (conversationId: string) => invoke<Run>('orchestration.discardStep', { conversationId }),
 
   createAgent: (draft: AgentDraft) => invoke<AgentProfile[]>('agents.create', draft),
   updateAgent: (id: string, draft: AgentDraft) => invoke<AgentProfile[]>('agents.update', { id, ...draft }),
@@ -221,8 +225,10 @@ export const coreClient = {
   repositoryOverview: () => invoke<RepositoryOverview>('repositories.overview'),
   rescanRepositories: () => invoke<RepositoryOverview>('repositories.rescan'),
   setRepositoryRoots: (roots: string[]) => invoke<RepositoryOverview>('repositories.setRoots', { roots }),
-  /** Resposta à aprovação de uma ação; `ok` falso = a chamada já não esperava (resposta encerrada). */
-  resolveToolApproval: (callId: string, approved: boolean) => invoke<{ ok: boolean }>('tools.resolveApproval', { callId, approved }),
+  /** Resposta à aprovação de uma ação; `ok` falso = a chamada já não esperava (resposta encerrada). `args`: aprovada com o que o
+   * usuário ajustou (a fila revisada no editor, só em create_queue). */
+  resolveToolApproval: (callId: string, approved: boolean, args?: unknown) =>
+    invoke<{ ok: boolean }>('tools.resolveApproval', { callId, approved, arguments: args }),
 
   getStatus: (): Promise<CoreStatus> => bridge?.getStatus() ?? Promise.resolve('offline'),
   onStatus: (listener: (status: CoreStatus) => void) => bridge?.onStatus(listener) ?? noop,

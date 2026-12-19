@@ -2,6 +2,7 @@
 //! servidores MCP a pedido do usuário. Tudo passa pelas mesmas validações das telas, antes de pedir a aprovação (o
 //! usuário só aprova o que pode ser criado). Criar segue o modo de permissão da conversa, como as demais ações, com o que
 //! vai ser criado no cartão de aprovação.
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -15,7 +16,7 @@ use crate::application::ports::{EventPublisher, ToolDefinition, ToolOutput};
 use crate::domain::agent::{AgentAppearance, AgentDraft, AgentProfile, ModelSource};
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::mcp_server::{McpServerDraft, McpTransport, McpTransportDraft, SecretEntry};
-use crate::domain::queue::{OrchestrationQueue, PlanApproval, PublicationMode, QueueDraft, QueueFlow};
+use crate::domain::queue::{OrchestrationQueue, PlanApproval, PublicationMode, QueueDraft, QueueFlow, ResultApproval};
 use crate::domain::tools::{PreviewFormat, ToolAccess, ToolPreview};
 
 /// Começo do nome das ferramentas (`orquestra_create_queue`); servidores personalizados não podem usá-lo.
@@ -68,6 +69,11 @@ impl AppTool {
         }
     }
 
+    /// O usuário pode ajustar os argumentos antes de aprovar (a fila, revisada no editor).
+    pub fn accepts_edited_arguments(self) -> bool {
+        self == AppTool::CreateQueue
+    }
+
     fn description(self) -> &'static str {
         match self {
             AppTool::ListAgents => tr(
@@ -77,8 +83,10 @@ impl AppTool {
                  or queues, to reuse the ones that already exist.",
             ),
             AppTool::ListQueues => tr(
-                "Lista as filas de orquestração com os agentes na ordem, a aprovação do plano e a publicação.",
-                "Lists the orchestration queues with their agents in order, the plan approval and the publication.",
+                "Lista as filas de orquestração com os agentes na ordem, a aprovação do plano, a publicação e a aprovação do \
+                 resultado de cada agente.",
+                "Lists the orchestration queues with their agents in order, the plan approval, the publication and the result \
+                 approval of each agent.",
             ),
             AppTool::CreateAgent => tr(
                 "Cria um agente personalizado, que pode entrar em filas de orquestração. As instruções são o prompt de sistema \
@@ -91,10 +99,16 @@ impl AppTool {
             AppTool::CreateQueue => tr(
                 "Cria uma fila de orquestração com agentes existentes (ids de list_agents ou de create_agent), na ordem em que \
                  atuam. Regras: Planejador antes do Desenvolvedor, e os dois antes do Testador e do Revisor; agentes \
-                 personalizados entram em qualquer posição; o Assistente não entra em filas. Conforme o modo de permissão, o usuário aprova antes.",
+                 personalizados entram em qualquer posição; o Assistente não entra em filas. Em stepPolicies, diga quais agentes \
+                 param a fila para o usuário aprovar o resultado (o Planejador e o Publicador não: as paradas deles são o plano \
+                 e a publicação). Conforme o modo de permissão, o usuário aprova antes e pode ajustar a fila no editor; a \
+                 resposta traz a fila como foi criada.",
                 "Creates an orchestration queue with existing agents (ids from list_agents or create_agent), in the order they \
                  act. Rules: Planner before Developer, and both before Tester and Reviewer; custom agents go in any position; \
-                 the Assistant does not join queues. Depending on the permission mode, the user approves first.",
+                 the Assistant does not join queues. In stepPolicies, say which agents stop the queue for the user to approve \
+                 their result (not the Planner nor the Publisher: their stops are the plan and publishing). Depending on the \
+                 permission mode, the user approves first and may adjust the queue in the editor; the reply brings the queue as \
+                 it was created.",
             ),
             AppTool::AddMcpServer => tr(
                 "Cadastra um servidor MCP no Orquestra (aparece em Integrações MCP e as ferramentas dele vão a todos os \
@@ -141,6 +155,16 @@ impl AppTool {
                         "enum": ["onClick", "automatic", "approveEachStep"],
                         "description": tr("Como a publicação (commit, push, MR) começa (padrão: onClick).",
                             "How publishing (commit, push, MR) starts (default: onClick)."),
+                    },
+                    "stepPolicies": {
+                        "type": "object",
+                        "additionalProperties": { "type": "string", "enum": ["never", "whenInDoubt", "always"] },
+                        "description": tr(
+                            "Aprovação do resultado por agente, pelo id: always (a fila para depois de cada resultado dele), \
+                             whenInDoubt (para só quando ele tem dúvidas) ou never (segue direto; o padrão de quem não aparece).",
+                            "Result approval per agent, by id: always (the queue stops after each of its results), whenInDoubt \
+                             (stops only when it has doubts) or never (goes straight on; the default for anyone not listed).",
+                        ),
                     },
                 },
                 "required": ["name", "agentIds"],
@@ -199,6 +223,8 @@ struct CreateQueueArgs {
     plan_approval: PlanApproval,
     #[serde(default)]
     publication: PublicationMode,
+    #[serde(default)]
+    step_policies: BTreeMap<String, ResultApproval>,
 }
 
 #[derive(Deserialize)]
@@ -258,10 +284,10 @@ impl AppTools {
             }
             AppTool::CreateQueue => {
                 let args: CreateQueueArgs = serde_json::from_value(arguments).map_err(invalid)?;
-                let flow = QueueFlow { plan_approval: args.plan_approval, publication: args.publication };
+                let flow = QueueFlow { plan_approval: args.plan_approval, publication: args.publication, step_policies: args.step_policies };
                 let draft = QueueDraft { name: args.name, agent_ids: args.agent_ids, flow };
                 let draft = self.agents.validated_queue(draft).map_err(describe)?;
-                let preview = text_preview(&draft.name, self.queue_details(&draft.agent_ids, draft.flow));
+                let preview = text_preview(&draft.name, self.queue_details(&draft.agent_ids, &draft.flow));
                 Ok(PreparedCall { action: Action::CreateQueue(draft), preview: Some(preview) })
             }
             AppTool::AddMcpServer => {
@@ -294,13 +320,15 @@ impl AppTools {
                 Err(error) => ToolOutput::error(describe(error)),
                 Ok(queue) => {
                     self.changed(ConfigurationArea::Queues);
+                    // O usuário pode ter ajustado a fila no editor antes de aprovar: a resposta diz como ela ficou.
+                    let details = self.queue_details(&queue.agent_ids, &queue.flow);
                     ToolOutput::text(match locale() {
                         Locale::PtBr => format!(
-                            "Fila \"{}\" criada (id {}). Ela aparece na barra lateral: clicar nela abre um chat com a fila.",
+                            "Fila \"{}\" criada (id {}). Ela aparece na barra lateral: clicar nela abre um chat com a fila.\n\n{details}",
                             queue.name, queue.id
                         ),
                         Locale::En => format!(
-                            "Queue \"{}\" created (id {}). It shows in the sidebar: clicking it opens a chat with the queue.",
+                            "Queue \"{}\" created (id {}). It shows in the sidebar: clicking it opens a chat with the queue.\n\n{details}",
                             queue.name, queue.id
                         ),
                     })
@@ -330,15 +358,22 @@ impl AppTools {
             "agents": agents,
             "planApproval": queue.flow.plan_approval,
             "publication": queue.flow.publication,
+            "stepPolicies": queue.flow.step_policies,
         })
     }
 
     /// Agentes na ordem e como a fila anda, para o cartão de aprovação.
-    fn queue_details(&self, agent_ids: &[String], flow: QueueFlow) -> String {
+    fn queue_details(&self, agent_ids: &[String], flow: &QueueFlow) -> String {
         let agents: Vec<String> = agent_ids
             .iter()
             .enumerate()
-            .map(|(index, id)| format!("{}. {}", index + 1, self.agents.find(id).map_or_else(|| id.clone(), |a| a.name)))
+            .map(|(index, id)| {
+                let line = format!("{}. {}", index + 1, self.agents.find(id).map_or_else(|| id.clone(), |a| a.name));
+                match flow.step_policies.get(id).filter(|approval| **approval != ResultApproval::Never) {
+                    Some(approval) => format!("{line} ({}: {})", tr("aprovação do resultado", "result approval"), result_approval_label(*approval)),
+                    None => line,
+                }
+            })
             .collect();
         let (plan_label, publication_label) = (tr("Aprovação do plano", "Plan approval"), tr("Publicação", "Publishing"));
         format!(
@@ -457,6 +492,14 @@ fn plan_approval_label(approval: PlanApproval) -> &'static str {
         PlanApproval::Always => tr("sempre", "always"),
         PlanApproval::WhenInDoubt => tr("só com dúvidas", "only with doubts"),
         PlanApproval::Never => tr("nunca", "never"),
+    }
+}
+
+fn result_approval_label(approval: ResultApproval) -> &'static str {
+    match approval {
+        ResultApproval::Always => tr("sempre", "always"),
+        ResultApproval::WhenInDoubt => tr("só com dúvidas", "only with doubts"),
+        ResultApproval::Never => tr("nunca", "never"),
     }
 }
 

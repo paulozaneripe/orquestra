@@ -15,7 +15,7 @@ use crate::domain::agent::{
 };
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::queue::{
-    migrate_legacy_order, validate_agent_ids, validate_sequence, OrchestrationQueue, QueueDraft, QueueFlow,
+    migrate_legacy_order, validate_agent_ids, validate_sequence, validate_step_policies, OrchestrationQueue, QueueDraft, QueueFlow,
     default_queue_name, migrated_queue_name, DEFAULT_QUEUE_ID,
 };
 
@@ -50,7 +50,7 @@ impl AgentState {
             global_model: self.global_model.clone(),
             built_in_instructions: self.built_in_instructions.clone(),
             custom_queues: self.queues.clone(),
-            default_queue_flow: self.default_queue_flow,
+            default_queue_flow: self.default_queue_flow.clone(),
             order: vec![],
         }
     }
@@ -297,7 +297,7 @@ impl AgentService {
     pub fn list_queues(&self) -> Vec<OrchestrationQueue> {
         let state = self.state.lock().unwrap();
         let default_queue =
-            OrchestrationQueue { name: default_queue_name().into(), flow: state.default_queue_flow, ..self.default_queue.clone() };
+            OrchestrationQueue { name: default_queue_name().into(), flow: state.default_queue_flow.clone(), ..self.default_queue.clone() };
         std::iter::once(default_queue).chain(state.queues.iter().cloned()).collect()
     }
 
@@ -343,6 +343,7 @@ impl AgentService {
     /// Onde a fila para e espera o usuário: em qualquer fila, inclusive na padrão (que só muda nisso).
     pub fn set_queue_flow(&self, queue_id: &str, flow: QueueFlow) -> Result<Vec<OrchestrationQueue>, AppError> {
         let queue = self.find_queue(queue_id).ok_or_else(|| queue_not_found(queue_id))?;
+        validate_step_policies(&flow.step_policies, &self.queue_agents(&queue.agent_ids)?).map_err(AppError::RuleViolated)?;
         self.update_state(|state| {
             if queue.is_built_in {
                 state.default_queue_flow = flow;
@@ -381,6 +382,7 @@ impl AgentService {
         let draft = draft.normalized().map_err(AppError::RuleViolated)?;
         let agents = self.queue_agents(&draft.agent_ids)?;
         validate_sequence(&agents).map_err(AppError::RuleViolated)?;
+        validate_step_policies(&draft.flow.step_policies, &agents).map_err(AppError::RuleViolated)?;
         Ok(draft)
     }
 
@@ -603,16 +605,24 @@ mod tests {
 
     #[test]
     fn flow_changes_in_any_queue_and_persists_while_the_default_composition_stays_locked() {
-        use crate::domain::queue::{PlanApproval, PublicationMode};
+        use crate::domain::queue::{PlanApproval, PublicationMode, ResultApproval};
         let repository = Arc::new(InMemoryAgentRepository::default());
         let service = service_with(repository.clone());
         let initial = service.find_queue(DEFAULT_QUEUE_ID).unwrap().flow;
         assert_eq!(initial, QueueFlow::default(), "começa pedindo a aprovação e esperando o botão");
 
-        let quick = QueueFlow { plan_approval: PlanApproval::Never, publication: PublicationMode::Automatic };
-        service.set_queue_flow(DEFAULT_QUEUE_ID, quick).unwrap();
+        let quick = QueueFlow {
+            plan_approval: PlanApproval::Never,
+            publication: PublicationMode::Automatic,
+            step_policies: [("tester".to_string(), ResultApproval::Always)].into(),
+        };
+        service.set_queue_flow(DEFAULT_QUEUE_ID, quick.clone()).unwrap();
         let mut custom = queue("Revisada", &["developer", "reviewer"]);
-        custom.flow = QueueFlow { plan_approval: PlanApproval::WhenInDoubt, publication: PublicationMode::ApproveEachStep };
+        custom.flow = QueueFlow {
+            plan_approval: PlanApproval::WhenInDoubt,
+            publication: PublicationMode::ApproveEachStep,
+            step_policies: [("developer".to_string(), ResultApproval::WhenInDoubt)].into(),
+        };
         let custom_id = service.create_queue(custom.clone()).unwrap().pop().unwrap().id;
 
         let reloaded = service_with(repository);
@@ -622,6 +632,14 @@ mod tests {
         reloaded.set_queue_flow(&custom_id, QueueFlow::default()).unwrap();
         assert_eq!(reloaded.find_queue(&custom_id).unwrap().flow, QueueFlow::default());
         assert!(matches!(reloaded.set_queue_flow("sumiu", quick), Err(AppError::NotFound(_))));
+        // O mesmo agente pode ter outra regra em outra fila; regra de quem não está na fila (ou do Planejador) é recusada.
+        let outside = QueueFlow { step_policies: [("tester".to_string(), ResultApproval::Always)].into(), ..QueueFlow::default() };
+        assert!(matches!(reloaded.set_queue_flow(&custom_id, outside), Err(AppError::RuleViolated(_))));
+        let planner = QueueFlow { step_policies: [("planner".to_string(), ResultApproval::Always)].into(), ..QueueFlow::default() };
+        assert!(matches!(reloaded.set_queue_flow(DEFAULT_QUEUE_ID, planner.clone()), Err(AppError::RuleViolated(_))));
+        let mut with_planner = queue("Com plano", &["planner", "developer"]);
+        with_planner.flow = planner;
+        assert!(matches!(reloaded.create_queue(with_planner), Err(AppError::RuleViolated(_))));
         assert!(reloaded.update_queue(DEFAULT_QUEUE_ID, queue("X", &["developer"])).is_err(), "a composição continua travada");
     }
 

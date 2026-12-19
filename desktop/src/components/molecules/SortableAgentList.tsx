@@ -67,6 +67,8 @@ interface SortableAgentListProps {
   stops?: ListStop[];
   /** Observação curta ao lado do nome (ex.: quem resolve os bloqueios). */
   rowNote?: (agent: AgentProfile) => string | undefined;
+  /** Controle no fim da linha, antes de editar (ex.: a aprovação do resultado do agente, que abre a parada dele). */
+  rowAction?: (agent: AgentProfile) => ReactNode;
 }
 
 interface DragState {
@@ -77,7 +79,16 @@ interface DragState {
 }
 
 /** Lista reordenável (como faixas de uma playlist): arraste pela alça ou use as setas; os vizinhos abrem espaço. */
-export function SortableAgentList({ agents, onReorder, onRemove, onEdit, isLocked = false, stops = [], rowNote }: SortableAgentListProps) {
+export function SortableAgentList({
+  agents,
+  onReorder,
+  onRemove,
+  onEdit,
+  isLocked = false,
+  stops = [],
+  rowNote,
+  rowAction,
+}: SortableAgentListProps) {
   const t = useMessages().runs.queueEditor;
   const listRef = useRef<HTMLDivElement>(null);
   const grabOffset = useRef(0);
@@ -181,6 +192,7 @@ export function SortableAgentList({ agents, onReorder, onRemove, onEdit, isLocke
             <Text size="xs" c="dimmed" truncate="end" style={{ flex: 1 }}>
               {note}
             </Text>
+            {rowAction?.(agent)}
             <Tooltip label={agentEditLabel(agent)} openDelay={300}>
               <ActionIcon
                 variant="subtle"

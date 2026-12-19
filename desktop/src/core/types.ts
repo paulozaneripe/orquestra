@@ -155,10 +155,15 @@ export type PlanApproval = 'never' | 'whenInDoubt' | 'always';
 /** Como a publicação acontece depois da aprovação do trabalho (chaves de `PublicationMode` no núcleo). */
 export type PublicationMode = 'automatic' | 'onClick' | 'approveEachStep';
 
+/** Quando a fila pede ao usuário a aprovação do resultado de um agente (chaves de `ResultApproval` no núcleo). */
+export type ResultApproval = 'never' | 'whenInDoubt' | 'always';
+
 /** Onde a fila para e espera o usuário: a única parte editável da fila padrão. */
 export interface QueueFlow {
   planApproval: PlanApproval;
   publication: PublicationMode;
+  /** Aprovação do resultado por agente (id); sem entrada = `never`. O núcleo omite o campo quando vazio. */
+  stepPolicies?: Record<string, ResultApproval>;
 }
 
 export interface OrchestrationQueue extends QueueFlow {
@@ -286,7 +291,8 @@ export type RunStatus =
   | 'failed'
   | 'delivered'
   | 'awaitingBlockerAnswer'
-  | 'blocked';
+  | 'blocked'
+  | 'awaitingStepApproval';
 /** Para que serve a execução: o pedido pela fila ou a entrega (commit, push e MR). Chaves persistidas: não renomear. */
 export type RunKind = 'task' | 'delivery';
 /** O que a resposta de um agente representa na execução. Chaves persistidas: não renomear. */
@@ -358,8 +364,18 @@ export interface Run {
   publishes: boolean;
   /** No pedido: a publicação confirmada que veio antes dele (espelha `PreviousPublication` no núcleo). */
   previousPublication: PreviousPublication | null;
+  /** Onde a fila para e espera o usuário, como estava no início da execução (editar a fila vale para a próxima). */
+  flow: QueueFlow;
+  /** O resultado que espera a aprovação do usuário (`awaitingStepApproval`); a vez continua no agente dele. */
+  awaitingStep: AwaitingStep | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Resultado que espera a aprovação do usuário: de quem é e a mensagem que o traz (espelha `AwaitingStep` no núcleo). */
+export interface AwaitingStep {
+  agentId: string;
+  messageId: string;
 }
 
 /** Publicação confirmada antes de um pedido: com o pedido parado antes de mudar algo, os agentes dela ainda recebem. */

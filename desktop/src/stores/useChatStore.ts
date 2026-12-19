@@ -75,6 +75,10 @@ interface ChatState {
   discardPlan: () => Promise<void>;
   /** Encerra a execução parada à espera da resposta sobre um bloqueio. */
   dismissBlocker: () => Promise<void>;
+  /** Aprova o resultado (a mensagem `messageId`) que a fila da conversa aberta espera: ela segue do agente seguinte. */
+  approveStep: (messageId: string) => Promise<void>;
+  /** Encerra a execução parada à espera da aprovação de um resultado. */
+  discardStep: () => Promise<void>;
   /** "Continuar" depois de uma falha: o agente que falhou atua de novo. */
   resumeRun: () => Promise<void>;
   /** Commit, push e MR do trabalho aprovado, pelo Desenvolvedor da fila. */
@@ -384,6 +388,8 @@ export const useChatStore = create<ChatState>()((set, get) => {
     approvePlan: (choices) => decideRun((conversationId) => coreClient.approvePlan(conversationId, choices)),
     discardPlan: () => decideRun(coreClient.discardPlan),
     dismissBlocker: () => decideRun(coreClient.dismissBlocker),
+    approveStep: (messageId) => decideRun((conversationId) => coreClient.approveStep(conversationId, messageId)),
+    discardStep: () => decideRun(coreClient.discardStep),
     resumeRun: () => decideRun(coreClient.resumeRun),
     deliver: () => decideRun(coreClient.deliver),
 

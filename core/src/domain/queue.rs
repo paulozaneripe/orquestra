@@ -1,9 +1,11 @@
 //! Filas de orquestração: a sequência de agentes que atua num chat.
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::domain::agent::{AgentProfile, AgentRole, MAX_NAME_LENGTH};
 use crate::domain::locale::{locale, tr, Locale};
-use crate::domain::orchestration::PlanSignal;
+use crate::domain::orchestration::{PlanSignal, ResultSignal};
 use crate::domain::tools::PublishingApproval;
 
 /// Id da fila padrão. Contrato persistido (conversas apontam para ele): não renomear.
@@ -70,14 +72,81 @@ impl PublicationMode {
     }
 }
 
-/// Onde a fila para e espera o usuário. É a única parte editável da fila padrão.
+/// Quando a fila pede ao usuário a aprovação do resultado de um agente que não é o Planejador nem o Publicador
+/// (`AgentRole::has_result_approval`). As chaves são persistidas: não renomear. O padrão é `Never`, o comportamento de
+/// antes desta escolha existir: filas gravadas sem ela andam como andavam.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ResultApproval {
+    /// O próximo agente começa sem esperar o usuário.
+    #[default]
+    Never,
+    /// Segue sozinho se o agente terminar pronto (`ResultSignal::Ready`); com dúvida, espera o usuário.
+    WhenInDoubt,
+    /// A fila para depois de todo resultado do agente.
+    Always,
+}
+
+impl ResultApproval {
+    /// O resultado segue sem esperar o usuário: a fila nunca pede, ou só pede com dúvidas e o agente não tem.
+    pub fn approves_by_itself(self, signal: ResultSignal) -> bool {
+        match self {
+            ResultApproval::Never => true,
+            ResultApproval::WhenInDoubt => signal == ResultSignal::Ready,
+            ResultApproval::Always => false,
+        }
+    }
+}
+
+/// Onde a fila para e espera o usuário. É a única parte editável da fila padrão.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueFlow {
     #[serde(default)]
     pub plan_approval: PlanApproval,
     #[serde(default)]
     pub publication: PublicationMode,
+    /// Aprovação do resultado de cada agente da fila, pelo id dele (único na fila). Agente sem entrada: `Never`.
+    #[serde(default)]
+    pub step_policies: BTreeMap<String, ResultApproval>,
+}
+
+impl QueueFlow {
+    /// Aprovação do resultado do agente nesta fila. O Planejador e o Publicador não têm (as paradas deles são o plano e a
+    /// publicação), mesmo que uma entrada antiga ou escrita à mão diga outra coisa.
+    pub fn result_approval_of(&self, agent_id: &str, role: AgentRole) -> ResultApproval {
+        if !role.has_result_approval() {
+            return ResultApproval::Never;
+        }
+        self.step_policies.get(agent_id).copied().unwrap_or_default()
+    }
+}
+
+/// Cada aprovação de resultado é de um agente da fila que aceita essa parada (`agents` = os agentes da fila, na ordem).
+pub fn validate_step_policies(policies: &BTreeMap<String, ResultApproval>, agents: &[AgentProfile]) -> Result<(), String> {
+    for agent_id in policies.keys() {
+        let Some(agent) = agents.iter().find(|agent| agent.id == *agent_id) else {
+            return Err(match locale() {
+                Locale::PtBr => format!("A aprovação do resultado cita um agente que não está na fila ({agent_id})."),
+                Locale::En => format!("The result approval names an agent that is not in the queue ({agent_id})."),
+            });
+        };
+        if !agent.role.has_result_approval() {
+            return Err(match locale() {
+                Locale::PtBr => format!(
+                    "{} não tem aprovação do resultado: a parada dele é a {}.",
+                    agent.name,
+                    if agent.role == AgentRole::Planner { "aprovação do plano" } else { "publicação" }
+                ),
+                Locale::En => format!(
+                    "{} has no result approval: its stop is {}.",
+                    agent.name,
+                    if agent.role == AgentRole::Planner { "the plan approval" } else { "publishing" }
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,9 +356,18 @@ mod tests {
 
     #[test]
     fn flow_keys_are_stable_and_old_queues_get_the_defaults() {
-        let flow = QueueFlow { plan_approval: PlanApproval::WhenInDoubt, publication: PublicationMode::ApproveEachStep };
-        let json = serde_json::to_value(flow).unwrap();
-        assert_eq!(json, serde_json::json!({ "planApproval": "whenInDoubt", "publication": "approveEachStep" }));
+        let flow = QueueFlow {
+            plan_approval: PlanApproval::WhenInDoubt,
+            publication: PublicationMode::ApproveEachStep,
+            step_policies: BTreeMap::from([("tester".to_string(), ResultApproval::WhenInDoubt)]),
+        };
+        let json = serde_json::to_value(&flow).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "planApproval": "whenInDoubt", "publication": "approveEachStep", "stepPolicies": { "tester": "whenInDoubt" } })
+        );
+        assert_eq!(serde_json::to_value(ResultApproval::Never).unwrap(), "never");
+        assert_eq!(serde_json::to_value(ResultApproval::Always).unwrap(), "always");
         assert_eq!(serde_json::to_value(PlanApproval::Never).unwrap(), "never");
         assert_eq!(serde_json::to_value(PublicationMode::Automatic).unwrap(), "automatic");
         assert_eq!(serde_json::to_value(PublicationMode::OnClick).unwrap(), "onClick");
@@ -297,9 +375,40 @@ mod tests {
 
         let old_json = serde_json::json!({ "id": "q", "name": "Q", "agentIds": ["developer"] });
         let old: OrchestrationQueue = serde_json::from_value(old_json).unwrap();
-        assert_eq!(old.flow, QueueFlow { plan_approval: PlanApproval::Always, publication: PublicationMode::OnClick });
+        assert_eq!(
+            old.flow,
+            QueueFlow { plan_approval: PlanApproval::Always, publication: PublicationMode::OnClick, step_policies: BTreeMap::new() }
+        );
         let saved = serde_json::to_value(OrchestrationQueue { flow, ..old }).unwrap();
         assert_eq!((saved["planApproval"].as_str(), saved["publication"].as_str()), (Some("whenInDoubt"), Some("approveEachStep")));
+        assert_eq!(saved["stepPolicies"]["tester"], "whenInDoubt", "as aprovações de resultado ficam no nível da fila");
+    }
+
+    #[test]
+    fn result_approval_waits_only_when_the_choice_says_so() {
+        assert!(ResultApproval::Never.approves_by_itself(ResultSignal::Doubts));
+        assert!(ResultApproval::WhenInDoubt.approves_by_itself(ResultSignal::Ready));
+        assert!(!ResultApproval::WhenInDoubt.approves_by_itself(ResultSignal::Doubts));
+        assert!(!ResultApproval::Always.approves_by_itself(ResultSignal::Ready));
+        assert_eq!(ResultApproval::default(), ResultApproval::Never, "filas gravadas antes andam como andavam");
+    }
+
+    #[test]
+    fn only_the_agents_of_the_queue_with_a_result_stop_take_a_result_approval() {
+        let agents = agents_by_id(&["planner", "doc", "developer", "tester", "publisher"]);
+        let policies = |entries: &[(&str, ResultApproval)]| entries.iter().map(|(id, a)| (id.to_string(), *a)).collect();
+        assert!(validate_step_policies(&policies(&[("doc", ResultApproval::Always), ("tester", ResultApproval::WhenInDoubt)]), &agents).is_ok());
+        assert_eq!(
+            validate_step_policies(&policies(&[("planner", ResultApproval::Always)]), &agents).unwrap_err(),
+            "Planejador não tem aprovação do resultado: a parada dele é a aprovação do plano."
+        );
+        assert!(validate_step_policies(&policies(&[("publisher", ResultApproval::Always)]), &agents).is_err());
+        assert!(validate_step_policies(&policies(&[("reviewer", ResultApproval::Always)]), &agents).is_err(), "fora da fila");
+
+        let flow = QueueFlow { step_policies: policies(&[("doc", ResultApproval::Always), ("planner", ResultApproval::Always)]), ..QueueFlow::default() };
+        assert_eq!(flow.result_approval_of("doc", AgentRole::Custom), ResultApproval::Always);
+        assert_eq!(flow.result_approval_of("tester", AgentRole::Tester), ResultApproval::Never, "sem entrada, segue direto");
+        assert_eq!(flow.result_approval_of("planner", AgentRole::Planner), ResultApproval::Never, "o plano tem a parada dele");
     }
 
     #[test]

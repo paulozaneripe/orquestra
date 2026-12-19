@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::conversation::new_id;
 use crate::domain::locale::{locale, tr, Locale};
+use crate::domain::queue::QueueFlow;
 use crate::domain::repository::{BranchChoice, RunRepository, WorkCopyState};
 
 /// Quantas vezes uma reprovação (do Testador ou do Revisor) devolve a implementação ao Desenvolvedor.
@@ -35,6 +36,13 @@ pub const PLAN_PREFIX: &str = "PLANO:";
 pub const PLAN_READY_WORD: &str = "PRONTO";
 pub const PLAN_DOUBTS_WORD: &str = "DÚVIDAS";
 
+/// Linha com que um agente diz se o resultado dele tem dúvidas para o usuário, quando a fila só pede a aprovação do
+/// resultado com dúvidas (as instruções e o leitor usam as mesmas palavras). Em português; as em inglês estão em
+/// `RESULT_MARKERS`.
+pub const RESULT_PREFIX: &str = "RESULTADO:";
+pub const RESULT_READY_WORD: &str = "PRONTO";
+pub const RESULT_DOUBTS_WORD: &str = "DÚVIDAS";
+
 /// Palavras da linha de veredito num idioma.
 pub struct VerdictMarker {
     pub prefix: &'static str,
@@ -57,6 +65,13 @@ pub struct PlanMarker {
     pub doubts: &'static str,
 }
 
+/// Palavras da linha do resultado num idioma.
+pub struct ResultMarker {
+    pub prefix: &'static str,
+    pub ready: &'static str,
+    pub doubts: &'static str,
+}
+
 /// As linhas de marcação em cada idioma (português primeiro). As instruções pedem as do idioma em uso; o leitor aceita as
 /// de todos, qualquer que seja o idioma: conversas antigas e modelos que misturam idiomas continuam valendo.
 pub const VERDICT_MARKERS: [VerdictMarker; 2] = [
@@ -70,6 +85,10 @@ pub const BLOCKER_MARKERS: [BlockerMarker; 2] = [
 pub const PLAN_MARKERS: [PlanMarker; 2] = [
     PlanMarker { prefix: PLAN_PREFIX, ready: PLAN_READY_WORD, doubts: PLAN_DOUBTS_WORD },
     PlanMarker { prefix: "PLAN:", ready: "READY", doubts: "QUESTIONS" },
+];
+pub const RESULT_MARKERS: [ResultMarker; 2] = [
+    ResultMarker { prefix: RESULT_PREFIX, ready: RESULT_READY_WORD, doubts: RESULT_DOUBTS_WORD },
+    ResultMarker { prefix: "RESULT:", ready: "READY", doubts: "QUESTIONS" },
 ];
 
 /// Posição do idioma em uso nas listas de marcação.
@@ -93,6 +112,27 @@ pub fn blocker_marker() -> &'static BlockerMarker {
 /// Linha do plano que as instruções pedem, no idioma em uso.
 pub fn plan_marker() -> &'static PlanMarker {
     &PLAN_MARKERS[marker_index()]
+}
+
+/// Linha do resultado que as instruções pedem, no idioma em uso.
+pub fn result_marker() -> &'static ResultMarker {
+    &RESULT_MARKERS[marker_index()]
+}
+
+/// Recusa de aprovar ou encerrar quando a execução não está parada esperando a aprovação de um resultado.
+pub fn no_step_awaiting() -> &'static str {
+    tr(
+        "Não há resultado aguardando a sua aprovação nesta conversa.",
+        "There is no result awaiting your approval in this conversation.",
+    )
+}
+
+/// Recusa de aprovar um resultado que não é o que a execução espera (outro já o substituiu, ou a tela estava atrasada).
+pub fn stale_step_result() -> &'static str {
+    tr(
+        "Este resultado não é mais o que a fila espera: aprove o mais recente.",
+        "This result is no longer the one the queue is waiting on: approve the latest one.",
+    )
 }
 
 /// Recusa de aprovar, descartar ou ajustar quando a execução não está parada no plano.
@@ -175,10 +215,13 @@ pub enum RunStatus {
     AwaitingBlockerAnswer,
     /// O Desenvolvedor ficou bloqueado sem ter a quem mandar o bloqueio (ou passou do limite de bloqueios).
     Blocked,
+    /// Um agente terminou e a fila pede ao usuário a aprovação do resultado dele (`ResultApproval`): aprovar segue a fila,
+    /// uma mensagem pede ajuste (ele refaz) e encerrar cancela.
+    AwaitingStepApproval,
 }
 
 impl RunStatus {
-    pub const ALL: [RunStatus; 10] = [
+    pub const ALL: [RunStatus; 11] = [
         RunStatus::Running,
         RunStatus::AwaitingPlanApproval,
         RunStatus::Approved,
@@ -189,6 +232,7 @@ impl RunStatus {
         RunStatus::Delivered,
         RunStatus::AwaitingBlockerAnswer,
         RunStatus::Blocked,
+        RunStatus::AwaitingStepApproval,
     ];
 
     pub fn key(self) -> &'static str {
@@ -203,6 +247,7 @@ impl RunStatus {
             RunStatus::Delivered => "delivered",
             RunStatus::AwaitingBlockerAnswer => "awaitingBlockerAnswer",
             RunStatus::Blocked => "blocked",
+            RunStatus::AwaitingStepApproval => "awaitingStepApproval",
         }
     }
 
@@ -418,6 +463,37 @@ impl PlanSignal {
     }
 }
 
+/// O que um agente diz do resultado dele: pronto para a fila seguir ou com dúvidas que só o usuário decide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultSignal {
+    Ready,
+    Doubts,
+}
+
+impl ResultSignal {
+    /// Lê a última linha "RESULTADO: PRONTO|DÚVIDAS" (ou "RESULT: READY|QUESTIONS") da resposta, em qualquer idioma. Sem a
+    /// linha (ou com outra palavra), conta como dúvida: na incerteza, o usuário decide.
+    pub fn parse(text: &str) -> ResultSignal {
+        let prefixes = RESULT_MARKERS.map(|marker| marker.prefix);
+        let is_ready =
+            last_marked_value(text, &prefixes, |value| Some(RESULT_MARKERS.iter().any(|marker| value.starts_with(marker.ready)))).unwrap_or(false);
+        if is_ready { ResultSignal::Ready } else { ResultSignal::Doubts }
+    }
+
+    /// Sinal de várias respostas (os juízes do painel): pronto só se todas estiverem prontas.
+    pub fn of_all(signals: impl IntoIterator<Item = ResultSignal>) -> ResultSignal {
+        if signals.into_iter().all(|signal| signal == ResultSignal::Ready) { ResultSignal::Ready } else { ResultSignal::Doubts }
+    }
+}
+
+/// Resultado que espera a aprovação do usuário: de quem é e a mensagem que o traz (aprovar outra é recusado).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AwaitingStep {
+    pub agent_id: String,
+    pub message_id: String,
+}
+
 /// Para que serve a execução. Chaves persistidas: não renomear.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -500,6 +576,10 @@ pub struct Run {
     pub publishes: bool,
     /// No pedido: a publicação confirmada que veio antes dele (`PreviousPublication`).
     pub previous_publication: Option<PreviousPublication>,
+    /// Onde a fila para e espera o usuário, como estava no início da execução: editar a fila vale para a próxima.
+    pub flow: QueueFlow,
+    /// O resultado que espera a aprovação do usuário (`RunStatus::AwaitingStepApproval`); a vez continua no agente dele.
+    pub awaiting_step: Option<AwaitingStep>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -525,6 +605,8 @@ impl Run {
             return_point: None,
             publishes: true,
             previous_publication: None,
+            flow: QueueFlow::default(),
+            awaiting_step: None,
             created_at: now,
             updated_at: now,
         }
@@ -534,6 +616,7 @@ impl Run {
     /// as cópias que não saíram são reaproveitadas.
     pub fn continuing(agent_ids: Vec<String>, previous: Option<&Run>) -> Self {
         let mut run = Self::new(agent_ids);
+        run.flow = previous.map(|previous| previous.flow.clone()).unwrap_or_default();
         run.repositories = previous.map(|previous| previous.repositories.iter().map(RunRepository::continued).collect()).unwrap_or_default();
         run.previous_publication = previous.and_then(Run::publication_ahead);
         run
@@ -707,6 +790,45 @@ impl Run {
         self.set_status(RunStatus::Running);
     }
 
+    /// O agente da vez terminou e a fila pede ao usuário a aprovação do resultado (a mensagem `message_id`): a vez fica nele.
+    pub fn wait_for_step_approval(&mut self, agent_id: &str, message_id: &str) {
+        self.awaiting_step = Some(AwaitingStep { agent_id: agent_id.to_string(), message_id: message_id.to_string() });
+        self.set_status(RunStatus::AwaitingStepApproval);
+    }
+
+    /// Resultado aprovado pelo usuário: segue do agente seguinte. Recusa se o resultado (`message_id`) não for o que espera.
+    pub fn approve_step(&mut self, message_id: &str) -> Result<(), String> {
+        let awaiting = self.awaiting_step.as_ref().filter(|_| self.status == RunStatus::AwaitingStepApproval);
+        let awaiting = awaiting.ok_or_else(|| no_step_awaiting().to_string())?;
+        if awaiting.message_id != message_id {
+            return Err(stale_step_result().into());
+        }
+        self.awaiting_step = None;
+        self.next_index += 1;
+        self.set_status(RunStatus::Running);
+        Ok(())
+    }
+
+    /// Ajuste pedido pelo usuário (uma mensagem, ou a resposta às perguntas do agente): o agente da vez refaz o resultado.
+    pub fn adjust_step(&mut self) -> Result<(), String> {
+        if self.status != RunStatus::AwaitingStepApproval {
+            return Err(no_step_awaiting().into());
+        }
+        self.awaiting_step = None;
+        self.set_status(RunStatus::Running);
+        Ok(())
+    }
+
+    /// O usuário encerra a execução parada à espera da aprovação de um resultado.
+    pub fn discard_step(&mut self) -> Result<(), String> {
+        if self.status != RunStatus::AwaitingStepApproval {
+            return Err(no_step_awaiting().into());
+        }
+        self.awaiting_step = None;
+        self.set_status(RunStatus::Cancelled);
+        Ok(())
+    }
+
     /// Reprovação: volta ao Desenvolvedor enquanto houver voltas; senão a execução termina reprovada.
     /// Devolve se voltou.
     pub fn return_to_developer(&mut self, developer_index: Option<usize>) -> bool {
@@ -724,9 +846,10 @@ impl Run {
         }
     }
 
-    /// Parada esperando o usuário (aprovar o plano ou responder ao bloqueio): as cópias isoladas continuam abertas.
+    /// Parada esperando o usuário (aprovar o plano ou um resultado, ou responder ao bloqueio): as cópias isoladas continuam
+    /// abertas.
     pub fn is_waiting_for_user(&self) -> bool {
-        matches!(self.status, RunStatus::AwaitingPlanApproval | RunStatus::AwaitingBlockerAnswer)
+        matches!(self.status, RunStatus::AwaitingPlanApproval | RunStatus::AwaitingBlockerAnswer | RunStatus::AwaitingStepApproval)
     }
 
     /// Parada sem esperar o usuário (terminou, foi reprovada, cancelada, bloqueada ou falhou): uma mensagem pode ir a um
@@ -909,10 +1032,12 @@ impl Run {
     }
 
     pub fn cancel(&mut self) {
+        self.awaiting_step = None;
         self.set_status(RunStatus::Cancelled);
     }
 
     pub fn fail(&mut self) {
+        self.awaiting_step = None;
         self.set_status(RunStatus::Failed);
     }
 }
@@ -955,6 +1080,50 @@ mod tests {
     }
 
     #[test]
+    fn a_result_waits_on_its_agent_until_approved_adjusted_or_discarded() {
+        let mut run = run();
+        run.next_index = 1;
+        run.wait_for_step_approval("developer", "m1");
+        assert!(run.is_waiting_for_user() && !run.is_stopped());
+        assert_eq!((run.status.key(), run.current_agent_id()), ("awaitingStepApproval", Some("developer")));
+
+        let mut stale = run.clone();
+        assert_eq!(stale.approve_step("m0").unwrap_err(), stale_step_result());
+        assert_eq!(stale.status, RunStatus::AwaitingStepApproval, "aprovar um resultado antigo não mexe na execução");
+
+        let mut approved = run.clone();
+        approved.approve_step("m1").unwrap();
+        assert_eq!((approved.status, approved.current_agent_id(), approved.awaiting_step.clone()), (RunStatus::Running, Some("tester"), None));
+        assert_eq!(approved.approve_step("m1").unwrap_err(), no_step_awaiting(), "a mesma aprovação não vale duas vezes");
+
+        let mut adjusted = run.clone();
+        adjusted.adjust_step().unwrap();
+        assert_eq!((adjusted.status, adjusted.current_agent_id()), (RunStatus::Running, Some("developer")), "o mesmo agente refaz");
+
+        let mut discarded = run;
+        discarded.discard_step().unwrap();
+        assert_eq!((discarded.status, discarded.awaiting_step), (RunStatus::Cancelled, None));
+    }
+
+    #[test]
+    fn the_result_line_is_read_in_any_language_and_its_absence_is_a_doubt() {
+        assert_eq!(ResultSignal::parse("Feito.\n\n**RESULTADO: PRONTO**"), ResultSignal::Ready);
+        assert_eq!(ResultSignal::parse("Done.\nRESULT: READY"), ResultSignal::Ready);
+        assert_eq!(ResultSignal::parse("RESULTADO: PRONTO\nRESULTADO: DÚVIDAS"), ResultSignal::Doubts, "vale a última");
+        assert_eq!(ResultSignal::parse("Sem a linha."), ResultSignal::Doubts);
+        assert_eq!(ResultSignal::of_all([ResultSignal::Ready, ResultSignal::Doubts]), ResultSignal::Doubts);
+        assert_eq!(ResultSignal::of_all([ResultSignal::Ready, ResultSignal::Ready]), ResultSignal::Ready);
+    }
+
+    #[test]
+    fn a_new_run_keeps_the_flow_it_started_with() {
+        let mut previous = run();
+        previous.flow.step_policies.insert("developer".into(), crate::domain::queue::ResultApproval::Always);
+        let continued = Run::continuing(vec!["developer".into()], Some(&previous));
+        assert_eq!(continued.flow, previous.flow);
+    }
+
+    #[test]
     fn activity_puts_what_needs_the_user_apart_from_what_ended() {
         let with = |status: RunStatus, kind: RunKind, publishes: bool| {
             let mut run = run();
@@ -968,6 +1137,7 @@ mod tests {
         assert_eq!(with(RunStatus::Running, RunKind::Task, true), Running);
         assert_eq!(with(RunStatus::AwaitingPlanApproval, RunKind::Task, true), WaitingForUser);
         assert_eq!(with(RunStatus::AwaitingBlockerAnswer, RunKind::Task, true), WaitingForUser);
+        assert_eq!(with(RunStatus::AwaitingStepApproval, RunKind::Task, true), WaitingForUser);
         // Aprovada numa fila que publica: falta o usuário publicar. Sem o Publicador, terminou.
         assert_eq!(with(RunStatus::Approved, RunKind::Task, true), WaitingForUser);
         assert_eq!(with(RunStatus::Approved, RunKind::Task, false), Done);

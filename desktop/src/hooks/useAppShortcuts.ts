@@ -12,6 +12,7 @@ import { useSettingsStore } from '../stores/useSettingsStore';
 import { useSetupStore } from '../stores/useSetupStore';
 import { useShortcutHelpStore } from '../stores/useShortcutHelpStore';
 import { useUiStore } from '../stores/useUiStore';
+import { focusComposer } from '../utils/composerFocus';
 import { notifyError } from '../utils/notify';
 
 /** Evento usado por automações (ex.: captura de telas) para trocar o tema sem interação. */
@@ -20,17 +21,6 @@ const SET_THEME_EVENT = 'orquestra:set-theme';
 const SETUP_PREVIEW_EVENT = 'orquestra:setup-preview';
 /** Os atalhos valem também com o foco no campo de mensagem (todos usam Ctrl ou Alt). */
 const NO_IGNORED_TAGS: string[] = [];
-
-/** Quadros que o foco espera o campo de mensagem aceitar (ele é montado de novo ou sai de `inert` depois do redesenho). */
-const FOCUS_ATTEMPTS = 20;
-
-function focusComposer(attempt = 0) {
-  requestAnimationFrame(() => {
-    const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]');
-    input?.focus();
-    if (document.activeElement !== input && attempt < FOCUS_ATTEMPTS) focusComposer(attempt + 1);
-  });
-}
 
 function openConversationAt(offset: 1 | -1) {
   const { conversations, activeConversationId, openConversation } = useChatStore.getState();

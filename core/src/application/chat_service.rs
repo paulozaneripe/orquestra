@@ -1077,11 +1077,15 @@ mod tests {
             let system = request.system_prompt.unwrap_or_default();
             let debating = system.contains("voto final");
             let approves = match request.model.as_str() {
-                "aprova" | "confere" => true,
+                "aprova" | "confere" | "pronto" => true,
                 "muda" => debating,
                 _ => false,
             };
             let mut text = format!("resposta de {}", request.model);
+            // Sem dúvidas para o usuário, quando a fila pede a linha do resultado.
+            if request.model == "pronto" && system.contains("`RESULTADO: PRONTO`") {
+                text.push_str("\nRESULTADO: PRONTO");
+            }
             if system.contains(crate::domain::orchestration::VERDICT_PREFIX) {
                 text.push_str(if approves { "\nVEREDITO: APROVADO" } else { "\nVEREDITO: REPROVADO" });
             }
@@ -1726,6 +1730,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_queue_stops_for_a_result_as_the_step_policy_says_and_keeps_the_rule_it_started_with() {
+        use crate::domain::orchestration::RunStatus;
+        use crate::domain::queue::{PlanApproval, QueueFlow, ResultApproval};
+        let service = queue_service();
+        configure_queue(&service, "aprova", &["aprova"]);
+        let set_policies = |policies: &[(&str, ResultApproval)]| {
+            let step_policies = policies.iter().map(|(id, approval)| (id.to_string(), *approval)).collect();
+            service.agents.set_queue_flow("default", QueueFlow { plan_approval: PlanApproval::Never, step_policies, ..QueueFlow::default() }).unwrap();
+        };
+        let run_of = |conversation: &Conversation| conversation.run.clone().unwrap();
+
+        // Sempre: a fila para no resultado do Desenvolvedor, com a vez nele.
+        set_policies(&[("developer", ResultApproval::Always)]);
+        let conversation_id = service.send(queue_command(None, "crie a função")).unwrap().conversation_id;
+        let conversation = settled_run(&service, &conversation_id).await;
+        let run = run_of(&conversation);
+        let awaiting = run.awaiting_step.clone().expect("o resultado espera a aprovação");
+        assert_eq!((run.status, run.current_agent_id(), awaiting.agent_id.as_str()), (RunStatus::AwaitingStepApproval, Some("developer"), "developer"));
+        assert_eq!(steps(&conversation), [("plan", "-"), ("implementation", "-")]);
+        assert_eq!(conversation.messages.last().map(|m| m.id.as_str()), Some(awaiting.message_id.as_str()));
+
+        // Editar a fila agora não muda esta execução: o ajuste refaz o Desenvolvedor e ele espera de novo.
+        set_policies(&[]);
+        service.send(queue_command(Some(conversation_id.clone()), "use outro nome")).unwrap();
+        let conversation = settled_run(&service, &conversation_id).await;
+        let run = run_of(&conversation);
+        assert_eq!(run.status, RunStatus::AwaitingStepApproval, "{:?}", steps(&conversation));
+        assert_eq!(steps(&conversation), [("plan", "-"), ("implementation", "-"), ("implementation", "-")]);
+
+        // Aprovar o resultado antigo é recusado; o atual segue a fila até o fim.
+        let stale = service.approve_step(&conversation_id, &awaiting.message_id);
+        assert!(matches!(stale, Err(AppError::RuleViolated(_))));
+        service.approve_step(&conversation_id, &run.awaiting_step.unwrap().message_id).unwrap();
+        let conversation = settled_run(&service, &conversation_id).await;
+        assert_eq!(run_of(&conversation).status, RunStatus::Approved, "{:?}", steps(&conversation));
+        assert!(steps(&conversation).ends_with(&[("test", "approved"), ("judgeReview", "approved"), ("verdict", "approved")]));
+
+        // Só com dúvidas: o Testador sem a linha do resultado espera; pronto, segue. A pergunta da etapa chega a ele.
+        set_policies(&[("tester", ResultApproval::WhenInDoubt)]);
+        service.send(queue_command(Some(conversation_id.clone()), "outro pedido")).unwrap();
+        let run = run_of(&settled_run(&service, &conversation_id).await);
+        assert_eq!((run.status, run.current_agent_id()), (RunStatus::AwaitingStepApproval, Some("tester")));
+        service.discard_step(&conversation_id).await.unwrap();
+        assert_eq!(run_of(&settled_run(&service, &conversation_id).await).status, RunStatus::Cancelled);
+        service.agents.set_models("tester", vec![judge("pronto")]).unwrap();
+        service.send(queue_command(Some(conversation_id.clone()), "mais um")).unwrap();
+        assert_eq!(run_of(&settled_run(&service, &conversation_id).await).status, RunStatus::Approved);
+
+        // O Revisor, último da fila, em "sempre": o veredito aprovado espera e aprovar termina a execução.
+        set_policies(&[("reviewer", ResultApproval::Always)]);
+        service.send(queue_command(Some(conversation_id.clone()), "revise de novo")).unwrap();
+        let run = run_of(&settled_run(&service, &conversation_id).await);
+        assert_eq!((run.status, run.current_agent_id()), (RunStatus::AwaitingStepApproval, Some("reviewer")));
+        service.approve_step(&conversation_id, &run.awaiting_step.unwrap().message_id).unwrap();
+        assert_eq!(run_of(&settled_run(&service, &conversation_id).await).status, RunStatus::Approved);
+
+        // A reprovação não para: volta ao Desenvolvedor como sempre, mesmo com o Revisor em "sempre".
+        configure_queue(&service, "aprova", &["reprova"]);
+        service.send(queue_command(Some(conversation_id.clone()), "revise")).unwrap();
+        let conversation = settled_run(&service, &conversation_id).await;
+        assert_eq!(run_of(&conversation).status, RunStatus::Rejected, "{:?}", steps(&conversation));
+
+        // Encerrar ou aprovar sem nada esperando é recusado.
+        assert!(matches!(service.discard_step(&conversation_id).await, Err(AppError::RuleViolated(_))));
+    }
+
+    #[tokio::test]
     async fn an_agent_put_after_the_publisher_later_still_receives_about_the_publication() {
         use crate::application::repository_service::tests::{FakeWorkspace, Settings};
         use crate::application::repository_service::RepositoryService;
@@ -1750,7 +1821,7 @@ mod tests {
         let draft = |agent_ids: Vec<String>| QueueDraft {
             name: "Com auxílio".into(),
             agent_ids,
-            flow: QueueFlow { plan_approval: PlanApproval::Never, publication: PublicationMode::Automatic },
+            flow: QueueFlow { plan_approval: PlanApproval::Never, publication: PublicationMode::Automatic, ..QueueFlow::default() },
         };
         let queue_id = service.agents.create_queue(draft(request.clone())).unwrap().pop().unwrap().id;
         let mut first = queue_command(None, "crie a função");
@@ -1815,7 +1886,7 @@ mod tests {
         for id in ["developer", "tester", "reviewer", "publisher"] {
             service.agents.set_models(id, vec![judge("confere")]).unwrap();
         }
-        let flow = |publication| QueueFlow { plan_approval: PlanApproval::Never, publication };
+        let flow = |publication| QueueFlow { plan_approval: PlanApproval::Never, publication, ..QueueFlow::default() };
 
         // Ao clicar em Publicar: a fila para aprovada, com o botão.
         service.agents.set_queue_flow("default", flow(PublicationMode::OnClick)).unwrap();

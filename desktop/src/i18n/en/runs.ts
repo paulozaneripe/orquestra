@@ -30,11 +30,13 @@ export const runs: typeof Source = {
     delivered: 'Published',
     awaitingBlockerAnswer: 'Blocker awaiting your answer',
     blocked: 'Blocked',
+    awaitingStepApproval: 'Result awaiting approval',
   },
   awaitingPublication: 'Ready to publish',
   statusText: {
     acting: (name: string) => `${name} working`,
     awaitsYourAnswer: (name: string) => `${name} awaits your answer`,
+    awaitsYourApproval: (name: string) => `${name} awaits your approval`,
   },
 
   agentProgress: {
@@ -42,6 +44,7 @@ export const runs: typeof Source = {
     running: 'running',
     awaitsPlanApproval: 'awaiting plan approval',
     awaitsBlockerAnswer: 'awaiting your answer to the blocker',
+    awaitsResultApproval: 'awaiting approval of the result',
     rejectedAtLimit: 'rejected at the round limit',
     stoppedAtBlocker: 'stopped at a blocker',
     failed: 'failed',
@@ -71,7 +74,7 @@ export const runs: typeof Source = {
   activityFilters: {
     all: { label: 'All', description: 'All queue conversations.' },
     running: { label: 'Running', description: 'An agent is working right now.' },
-    waitingForUser: { label: 'Waiting for you', description: 'Approve the plan, answer a blocker or publish.' },
+    waitingForUser: { label: 'Waiting for you', description: 'Approve the plan or a result, answer a blocker or publish.' },
     done: { label: 'Done', description: 'All agents finished (published, or nothing to publish).' },
     stopped: { label: 'Stopped', description: 'Rejected, blocked, cancelled or failed.' },
   },
@@ -198,6 +201,28 @@ export const runs: typeof Source = {
       },
     },
     publicationNote: 'Outside "Approve each step", opening the MR and commenting on YouTrack follow the conversation\'s permission mode.',
+    resultApprovalLabel: 'Result approval',
+    resultApprovalNote:
+      'Applies after an approved verdict; a rejection goes back to the Developer on its own. Tool permissions still apply.',
+    resultApproval: {
+      never: { label: 'Never request', description: 'The next agent starts without waiting for you' },
+      whenInDoubt: {
+        label: 'Request when in doubt',
+        description: 'Without doubts, the next agent starts on its own; with a doubt, the queue waits for your answer',
+      },
+      always: { label: 'Always request', description: 'The queue waits for you after each result' },
+    },
+    resultApprovalShort: { never: 'approval: never', whenInDoubt: 'approval: when in doubt', always: 'approval: always' },
+    resultApprovalToggle: (name: string) => `Result approval of ${name}`,
+  },
+
+  stepDecision: {
+    title: 'Waiting for your decision',
+    hint: (name: string) => `${name}'s result only moves on with your OK.`,
+    questionHint: (name: string) => `${name} has a question: answer in the card above or write below.`,
+    approve: 'Approve result',
+    requestAdjustment: 'Request adjustment',
+    end: 'End run',
   },
 
   models: {
@@ -263,7 +288,7 @@ export const runs: typeof Source = {
     newNamePlaceholder: 'New queue name',
     lockedName: (name: string) => `${name} queue`,
     rename: 'Rename queue',
-    lockedNotice: 'The default queue is locked: only plan approval and publishing can change.',
+    lockedNotice: 'The default queue is locked: only the stops can change (plan approval, result approvals and publishing).',
     agentsAndStops: 'Agents and stops',
     lockedHint: 'The Publisher only acts when publishing.',
     hint: 'Drag to reorder. The Publisher only acts when publishing, and the agents after it, only once the MR is confirmed.',
@@ -281,6 +306,10 @@ export const runs: typeof Source = {
     moveAria: (name: string) => `Move ${name}. Drag or use the arrow keys.`,
     removeFromQueue: 'Remove from queue',
     removeFromQueueAria: (name: string) => `Remove ${name} from the queue`,
+    previewBanner: "Assistant's preview: nothing was created yet. Adjust anything and approve.",
+    previewAria: (name: string) => `Preview of queue ${name}`,
+    approveCreation: 'Approve creation',
+    previewGone: 'The Assistant is no longer waiting for this approval: the queue was not created.',
   },
 
   agentEditor: {
