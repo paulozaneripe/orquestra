@@ -52,6 +52,8 @@ export interface ModelInfo {
   contextWindow: number | null;
   /** Níveis de esforço que o modelo aceita, do menor para o maior; vazio = sem esse controle. */
   effortLevels: Effort[];
+  /** Pequeno e barato, segundo o núcleo: o chat livre novo começa no primeiro deles. */
+  isSmall: boolean;
 }
 
 /** Quem está logado numa CLI e o plano, como a CLI o chama ("max", "plus"). */
@@ -222,6 +224,8 @@ export interface Message {
   verdict?: Verdict | null;
   /** Contexto ocupado nesta resposta (entrada + saída, em tokens). */
   contextTokens?: number | null;
+  /** Mensagem do usuário levada pela escolha automática: quem a atendeu e por quê. */
+  routing?: RouteNote | null;
   /** Preenchido apenas no renderer quando o núcleo emite chat.error. */
   errorMessage?: string;
   /** Só na sessão: a resposta terminou cortada pelo limite de tokens de saída. */
@@ -335,6 +339,71 @@ export interface RunReturnPoint {
  * núcleo (`AfterRecipient`). */
 export type AfterRecipient = 'followQueue' | 'returnToPrevious' | 'resolveBlocker';
 
+/** Até onde vai um pedido novo com escopo: só o agente escolhido (com o Planejador antes, se a conversa ainda não tem onde
+ * trabalhar) ou a fila do início até ele. Chaves do contrato com o núcleo (`RequestReach`). */
+export type RequestReach = 'onlyAgent' | 'upToAgent';
+
+/** Pedido novo para uma parte da fila: não faz commit nem publica. */
+export interface RequestScope {
+  agentId: string;
+  reach: RequestReach;
+}
+
+/** Tipo de destino da escolha automática (`RouteKind` no núcleo): uma das opções do "Para:". */
+export type RouteKind = 'wholeQueue' | 'onlyAgent' | 'upToAgent' | 'resume';
+
+/** Uma opção do "Para:" como a escolha automática a devolve (`RouteChoice` no núcleo). */
+export interface RouteChoice {
+  kind: RouteKind;
+  agentId?: string | null;
+  /** Ao continuar a execução parada: como ela segue depois do agente. */
+  after?: AfterRecipient | null;
+  /** Pedido novo só de consulta: sem alterar arquivos nem publicar. */
+  readOnly: boolean;
+}
+
+export interface RouteOption {
+  label: string;
+  choice: RouteChoice;
+}
+
+/** O que o LLM do Orquestrador decidiu: quem atende (com o motivo) ou uma pergunta, com nada começado. */
+export type RouteDecision =
+  { decision: 'route'; choice: RouteChoice; reason: string } | { decision: 'clarify'; question: string; options: RouteOption[] };
+
+/** A escolha automática registrada na mensagem do usuário. */
+export interface RouteNote {
+  choice: RouteChoice;
+  reason: string;
+}
+
+/** Com quem a execução parada pode continuar e em que modos (as opções do "Para:"). */
+export interface ResumeOption {
+  agentId: string;
+  modes: AfterRecipient[];
+}
+
+/** Um modelo que pode ser o LLM do Orquestrador: só os pequenos e baratos das contas prontas. */
+export interface RouterModel {
+  providerId: string;
+  providerName: string;
+  model: string;
+  name: string;
+  effortLevels: Effort[];
+  /** O padrão: o modelo pequeno do provedor do LLM global. */
+  isDefault: boolean;
+}
+
+export interface RouteParams {
+  requestId: string;
+  conversationId?: string;
+  queueId?: string | null;
+  content: string;
+  resume: ResumeOption[];
+  model?: { providerId: string; model: string } | null;
+  effort?: Effort | null;
+}
+
 export interface Run {
   id: string;
   kind: RunKind;
@@ -368,6 +437,10 @@ export interface Run {
   flow: QueueFlow;
   /** O resultado que espera a aprovação do usuário (`awaitingStepApproval`); a vez continua no agente dele. */
   awaitingStep: AwaitingStep | null;
+  /** O pedido foi para uma parte da fila (não faz commit nem publica); nulo = a fila inteira. */
+  scope: RequestScope | null;
+  /** Pedido só de consulta: os agentes não alteram arquivos nem publicam. */
+  readOnly: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -631,6 +704,12 @@ export interface SendMessageParams {
   resumeAgentId?: string;
   /** Depois dele (padrão: seguir a fila). */
   afterRecipient?: AfterRecipient;
+  /** Pedido novo para uma parte da fila; sem ele, a fila inteira. */
+  scope?: RequestScope;
+  /** Pedido novo só de consulta: os agentes não alteram arquivos nem publicam. */
+  readOnly?: boolean;
+  /** A escolha automática que levou a mensagem (só registro). */
+  routing?: RouteNote;
 }
 
 export interface SendReceipt {

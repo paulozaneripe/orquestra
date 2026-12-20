@@ -16,7 +16,8 @@ interface RunAgentCircleProps extends HTMLAttributes<HTMLDivElement> {
 
 /**
  * Agente de uma execução num círculo cuja borda diz como ele está: verde concluiu, vermelha reprovou ou falhou, arco azul
- * atuando, amarela esperando você, laranja no bloqueio, tracejada parado e esmaecido ainda não chegou.
+ * atuando, amarela esperando você, laranja no bloqueio, tracejada parado, esmaecido ainda não chegou e bem apagado fora deste
+ * pedido.
  */
 export const RunAgentCircle = forwardRef<HTMLDivElement, RunAgentCircleProps>(function RunAgentCircle(
   { agent, state, size, className, style, ...rest },

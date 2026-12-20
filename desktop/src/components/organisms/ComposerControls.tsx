@@ -21,8 +21,9 @@ export function ComposerControls() {
   const contextTokens = useChatStore((s) => s.conversations.find((c) => c.id === s.activeConversationId)?.contextTokens ?? null);
   const contextWindow = findProvider(providers, providerId)?.models.find((m) => m.id === model)?.contextWindow ?? null;
 
+  // A tela inicial zera a margem: lá o espaço vem da coluna, igual ao das pílulas abaixo.
   return (
-    <Group justify="space-between" wrap="nowrap" mt={6} px={6} data-testid="composer-controls">
+    <Group justify="space-between" wrap="nowrap" mt="var(--composer-controls-gap, 6px)" px={6} data-testid="composer-controls">
       <PermissionModeMenu value={permissionMode} onChange={selectPermissionMode} asksBeforePublishing={asksBeforePublishing} />
       {/* Fila excluída: a conversa fica travada (aviso no compositor) e não há LLMs para mostrar. */}
       {queueId ? (

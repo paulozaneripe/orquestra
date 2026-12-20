@@ -1,9 +1,10 @@
-import { Alert, Badge, Box, Group, Text } from '@mantine/core';
-import { IconAlertTriangle } from '@tabler/icons-react';
+import { Alert, Badge, Box, Group, Text, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconSparkles } from '@tabler/icons-react';
 import { memo, useMemo } from 'react';
 
 import { stepLabel, VERDICT_COLOR, verdictLabel } from '../../config/orchestration';
-import type { Message } from '../../core/types';
+import { routeChoiceLabel } from '../../config/routing';
+import type { Message, RouteNote } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { selectActiveRun, selectIsActiveStreaming, useChatStore } from '../../stores/useChatStore';
 import { findModelName, useCoreStore } from '../../stores/useCoreStore';
@@ -18,11 +19,28 @@ import { RichBlockContext } from '../molecules/rich/RichBlockContext';
 import { WorkingStatusLine } from '../molecules/WorkingStatusLine';
 import classes from './MessageItem.module.css';
 
+/** A escolha automática que levou a mensagem, discreta abaixo dela; o motivo aparece ao passar o mouse. */
+function RoutingLine({ routing }: { routing: RouteNote }) {
+  const m = useMessages().runs;
+  const agents = useCoreStore((s) => s.agents);
+  return (
+    <Tooltip label={routing.reason} disabled={!routing.reason} openDelay={300} multiline maw={360} withinPortal>
+      <Group gap={4} wrap="nowrap" className={classes.routingLine} data-testid="message-routing">
+        <IconSparkles size={12} />
+        <Text size="xs" c="dimmed" truncate>
+          {m.autoRouting.chosen(routeChoiceLabel(routing.choice, agents, m))}
+        </Text>
+      </Group>
+    </Tooltip>
+  );
+}
+
 function UserMessage({ message }: { message: Message }) {
   return (
     <Box className={classes.userRow} data-testid="user-message">
       {message.attachments.length > 0 && <MessageAttachments attachments={message.attachments} />}
       {message.content && <Box className={classes.userBubble}>{message.content}</Box>}
+      {message.routing && <RoutingLine routing={message.routing} />}
       <Box className={classes.userActions}>
         <MessageActions content={message.content} attachments={message.attachments} />
       </Box>

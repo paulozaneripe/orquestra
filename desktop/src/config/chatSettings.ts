@@ -5,6 +5,9 @@ import { messages, type Messages } from '../i18n';
 
 export const DEFAULT_EFFORT: Effort = 'medium';
 
+/** Esforço de um chat livre novo, sem escolha da pessoa: ele começa num modelo pequeno e barato, e no esforço baixo. */
+export const FREE_CHAT_DEFAULT_EFFORT: Effort = 'low';
+
 /**
  * Nome dos níveis conhecidos no idioma em uso (`richContent.effortLevels`). Um nível novo de uma CLI funciona sem estar
  * lá: aparece com o nome dela (`effortLabel`) e com a explicação da CLI. Para dar um nome a ele, basta acrescentá-lo lá.
@@ -64,6 +67,25 @@ export function effectiveEffort(requested: Effort, supported: Effort[], scale: E
     return isCloser ? level : best;
   });
 }
+
+/** O mais alto que o LLM do Orquestrador pode usar: a escolha é uma chamada curta, e esforço alto só gasta mais. */
+export const ROUTER_MAX_EFFORT: Effort = 'medium';
+
+/** Os níveis do modelo que cabem no LLM do Orquestrador (até `ROUTER_MAX_EFFORT` na escala). */
+export function routerEffortLevels(supported: Effort[], scale: EffortScaleLevel[]): Effort[] {
+  const ceiling = scalePosition(scale, ROUTER_MAX_EFFORT);
+  return supported.filter((level) => {
+    const position = scalePosition(scale, level);
+    return position >= 0 && position <= ceiling;
+  });
+}
+
+/**
+ * Cor do nível no LLM do Orquestrador: o teto (`ROUTER_MAX_EFFORT`) já fica vermelho, porque para uma escolha curta até
+ * ele é demais; os outros seguem a cor de sempre.
+ */
+export const routerEffortTextColor = (effort: Effort, scale: EffortScaleLevel[]) =>
+  effort === ROUTER_MAX_EFFORT ? 'var(--mantine-color-red-filled)' : effortTextColor(effort, scale);
 
 export const DEFAULT_PERMISSION_MODE: PermissionMode = 'bypassPermissions';
 

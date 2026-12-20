@@ -5,7 +5,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { RUN_AGENT_STATE_COLOR, RUN_STATUS_COLOR, runStatusLabel } from '../../config/orchestration';
 import type { AgentProfile, Message, Run } from '../../core/types';
 import { useMessages } from '../../i18n';
-import { runAgentsProgress, runStatusText } from '../../utils/runProgress';
+import { runAgentsProgress, runStatusText, withAgentsOutsideRequest } from '../../utils/runProgress';
 import { AgentIcon } from '../atoms/AgentIcon';
 import { RunAgentCircle } from '../atoms/RunAgentCircle';
 import { RunRepositories } from './RunRepositories';
@@ -19,6 +19,8 @@ interface QueueRailProps {
   queueName: string | null;
   /** Agentes da fila que só atuam ao publicar: aparecem no fim, esperando, enquanto o pedido anda. */
   publishAgentIds: string[];
+  /** Todos os agentes da fila, na ordem: os que ficaram fora do pedido aparecem apagados entre os outros. */
+  queueAgentIds: string[];
 }
 
 /** Volta ao Desenvolvedor em andamento, ex.: "1/2" (só depois da primeira). */
@@ -39,10 +41,13 @@ function RoundPill({ run }: { run: Run }) {
  * está (verde concluiu, vermelha reprovou ou falhou, arco azul atuando, tracejada parado, esmaecido ainda não chegou). O
  * botão do fim abre o painel com os nomes, o resultado de cada um e os repositórios.
  */
-export function QueueRail({ run, agents, messages, queueName, publishAgentIds }: QueueRailProps) {
+export function QueueRail({ run, agents, messages, queueName, publishAgentIds, queueAgentIds }: QueueRailProps) {
   const m = useMessages();
   const [isPanelOpen, setIsPanelOpen] = useState(false);
-  const progress = useMemo(() => runAgentsProgress(run, messages, publishAgentIds), [run, messages, publishAgentIds, m]);
+  const progress = useMemo(
+    () => withAgentsOutsideRequest(runAgentsProgress(run, messages, publishAgentIds), queueAgentIds),
+    [run, messages, publishAgentIds, queueAgentIds, m],
+  );
   const statusText = runStatusText(run, agents, runStatusLabel(run.status));
   const agentOf = (agentId: string) => agents.find((a) => a.id === agentId);
 
@@ -55,8 +60,8 @@ export function QueueRail({ run, agents, messages, queueName, publishAgentIds }:
           const name = agent?.name ?? m.runs.removedAgent;
           return (
             <Fragment key={`${agentId}-${index}`}>
-              {/* O trilho até quem ainda não chegou fica apagado. */}
-              {index > 0 && <span className={classes.track} data-reached={state !== 'pending' || undefined} />}
+              {/* O trilho até quem ainda não chegou (ou ficou fora do pedido) fica apagado. */}
+              {index > 0 && <span className={classes.track} data-reached={(state !== 'pending' && state !== 'outside') || undefined} />}
               <Tooltip label={`${name}: ${result}`} position="right" openDelay={200}>
                 <RunAgentCircle
                   agent={agent}

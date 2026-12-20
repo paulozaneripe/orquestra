@@ -88,7 +88,10 @@ export const useCoreStore = create<CoreState>()((set, get) => ({
   },
   applyProviders: (providers) => {
     set({ providers });
-    useSettingsStore.getState().ensureUsableSelection(providers);
+    // Sem conversa aberta é um chat novo: ele começa no modelo do chat livre (a conta dele pode ter acabado de ficar pronta).
+    const settings = useSettingsStore.getState();
+    if (useChatStore.getState().activeConversationId === null) settings.applyFreeChatSelection(providers);
+    else settings.ensureUsableSelection(providers);
   },
   reloadEffortScale: async () => set({ effortScale: await coreClient.effortScale() }),
   reloadAgents: async () => set({ agents: await coreClient.listAgents() }),

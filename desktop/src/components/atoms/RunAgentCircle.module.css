@@ -39,6 +39,11 @@
     opacity: 0.45;
   }
 
+  /* Fora deste pedido: mais apagado que quem espera a vez. */
+  &[data-state='outside'] {
+    opacity: 0.25;
+  }
+
   /* Atuando: um arco azul gira sobre a borda. */
   &[data-state='active']::after {
     content: '';

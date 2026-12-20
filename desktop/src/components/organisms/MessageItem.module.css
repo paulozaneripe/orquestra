@@ -20,6 +20,14 @@
 }
 
 /* Ações da mensagem do usuário: aparecem ao passar o mouse (ou com o foco nelas). */
+/* A escolha automática que levou a mensagem: uma linha discreta abaixo do balão. */
+.routingLine {
+  max-width: 70%;
+  margin-top: -4px;
+  padding-right: 6px;
+  color: var(--o-text-dimmed);
+}
+
 .userActions {
   margin-top: -4px;
   margin-right: -6px;

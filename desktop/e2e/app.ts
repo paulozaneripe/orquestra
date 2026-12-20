@@ -48,10 +48,17 @@ export async function skipSetup(page: Page): Promise<void> {
 }
 
 /** Todos os agentes da fila Padrão no Eco, pelo LLM global; a tela é recarregada para ler os agentes de novo. */
-export async function useDemoForAgents(page: Page): Promise<void> {
+export async function useDemoForAgents(page: Page, { autoRouting = false }: { autoRouting?: boolean } = {}): Promise<void> {
   await invokeCore(page, 'agents.setGlobalModel', { model: DEMO_MODEL });
   for (const id of ['planner', 'developer', 'tester', 'reviewer'])
     await invokeCore(page, 'agents.configureBuiltIn', { id, modelSource: 'global', models: [], extraInstructions: '' });
+  // A escolha automática começa ligada; os testes que não são sobre ela mandam o pedido como o "Para:" de antes (fila inteira).
+  await page.evaluate((isAutoRouting) => {
+    const key = 'orquestra.settings';
+    const saved = JSON.parse(localStorage.getItem(key) ?? '{"state":{},"version":0}');
+    saved.state.orchestration = { ...saved.state.orchestration, isAutoRouting };
+    localStorage.setItem(key, JSON.stringify(saved));
+  }, autoRouting);
   await page.reload();
   await skipSetup(page);
 }

@@ -1,6 +1,9 @@
 import { messages } from '../i18n';
 import type { LanguagePreference } from '../i18n/locales';
 import type {
+  RouteDecision,
+  RouteParams,
+  RouterModel,
   AgentDraft,
   AgentProfile,
   AgentsMdSettings,
@@ -128,6 +131,11 @@ export const coreClient = {
   deleteConversation: (id: string) => invoke<{ ok: boolean }>('conversations.delete', { id }),
   sendMessage: (params: SendMessageParams) => invoke<SendReceipt>('chat.send', params),
   cancel: (conversationId: string) => invoke<{ ok: boolean }>('chat.cancel', { conversationId }),
+  /** Escolha automática: quem atende o pedido, sem executar nada. */
+  route: (params: RouteParams) => invoke<RouteDecision>('orchestration.route', params),
+  cancelRoute: (requestId: string) => invoke<{ ok: boolean }>('orchestration.cancelRoute', { requestId }),
+  /** Os modelos pequenos e baratos que podem ser o LLM do Orquestrador, com o padrão marcado. */
+  routerModels: () => invoke<RouterModel[]>('orchestration.routerModels'),
   /** Plano aprovado, com as branches escolhidas no cartão: a fila segue do agente depois do Planejador. */
   approvePlan: (conversationId: string, repositories: BranchChoice[]) =>
     invoke<Run>('orchestration.approvePlan', { conversationId, repositories }),

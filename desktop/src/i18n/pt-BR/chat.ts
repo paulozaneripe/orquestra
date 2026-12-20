@@ -29,6 +29,8 @@ export const chat = {
     stopResponse: 'Parar resposta',
     sendMessage: 'Enviar mensagem',
     queueMessage: 'Pôr na fila (sai quando a resposta terminar)',
+    /** Lista dos agentes do pedido ao digitar `@`. */
+    mentions: 'Agentes que podem atender o pedido',
   },
   queued: {
     title: (count: number) => (count === 1 ? '1 mensagem na fila' : `${count} mensagens na fila`),
@@ -59,6 +61,16 @@ export const chat = {
     queueFlow: (planApprovalSentence: string) =>
       `O pedido passa por cada agente, na ordem. ${planApprovalSentence}; reprovações do Testador ou do Revisor devolvem o trabalho ao Desenvolvedor.`,
     freeChat: 'Chat livre: o Assistente responde direto, sem orquestração.',
+    /** Os atalhos abaixo do campo na conversa vazia: o nome e a frase de apoio (ao passar o mouse). */
+    start: {
+      softwareDevelopment: {
+        title: 'Desenvolvimento de software',
+        description: 'Equipe padrão: planeja, implementa, testa, revisa e publica.',
+      },
+      describeQueue: { title: 'Descrever uma fila', description: 'O Assistente monta agentes e regras pelo chat livre.' },
+      buildQueue: { title: 'Montar fila', description: 'Escolha agentes, ordem e paradas.' },
+      freeChat: { title: 'Chat livre', description: 'Conversa direta, sem fila.' },
+    },
   },
   message: {
     removedAgent: 'Agente removido',

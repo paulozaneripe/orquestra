@@ -1,4 +1,7 @@
 mod orchestration;
+mod routing;
+
+pub use routing::{ResumeOption, RouteCommand, RouterModelChoice};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -25,7 +28,8 @@ use crate::domain::attachment::check_message_attachments;
 use crate::domain::agent::{AgentProfile, ModelRef};
 use crate::domain::effort::{Effort, PermissionMode};
 use crate::domain::locale::{locale, tr, Locale};
-use crate::domain::orchestration::{AfterRecipient, Verdict};
+use crate::domain::orchestration::{AfterRecipient, RequestScope, Verdict};
+use crate::domain::routing::RouteNote;
 use crate::domain::queue::{OrchestrationQueue, DEFAULT_QUEUE_ID};
 use crate::domain::provider::ModelInfo;
 use crate::domain::tools::PublishingApproval;
@@ -67,6 +71,13 @@ pub struct SendMessageCommand {
     pub resume_agent_id: Option<String>,
     /// Depois do agente escolhido: a fila segue dele em diante, ou volta a onde a execução estava.
     pub after_recipient: AfterRecipient,
+    /// Chat de fila, pedido novo dirigido a um agente: a execução leva só a fatia dele (`RequestScope`). Sem ele, a fila
+    /// inteira. Não vale com uma decisão esperando o usuário nem com a mensagem a um agente da execução parada.
+    pub scope: Option<RequestScope>,
+    /// Chat de fila, pedido novo só de consulta (`Run::read_only`); mesmas condições do escopo.
+    pub read_only: bool,
+    /// A escolha automática que levou a mensagem (só registro: o destino vem dos campos acima).
+    pub routing: Option<RouteNote>,
 }
 
 #[derive(Debug, Serialize)]
@@ -93,6 +104,8 @@ pub struct ChatService {
     /// Confere no GitLab, no fim da entrega, se cada branch ficou com MR; sem ele, a entrega vale pelo que o agente fez.
     merge_requests: Option<Arc<MergeRequestService>>,
     running: Arc<Mutex<HashMap<String, CancelSignal>>>,
+    /// Escolhas automáticas em andamento, pelo id do pedido: a tela pode cancelar.
+    routing: Arc<Mutex<HashMap<String, CancelSignal>>>,
 }
 
 impl ChatService {
@@ -105,7 +118,7 @@ impl ChatService {
         events: Arc<dyn EventPublisher>,
         tools: Arc<ToolHub>,
     ) -> Self {
-        Self { catalog, agents, agents_md, repository, attachments, events, tools, repositories: None, merge_requests: None, running: Arc::default() }
+        Self { catalog, agents, agents_md, repository, attachments, events, tools, repositories: None, merge_requests: None, running: Arc::default(), routing: Arc::default() }
     }
 
     /// Os comandos git dos agentes passam a usar o perfil do Orquestra.
@@ -193,6 +206,7 @@ impl ChatService {
             publishing_approval: PublishingApproval::ByPermissionMode,
             // Só o chat livre cria agentes, filas e servidores MCP: nas filas, os agentes estão trabalhando numa tarefa.
             offers_app_tools: true,
+            allows_sending_out: true,
         };
         conversation.push_message(assistant_message);
 
@@ -653,6 +667,9 @@ mod tests {
             permission_mode: PermissionMode::default(),
             resume_agent_id: None,
             after_recipient: AfterRecipient::default(),
+            scope: None,
+            read_only: false,
+            routing: None,
         }
     }
 
@@ -1794,6 +1811,51 @@ mod tests {
 
         // Encerrar ou aprovar sem nada esperando é recusado.
         assert!(matches!(service.discard_step(&conversation_id).await, Err(AppError::RuleViolated(_))));
+    }
+
+    #[tokio::test]
+    async fn a_request_to_one_agent_runs_only_its_slice_and_never_publishes() {
+        use crate::domain::orchestration::{RequestReach, RunStatus};
+        use crate::domain::queue::{PlanApproval, QueueFlow};
+        let service = queue_service();
+        configure_queue(&service, "aprova", &["aprova"]);
+        let flow = |plan_approval| QueueFlow { plan_approval, ..QueueFlow::default() };
+        service.agents.set_queue_flow("default", flow(PlanApproval::Never)).unwrap();
+        let scoped = |conversation_id: Option<String>, agent_id: &str, reach| {
+            let mut command = queue_command(conversation_id, "rode os testes");
+            command.scope = Some(RequestScope { agent_id: agent_id.into(), reach });
+            command
+        };
+
+        // Só o Testador, numa conversa nova: o Planejador vai antes dele para escolher onde trabalhar, e mais ninguém.
+        let conversation_id = service.send(scoped(None, "tester", RequestReach::OnlyAgent)).unwrap().conversation_id;
+        let conversation = settled_run(&service, &conversation_id).await;
+        let run = conversation.run.clone().unwrap();
+        assert_eq!(run.agent_ids, ["planner", "tester"]);
+        assert_eq!(steps(&conversation), [("plan", "-"), ("test", "approved")]);
+        assert_eq!((run.status, run.publishes), (RunStatus::Approved, false), "sem o Desenvolvedor, não há o que publicar");
+
+        // Até o Desenvolvedor: a fila para nele, sem verificação, e só publica pelo botão.
+        service.send(scoped(Some(conversation_id.clone()), "developer", RequestReach::UpToAgent)).unwrap();
+        let conversation = settled_run(&service, &conversation_id).await;
+        let run = conversation.run.clone().unwrap();
+        assert_eq!(run.agent_ids, ["planner", "developer"]);
+        assert_eq!((run.status, run.publishes, run.scope.is_some()), (RunStatus::Completed, true, true));
+
+        // Só consulta, mesmo até o Desenvolvedor: nada a publicar.
+        let mut read_only = scoped(Some(conversation_id.clone()), "developer", RequestReach::UpToAgent);
+        read_only.read_only = true;
+        service.send(read_only).unwrap();
+        let run = settled_run(&service, &conversation_id).await.run.unwrap();
+        assert_eq!((run.status, run.read_only, run.publishes), (RunStatus::Completed, true, false));
+
+        // Com o plano esperando aprovação, a mensagem é um ajuste dele: escolher quem atende é recusado.
+        service.agents.set_queue_flow("default", flow(PlanApproval::Always)).unwrap();
+        service.send(queue_command(Some(conversation_id.clone()), "outro pedido")).unwrap();
+        let run = settled_run(&service, &conversation_id).await.run.unwrap();
+        assert_eq!(run.status, RunStatus::AwaitingPlanApproval);
+        let refused = service.send(scoped(Some(conversation_id.clone()), "tester", RequestReach::OnlyAgent));
+        assert!(matches!(refused, Err(AppError::RuleViolated(_))));
     }
 
     #[tokio::test]

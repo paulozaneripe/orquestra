@@ -62,6 +62,7 @@ export const runs = {
     waiting: 'aguardando',
     actsOnPublish: 'atua ao publicar',
     actsAfterPublication: 'atua depois da publicação',
+    outsideRequest: 'fora deste pedido',
   },
 
   /** Situação da cópia isolada de cada repositório. */
@@ -167,10 +168,48 @@ export const runs = {
     },
     ariaLabel: 'Para quem vai a mensagem',
     to: (name: string, badge: string) => `Para: ${name} · ${badge}`,
-    newRequest: 'Novo pedido',
     resumesAt: 'A fila retoma no agente escolhido',
     afterAgent: (name: string) => `Depois de ${name}`,
-    newRequestFull: 'Novo pedido (a fila inteira, do início)',
+  },
+
+  /** Escolha automática: o LLM do Orquestrador decide quem atende cada pedido. */
+  autoRouting: {
+    automatic: 'Automático',
+    automaticDescription: 'O LLM do Orquestrador lê o pedido e escolhe quem atende.',
+    withoutChangingFiles: 'sem alterar arquivos',
+    identifying: 'Identificando quem deve atender…',
+    chosen: (label: string) => `Escolha automática: ${label}`,
+    clarifyTitle: 'Antes de começar',
+    confirmTitle: (label: string) => `Escolha automática: ${label}`,
+    confirmDescription: 'Este pedido altera arquivos. Começar?',
+    start: 'Começar',
+    failedTitle: 'A escolha automática não deu certo',
+    chooseAgent: 'Escolher agente',
+    retry: 'Tentar de novo',
+    cancel: 'Cancelar',
+  },
+
+  /** Quem atende um pedido novo: a fila inteira ou uma parte dela (só um agente ou do início até ele). */
+  requestScope: {
+    newRequest: 'Pedido novo',
+    wholeQueue: 'Fila inteira',
+    wholeQueueDescription: 'Todos os agentes do pedido, do início ao fim.',
+    to: (label: string) => `Para: ${label}`,
+    toAgent: (name: string, badge: string) => `Para: ${name} · ${badge}`,
+    chooseAgent: 'Ou só uma parte da fila',
+    reachOf: (name: string) => `Com ${name}`,
+    reach: {
+      onlyAgent: {
+        label: 'Só ele',
+        description: 'Só ele atua (com o Planejador antes, se a conversa ainda não tem onde trabalhar). Sem commit nem publicação.',
+        badge: 'só ele',
+      },
+      upToAgent: {
+        label: 'Até ele',
+        description: 'A fila anda do início até ele e para. Sem commit nem publicação.',
+        badge: 'até ele',
+      },
+    },
   },
 
   queueFlow: {

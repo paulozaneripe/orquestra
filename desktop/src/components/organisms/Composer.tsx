@@ -1,13 +1,16 @@
 import { ActionIcon, Box, Group, Menu, Textarea, Tooltip } from '@mantine/core';
 import { IconArrowUp, IconPaperclip, IconPlayerStopFilled, IconPlus } from '@tabler/icons-react';
-import { useEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 
+import { mentionSuggestions, typedMention } from '../../config/requestScope';
+import type { AgentProfile } from '../../core/types';
 import type { DraftAttachment } from '../../hooks/useAttachmentDraft';
 import { useMessages } from '../../i18n';
 import { useCoreStore } from '../../stores/useCoreStore';
 import { useFindStore } from '../../stores/useFindStore';
 import { AttachmentChip } from '../molecules/AttachmentChip';
 import { ChatContextChip } from '../molecules/ChatContextChip';
+import { MentionSuggestions } from '../molecules/MentionSuggestions';
 import { readCopiedMessage } from '../../utils/messageClipboard';
 import classes from './Composer.module.css';
 
@@ -29,6 +32,10 @@ interface ComposerProps {
   placeholder?: string;
   /** Escolha extra ao lado da indicação do chat (ex.: para qual agente vai a mensagem depois de uma falha). */
   recipient?: ReactNode;
+  /** Agentes que o `@` sugere (os do pedido, num pedido novo); vazio: sem sugestões. */
+  mentionables?: AgentProfile[];
+  /** O usuário escolheu um agente na lista do `@`: o nome entra no texto e o pedido vai só para ele. */
+  onMention?: (agentId: string) => void;
 }
 
 /** Compositor de mensagens: Enter envia (durante a resposta, põe na fila), Shift+Enter quebra linha. Arquivos entram pelo menu, colando ou arrastando. */
@@ -46,6 +53,8 @@ export function Composer({
   lockedReason = null,
   placeholder,
   recipient,
+  mentionables = [],
+  onMention,
 }: ComposerProps) {
   const m = useMessages();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -59,12 +68,37 @@ export function Composer({
   const canSubmit = canWrite && hasContent && !isAttachmentBlocked;
   const sendLabel = isStreaming ? m.chat.composer.queueMessage : m.chat.composer.sendMessage;
 
+  // `@` no fim do texto: a lista dos agentes do pedido que combinam com o que foi digitado. Esc fecha até o texto mudar.
+  const [dismissedMention, setDismissedMention] = useState<string | null>(null);
+  const [activeMention, setActiveMention] = useState(0);
+  const mention = mentionables.length > 0 ? typedMention(value) : null;
+  const suggestions = mention && value !== dismissedMention ? mentionSuggestions(mention.query, mentionables) : [];
+  const highlighted = Math.min(activeMention, Math.max(suggestions.length - 1, 0));
+  const pickMention = (agent: AgentProfile) => {
+    if (!mention) return;
+    onChange(`${value.slice(0, mention.start)}@${agent.name} `);
+    onMention?.(agent.id);
+    setActiveMention(0);
+    textareaRef.current?.focus();
+  };
+
   // Com a busca (Ctrl+F) aberta, o foco fica nela: a conversa liberando o campo não o rouba.
   useEffect(() => {
     if (autoFocus && !isLocked && !useFindStore.getState().isOpen) textareaRef.current?.focus();
   }, [autoFocus, isLocked]);
 
+  const handleMentionKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) setActiveMention((highlighted + step + suggestions.length) % suggestions.length);
+    else if (event.key === 'Enter' || event.key === 'Tab') pickMention(suggestions[highlighted]);
+    else if (event.key === 'Escape') setDismissedMention(value);
+    else return false;
+    event.preventDefault();
+    return true;
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestions.length > 0 && !event.nativeEvent.isComposing && handleMentionKey(event)) return;
     const isPlainEnter = event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing;
     if (!isPlainEnter) return;
     event.preventDefault();
@@ -95,6 +129,9 @@ export function Composer({
           ))}
         </Box>
       )}
+      {suggestions.length > 0 && (
+        <MentionSuggestions agents={suggestions} highlighted={highlighted} onHighlight={setActiveMention} onPick={pickMention} />
+      )}
       <input
         ref={fileInputRef}
         type="file"
@@ -117,7 +154,10 @@ export function Composer({
         title={lockedReason ?? undefined}
         data-testid="composer-input"
         value={value}
-        onChange={(e) => onChange(e.currentTarget.value)}
+        onChange={(e) => {
+          onChange(e.currentTarget.value);
+          setActiveMention(0);
+        }}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
         classNames={{ input: classes.input }}

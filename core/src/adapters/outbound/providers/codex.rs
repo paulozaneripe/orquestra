@@ -21,7 +21,7 @@ use crate::application::ports::{
 use crate::domain::attachment::AttachmentKind;
 use crate::domain::effort::Effort;
 use crate::domain::locale::{locale, tr, Locale};
-use crate::domain::provider::{first_model_in_families, ModelInfo, ProviderAccount, ProviderInfo};
+use crate::domain::provider::{first_model_in_families, models_in_families, ModelInfo, ProviderAccount, ProviderInfo};
 use crate::domain::tools::command_summary;
 
 /// Id persistido em conversas e agentes desde a versão com a API da OpenAI: não renomear.
@@ -100,6 +100,10 @@ impl LlmProvider for CodexProvider {
 
     fn utility_model(&self, conversation_model: &str) -> Option<String> {
         first_model_in_families(&self.state.models(), UTILITY_FAMILIES).or_else(|| Some(conversation_model.to_string()))
+    }
+
+    fn utility_models(&self) -> Vec<String> {
+        models_in_families(&self.state.models(), UTILITY_FAMILIES)
     }
 
     async fn refresh(&self) -> Result<(), String> {

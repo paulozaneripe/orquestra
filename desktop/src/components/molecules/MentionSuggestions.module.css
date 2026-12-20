@@ -1,0 +1,33 @@
+/* Acima do compositor, alinhada à esquerda do texto (o compositor é a referência de posição). */
+.list {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 12px;
+  z-index: 300;
+  min-width: 220px;
+  max-width: 320px;
+  padding: 4px;
+  border: 1px solid var(--o-border);
+  background: var(--o-surface);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+
+  &[data-active] {
+    background: var(--o-surface-hover);
+  }
+}
+
+.name {
+  color: var(--o-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

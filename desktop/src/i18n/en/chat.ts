@@ -29,6 +29,7 @@ export const chat: typeof Source = {
     stopResponse: 'Stop response',
     sendMessage: 'Send message',
     queueMessage: 'Queue (sent when the response ends)',
+    mentions: 'Agents that can handle the request',
   },
   queued: {
     title: (count: number) => (count === 1 ? '1 queued message' : `${count} queued messages`),
@@ -59,6 +60,12 @@ export const chat: typeof Source = {
     queueFlow: (planApprovalSentence: string) =>
       `The request goes through each agent, in order. ${planApprovalSentence}; rejections from the Tester or the Reviewer send the work back to the Developer.`,
     freeChat: 'Free chat: the Assistant answers directly, without orchestration.',
+    start: {
+      softwareDevelopment: { title: 'Software development', description: 'Default team: plans, implements, tests, reviews and publishes.' },
+      describeQueue: { title: 'Describe a queue', description: 'The Assistant builds agents and rules in free chat.' },
+      buildQueue: { title: 'Build a queue', description: 'Pick agents, order and stops.' },
+      freeChat: { title: 'Free chat', description: 'Direct chat, no queue.' },
+    },
   },
   message: {
     removedAgent: 'Removed agent',

@@ -21,7 +21,7 @@ use crate::application::setup_service::SetupService;
 use crate::domain::effort::PermissionMode;
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::setup::IntegrationKind;
-use crate::domain::tools::{PublishingApproval, ToolAccess, ToolActivity, ToolCallStatus, ToolDecision, ToolFamily, ToolPreview};
+use crate::domain::tools::{self, PublishingApproval, ToolAccess, ToolActivity, ToolCallStatus, ToolDecision, ToolFamily, ToolPreview};
 
 /// Resultado que o agente lê quando o modo de planejamento barra uma ação.
 const PLAN_MODE_REFUSAL_PT_BR: &str = "Recusado: a conversa está no modo de planejamento, que não altera nada (arquivos, comandos ou \
@@ -34,6 +34,24 @@ const CLOSED_REFUSAL_PT_BR: &str = "A resposta terminou antes da aprovação.";
 const CLOSED_REFUSAL_EN: &str = "The reply ended before the approval.";
 const EXPIRED_REFUSAL_PT_BR: &str = "A aprovação não veio a tempo: a ação não foi executada.";
 const EXPIRED_REFUSAL_EN: &str = "The approval did not come in time: the action was not run.";
+
+fn scoped_request_refusal() -> &'static str {
+    tr(
+        "Este pedido foi só para parte da fila e não publica: commit, push e escrever no GitLab, GitHub ou YouTrack ficam para \
+         a publicação.",
+        "This request was for part of the queue only and doesn't publish: commit, push and writing to GitLab, GitHub or YouTrack \
+         are left for publishing.",
+    )
+}
+
+/// Escreve num serviço (MR, comentário...) ou é um comando que grava o histórico, envia ao remoto ou usa `gh`/`glab`.
+fn sends_work_out(activity: &ToolActivity) -> bool {
+    if activity.access == ToolAccess::Write {
+        return true;
+    }
+    let command = activity.arguments.get("command").and_then(Value::as_str);
+    matches!(activity.family, ToolFamily::Git | ToolFamily::Terminal) && command.is_some_and(tools::sends_work_out)
+}
 
 fn plan_mode_refusal() -> &'static str {
     tr(PLAN_MODE_REFUSAL_PT_BR, PLAN_MODE_REFUSAL_EN)
@@ -84,6 +102,9 @@ pub struct ToolSessionContext {
     pub publishing_approval: PublishingApproval,
     /// Recebe as ferramentas do próprio Orquestra (criar agentes, filas e servidores MCP): só o chat livre.
     pub offers_app_tools: bool,
+    /// Pode levar o trabalho adiante: commit, push e as ferramentas que escrevem no GitLab, GitHub ou YouTrack. Falso num
+    /// pedido com escopo (`RequestScope`), que não publica: a recusa vem antes do modo de permissão.
+    pub allows_sending_out: bool,
 }
 
 /// Endereços do servidor local, para as CLIs.
@@ -516,6 +537,11 @@ impl ToolHub {
         publishing: PublishingApproval,
         activity: &ToolActivity,
     ) -> Result<Option<Value>, &'static str> {
+        let allows_sending_out = self.session(token).map_or(true, |context| context.allows_sending_out);
+        if !allows_sending_out && sends_work_out(activity) {
+            self.publish(activity, ToolCallStatus::Denied, Some(scoped_request_refusal()));
+            return Err(scoped_request_refusal());
+        }
         match mode.decide(activity.access, publishing) {
             ToolDecision::Allow => {
                 self.publish(activity, ToolCallStatus::Running, None);
@@ -726,6 +752,7 @@ mod tests {
             permission_mode: mode,
             publishing_approval: PublishingApproval::Always,
             offers_app_tools: false,
+            allows_sending_out: true,
         }
     }
 
@@ -1079,6 +1106,31 @@ mod tests {
         let plan = hub.open_session(context(PermissionMode::Plan));
         let verdict = hub.review_cli_call(&plan.endpoint().unwrap().token, cli_call("c", ToolAccess::Edit)).await;
         assert_eq!(verdict, Ok(CliVerdict::Refuse(PLAN_MODE_REFUSAL_PT_BR)));
+    }
+
+    #[tokio::test]
+    async fn a_scoped_request_never_commits_pushes_or_writes_to_a_service_even_bypassing_permissions() {
+        let (hub, source, events) = hub(vec![IntegrationKind::Youtrack]);
+        let scoped = hub.open_session(ToolSessionContext { allows_sending_out: false, ..context(PermissionMode::BypassPermissions) });
+        let token = scoped.endpoint().unwrap().token;
+        let bash = |id: &str, command: &str| {
+            let (family, access) = crate::domain::tools::classify_command(command);
+            let preview = ToolPreview { summary: command.into(), content: None, format: crate::domain::tools::PreviewFormat::Command };
+            CliToolCall { id: id.into(), tool: "Bash".into(), family, access, arguments: json!({ "command": command }), preview }
+        };
+        let refused = Ok(CliVerdict::Refuse(scoped_request_refusal()));
+        assert_eq!(hub.review_cli_call(&token, bash("a", "git commit -am x")).await, refused);
+        assert_eq!(hub.review_cli_call(&token, bash("b", "git push")).await, refused);
+        assert_eq!(events.statuses().last(), Some(&ToolCallStatus::Denied));
+        assert_eq!(hub.review_cli_call(&token, bash("c", "npm test")).await, Ok(CliVerdict::Allow), "o resto segue o modo");
+        assert_eq!(hub.review_cli_call(&token, bash("d", "git add .")).await, Ok(CliVerdict::Allow));
+        let comment = hub.call_tool(&token, "youtrack_add_issue_comment", json!({})).await.unwrap();
+        assert!(comment.is_error);
+        assert_eq!(source.calls.load(Ordering::SeqCst), 0, "o comentário nem chega ao serviço");
+
+        let whole_queue = hub.open_session(context(PermissionMode::BypassPermissions));
+        let verdict = hub.review_cli_call(&whole_queue.endpoint().unwrap().token, bash("e", "git push")).await;
+        assert_eq!(verdict, Ok(CliVerdict::Allow), "sem escopo, o modo decide");
     }
 
     #[tokio::test]

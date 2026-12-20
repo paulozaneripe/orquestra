@@ -13,7 +13,7 @@ use crate::application::agents_md_service::AgentsMdService;
 use crate::application::catalog_service::CatalogService;
 use crate::application::changes_service::ChangesService;
 use crate::application::attachment_service::AttachmentService;
-use crate::application::chat_service::{ChatService, SendMessageCommand};
+use crate::application::chat_service::{ChatService, ResumeOption, RouteCommand, RouterModelChoice, SendMessageCommand};
 use crate::application::error::AppError;
 use crate::application::events::CoreEvent;
 use crate::application::mcp_server_service::McpServerService;
@@ -30,7 +30,8 @@ use crate::domain::agent::{AgentAppearance, AgentDraft, ModelRef, ModelSource};
 use crate::domain::agents_md::AgentsMdSource;
 use crate::domain::changes::ChangesRange;
 use crate::domain::conversation::ConversationCursor;
-use crate::domain::orchestration::{AfterRecipient, RunActivity};
+use crate::domain::orchestration::{AfterRecipient, RequestScope, RunActivity};
+use crate::domain::routing::RouteNote;
 use crate::domain::merge_request::JobAction;
 use crate::domain::effort::{Effort, PermissionMode};
 use crate::domain::locale::{locale, tr, LanguagePreference, Locale};
@@ -96,6 +97,30 @@ struct Request {
 #[serde(rename_all = "camelCase")]
 struct IdParams {
     id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RequestIdParams {
+    request_id: String,
+}
+
+/// Escolha automática: o pedido, onde ele está e o que o "Para:" oferece para continuar a execução parada.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RouteParams {
+    request_id: String,
+    #[serde(default)]
+    conversation_id: Option<String>,
+    #[serde(default)]
+    queue_id: Option<String>,
+    content: String,
+    #[serde(default)]
+    resume: Vec<ResumeOption>,
+    #[serde(default)]
+    model: Option<RouterModelChoice>,
+    #[serde(default)]
+    effort: Option<Effort>,
 }
 
 #[derive(Deserialize)]
@@ -213,6 +238,15 @@ struct ChatSendParams {
     /// Depois dele: segue a fila (padrão) ou volta a onde a execução estava.
     #[serde(default)]
     after_recipient: AfterRecipient,
+    /// Pedido novo dirigido a um agente (só ele ou até ele); ausente = a fila inteira.
+    #[serde(default)]
+    scope: Option<RequestScope>,
+    /// Pedido novo só de consulta: os agentes não alteram arquivos nem publicam.
+    #[serde(default)]
+    read_only: bool,
+    /// A escolha automática que levou a mensagem: fica registrada nela.
+    #[serde(default)]
+    routing: Option<RouteNote>,
 }
 
 #[derive(Deserialize)]
@@ -678,6 +712,9 @@ impl JsonRpcServer {
                     permission_mode: p.permission_mode,
                     resume_agent_id: p.resume_agent_id,
                     after_recipient: p.after_recipient,
+                    scope: p.scope,
+                    read_only: p.read_only,
+                    routing: p.routing,
                 })?)
             }
             "orchestration.approvePlan" => {
@@ -764,6 +801,28 @@ impl JsonRpcServer {
                 let p: ConversationIdParams = parse(params)?;
                 json!({ "ok": self.chat.cancel(&p.conversation_id) })
             }
+            // Escolha automática: quem atende o pedido, sem executar nada (a tela envia a mensagem com a escolha).
+            "orchestration.route" => {
+                let p: RouteParams = parse(params)?;
+                to_json(
+                    self.chat
+                        .route_request(RouteCommand {
+                            request_id: p.request_id,
+                            conversation_id: p.conversation_id,
+                            queue_id: p.queue_id,
+                            content: p.content,
+                            resume: p.resume,
+                            model: p.model,
+                            effort: p.effort,
+                        })
+                        .await?,
+                )
+            }
+            "orchestration.cancelRoute" => {
+                let p: RequestIdParams = parse(params)?;
+                json!({ "ok": self.chat.cancel_route(&p.request_id) })
+            }
+            "orchestration.routerModels" => to_json(self.chat.router_models()),
             "setup.status" => to_json(self.setup.status()),
             "setup.detectGit" => to_json(self.setup.detect_git().await),
             "setup.testSsh" => {

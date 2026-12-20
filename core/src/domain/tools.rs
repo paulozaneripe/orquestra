@@ -286,6 +286,41 @@ pub fn classify_command(command: &str) -> (ToolFamily, ToolAccess) {
     (family, if read_only { ToolAccess::Read } else { ToolAccess::Command })
 }
 
+/// Subcomandos do git que levam o trabalho adiante (gravam o histórico ou enviam ao remoto).
+const SENDING_GIT: &[&str] = &["commit", "push", "merge", "rebase", "tag", "cherry-pick", "revert", "am"];
+/// CLIs do GitHub e do GitLab: abrem, comentam e fecham MRs e issues no serviço.
+const SERVICE_CLIS: &[&str] = &["gh", "glab"];
+
+/// O comando grava o histórico do git, envia ao remoto ou age no GitHub/GitLab (`gh`, `glab`): num pedido com escopo, que
+/// não publica, ele é recusado. Lê o comando como escrito: um git montado em tempo de execução não é reconhecido.
+pub fn sends_work_out(command: &str) -> bool {
+    let unwrapped = without_wrapping_shell(command.trim());
+    let chained = SEPARATORS.iter().fold(unwrapped.to_string(), |text, separator| text.replace(separator, "|"));
+    chained.split('|').map(words).any(|words| {
+        let Some((program, args)) = words.split_first() else { return false };
+        match program_name(program).as_str() {
+            "git" => git_subcommand(args).is_some_and(|subcommand| SENDING_GIT.contains(&subcommand)),
+            name => SERVICE_CLIS.contains(&name),
+        }
+    })
+}
+
+/// Opções do git antes do subcomando que levam um valor separado (`git -c chave=valor commit`).
+const GIT_OPTIONS_WITH_VALUE: &[&str] = &["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"];
+
+/// O subcomando do git: a primeira palavra depois das opções globais (e dos valores delas).
+fn git_subcommand(args: &[String]) -> Option<&str> {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if GIT_OPTIONS_WITH_VALUE.contains(&arg.as_str()) {
+            args.next();
+        } else if !arg.starts_with('-') {
+            return Some(arg);
+        }
+    }
+    None
+}
+
 /// Shells que embrulham o comando de verdade (o Codex no Windows manda `"...\powershell.exe" -Command "..."`).
 const WRAPPING_SHELLS: &[&str] = &["powershell", "pwsh", "bash", "sh", "zsh", "cmd"];
 /// Opção do shell depois da qual vem o comando embrulhado.
@@ -363,6 +398,24 @@ fn is_read_only_git(args: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commands_that_record_send_or_publish_the_work_are_told_apart() {
+        for command in [
+            "git commit -m \"x\"",
+            "git push -u origin feature/x",
+            "cd C:\\repo && git -c user.name=x commit -am y",
+            "git status; git push",
+            "glab mr create --fill",
+            "gh pr comment 3 --body ok",
+            r#""C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -Command "git push""#,
+        ] {
+            assert!(sends_work_out(command), "{command}");
+        }
+        for command in ["git status", "git diff --stat", "git add .", "npm test", "cargo build", "echo commit", "git log --grep push"] {
+            assert!(!sends_work_out(command), "{command}");
+        }
+    }
 
     #[test]
     fn the_command_summary_drops_the_wrapping_shell_and_the_cd_prefix() {

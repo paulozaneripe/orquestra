@@ -1,0 +1,113 @@
+import type { Page } from '@playwright/test';
+
+import { expect, invokeCore, sendMessage, skipSetup, test, useDemoForAgents } from './app';
+
+// O Eco faz o papel do LLM do Orquestrador: escolhe pelas palavras do pedido (testes → Testador, analise → Planejador só
+// de consulta, "quem deve revisar" → pergunta, "falhe a escolha" → resposta fora do formato, o resto → fila inteira).
+
+const repliesOf = (page: Page, name: string) => page.getByTestId('message-agent').filter({ hasText: name });
+const routingStrip = (page: Page) => page.getByTestId('auto-routing');
+
+test.beforeEach(async ({ orquestra: { page } }) => {
+  await useDemoForAgents(page, { autoRouting: true });
+  await invokeCore(page, 'queues.setFlow', { id: 'default', planApproval: 'never', publication: 'onClick' });
+  await page.reload();
+  await skipSetup(page);
+  await page.getByTestId('queue-default').click();
+});
+
+test('Automático: o pedido vai a quem a escolha indicar, com a linha da escolha abaixo da mensagem', async ({ orquestra: { page } }) => {
+  test.setTimeout(180_000);
+  const chip = page.getByTestId('message-target');
+  await expect(chip).toHaveText('Para: Automático');
+  // A conversa vazia oferece, abaixo do campo, outros jeitos de começar (a fila Padrão já está escolhida).
+  await expect(page.getByTestId('start-describeQueue')).toBeVisible();
+  await expect(page.getByTestId('start-freeChat')).toBeVisible();
+  await expect(page.getByTestId('start-softwareDevelopment')).toHaveCount(0);
+
+  await sendMessage(page, 'Rode os testes da validação de CPF');
+  await expect(page.getByTestId('message-routing').first()).toHaveText('Escolha automática: Testador · só ele');
+  await expect(page.getByTestId('queue-rail')).toHaveAttribute('data-status', 'approved', { timeout: 90_000 });
+  await expect(repliesOf(page, 'Testador')).toHaveCount(1);
+  await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
+  // Depois do envio, o "Para:" volta ao Automático.
+  await expect(chip).toHaveText('Para: Automático');
+
+  // Pedido só de análise: o Planejador, sem alterar arquivos.
+  await sendMessage(page, 'Analise a arquitetura do cadastro, sem implementar');
+  await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: Planejador · só ele · sem alterar arquivos');
+  await expect(repliesOf(page, 'Planejador')).toHaveCount(2, { timeout: 90_000 });
+  await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
+});
+
+test('Pedido ambíguo: a pergunta aparece antes de qualquer agente e a resposta escolhida envia o pedido', async ({
+  orquestra: { page },
+}) => {
+  test.setTimeout(180_000);
+  await sendMessage(page, 'Quem deve revisar a validação de CPF?');
+  await expect(routingStrip(page)).toHaveAttribute('data-phase', 'clarify');
+  await expect(routingStrip(page)).toContainText('Quem deve revisar?');
+  // Nada começou: nenhuma mensagem foi enviada.
+  await expect(page.getByTestId('user-message')).toHaveCount(0);
+
+  await page.getByTestId('auto-routing-option-1').click();
+  await expect(routingStrip(page)).toHaveCount(0);
+  await expect(page.getByTestId('message-routing')).toHaveText('Escolha automática: Testador · só ele');
+  await expect(repliesOf(page, 'Testador')).toHaveCount(1, { timeout: 90_000 });
+});
+
+test('Escolha que falha: tentar de novo, escolher à mão (o texto volta ao campo) ou cancelar', async ({ orquestra: { page } }) => {
+  const input = page.getByTestId('composer-input');
+  await sendMessage(page, 'Falhe a escolha, por favor');
+  await expect(routingStrip(page)).toHaveAttribute('data-phase', 'failed');
+  await expect(input).toHaveValue('');
+
+  await page.getByTestId('auto-routing-retry').click();
+  await expect(routingStrip(page)).toHaveAttribute('data-phase', 'failed');
+
+  await page.getByTestId('auto-routing-choose').click();
+  await expect(routingStrip(page)).toHaveCount(0);
+  await expect(input).toHaveValue('Falhe a escolha, por favor');
+  await expect(page.getByTestId('request-scope-whole')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('message-target')).toHaveText('Para: Fila inteira');
+
+  // De volta ao Automático, cancelar devolve o texto sem enviar nada.
+  await page.getByTestId('message-target').click();
+  await page.getByTestId('message-target-auto').click();
+  await page.getByTestId('send-button').click();
+  await expect(routingStrip(page)).toHaveAttribute('data-phase', 'failed');
+  await page.getByTestId('auto-routing-cancel').click();
+  await expect(input).toHaveValue('Falhe a escolha, por favor');
+  await expect(page.getByTestId('user-message')).toHaveCount(0);
+});
+
+test('No modo "Perguntar sempre", o pedido que altera arquivos espera o Começar', async ({ orquestra: { page } }) => {
+  test.setTimeout(180_000);
+  await page.getByTestId('open-settings').click();
+  await page.getByTestId('settings-tab-orchestration').click();
+  // Só os modelos pequenos das contas prontas: o Eco, padrão por ser o do LLM global.
+  await expect(page.getByTestId('orchestration-router-model')).toContainText('· padrão');
+  await expect(page.getByTestId('orchestration-examples')).toContainText('Testador · só ele');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('permission-mode').click();
+  await page.getByTestId('permission-mode-ask').click();
+
+  await sendMessage(page, 'Crie a função validaCpf');
+  await expect(routingStrip(page)).toHaveAttribute('data-phase', 'confirm');
+  await expect(routingStrip(page)).toContainText('Escolha automática: Fila inteira');
+  await expect(page.getByTestId('user-message')).toHaveCount(0);
+  await page.getByTestId('auto-routing-start').click();
+  await expect(page.getByTestId('message-routing')).toHaveText('Escolha automática: Fila inteira');
+  await expect(repliesOf(page, 'Planejador')).toHaveCount(1, { timeout: 90_000 });
+});
+
+test('Desligada nas Configurações, o "Para:" de um pedido novo volta a ser a fila inteira', async ({ orquestra: { page } }) => {
+  await expect(page.getByTestId('message-target')).toHaveText('Para: Automático');
+  await page.getByTestId('open-settings').click();
+  await page.getByTestId('settings-tab-orchestration').click();
+  // O campo do Switch fica escondido sob o trilho: o clique vai pelo trilho.
+  await page.getByTestId('orchestration-auto-routing').locator('xpath=..').click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('message-target')).toHaveText('Para: Fila inteira');
+});

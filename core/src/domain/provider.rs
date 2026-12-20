@@ -34,6 +34,8 @@ pub struct ModelInfo {
     /// Explicação de cada nível, quando a CLI dá uma. Vai para a interface pela escala (`EffortScale`), não por modelo.
     #[serde(skip)]
     pub effort_descriptions: Vec<(Effort, String)>,
+    /// Pequeno e barato (`LlmProvider::utility_models`): o chat livre começa no primeiro deles. Quem marca é o catálogo.
+    pub is_small: bool,
 }
 
 impl ModelInfo {
@@ -43,7 +45,16 @@ impl ModelInfo {
     }
 
     pub fn in_family(id: &str, name: &str, family: &str, version: &str) -> Self {
-        Self { id: id.into(), name: name.into(), family: family.into(), version: version.into(), context_window: None, effort_levels: Vec::new(), effort_descriptions: Vec::new() }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            family: family.into(),
+            version: version.into(),
+            context_window: None,
+            effort_levels: Vec::new(),
+            effort_descriptions: Vec::new(),
+            is_small: false,
+        }
     }
 
     pub fn with_limits(mut self, context_window: Option<u64>, effort_levels: Vec<Effort>) -> Self {
@@ -81,6 +92,12 @@ pub fn first_model_in_families(models: &[ModelInfo], family_prefixes: &[&str]) -
         let prefix = prefix.to_lowercase();
         models.iter().find(|m| m.family.to_lowercase().starts_with(&prefix)).map(|m| m.id.clone())
     })
+}
+
+/// Todos os modelos das famílias dadas, na ordem do catálogo (ex.: os modelos pequenos e baratos de uma conta).
+pub fn models_in_families(models: &[ModelInfo], family_prefixes: &[&str]) -> Vec<String> {
+    let prefixes: Vec<String> = family_prefixes.iter().map(|prefix| prefix.to_lowercase()).collect();
+    models.iter().filter(|m| prefixes.iter().any(|prefix| m.family.to_lowercase().starts_with(prefix))).map(|m| m.id.clone()).collect()
 }
 
 /// Conta logada numa CLI: quem é e o plano da assinatura (como a CLI o chama, ex.: "max", "plus"), quando ela informa.

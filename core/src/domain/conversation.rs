@@ -6,6 +6,7 @@ use crate::domain::agent::ModelRef;
 use crate::domain::attachment::AttachmentInfo;
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::orchestration::{Run, StepKind, Verdict};
+use crate::domain::routing::RouteNote;
 use crate::domain::tools::ToolActivity;
 
 const TITLE_MAX_CHARS: usize = 48;
@@ -69,6 +70,8 @@ pub struct Message {
     pub verdict: Option<Verdict>,
     /// Contexto ocupado nesta resposta (entrada + saída, em tokens): o anel de cada agente na fila.
     pub context_tokens: Option<u64>,
+    /// Mensagem do usuário levada pela escolha automática: quem a atendeu e por quê (a linha abaixo dela na conversa).
+    pub routing: Option<RouteNote>,
 }
 
 impl Message {
@@ -87,6 +90,7 @@ impl Message {
             step: None,
             verdict: None,
             context_tokens: None,
+            routing: None,
         }
     }
 
@@ -118,6 +122,7 @@ impl Message {
             step: None,
             verdict: None,
             context_tokens: None,
+            routing: None,
         }
     }
 

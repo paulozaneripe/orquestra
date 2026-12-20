@@ -13,6 +13,7 @@ import {
   IconPlugConnected,
   IconPlus,
   IconRobot,
+  IconRoute,
   IconSparkles,
   IconUserCheck,
 } from '@tabler/icons-react';
@@ -35,6 +36,7 @@ import { CustomMcpServers } from './CustomMcpServers';
 import { GitProfileForm } from './GitProfileForm';
 import { IntegrationConnections } from './IntegrationConnections';
 import { NotificationSettings } from './NotificationSettings';
+import { OrchestrationSettings } from './OrchestrationSettings';
 import { ToolCatalogError } from './IntegrationTools';
 import { ProviderConnections } from './ProviderConnections';
 import { RepositoryRoots } from './RepositoryRoots';
@@ -115,6 +117,15 @@ function AgentsPanel() {
           <AgentSummaryRow key={agent.id} agent={agent} onEdit={() => openAgentEditor({ mode: 'edit', agentId: agent.id })} />
         ))}
       </Stack>
+    </Section>
+  );
+}
+
+function OrchestrationPanel() {
+  const t = useMessages().settings.orchestration;
+  return (
+    <Section title={t.title} description={t.description}>
+      <OrchestrationSettings />
     </Section>
   );
 }
@@ -278,6 +289,7 @@ interface SettingsTabDefinition {
 const TABS: SettingsTabDefinition[] = [
   { value: 'general', icon: <IconAdjustments size={16} />, panel: GeneralPanel },
   { value: 'agents', icon: <IconRobot size={16} />, panel: AgentsPanel },
+  { value: 'orchestration', icon: <IconRoute size={16} />, panel: OrchestrationPanel },
   { value: 'appearance', icon: <IconPalette size={16} />, panel: AppearancePanel },
   { value: 'notifications', icon: <IconBell size={16} />, panel: NotificationsPanel },
   { value: 'providers', icon: <IconKey size={16} />, panel: ProvidersPanel, resetsOnLeave: true },

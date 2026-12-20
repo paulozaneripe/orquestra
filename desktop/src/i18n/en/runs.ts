@@ -59,6 +59,7 @@ export const runs: typeof Source = {
     waiting: 'waiting',
     actsOnPublish: 'acts when publishing',
     actsAfterPublication: 'acts after publishing',
+    outsideRequest: 'outside this request',
   },
 
   workCopy: {
@@ -161,10 +162,46 @@ export const runs: typeof Source = {
     },
     ariaLabel: 'Who gets the message',
     to: (name: string, badge: string) => `To: ${name} · ${badge}`,
-    newRequest: 'New request',
     resumesAt: 'The queue resumes at the chosen agent',
     afterAgent: (name: string) => `After ${name}`,
-    newRequestFull: 'New request (the whole queue, from the start)',
+  },
+
+  autoRouting: {
+    automatic: 'Automatic',
+    automaticDescription: 'The Orchestrator LLM reads the request and picks who handles it.',
+    withoutChangingFiles: 'without changing files',
+    identifying: 'Finding out who should handle it…',
+    chosen: (label: string) => `Automatic choice: ${label}`,
+    clarifyTitle: 'Before starting',
+    confirmTitle: (label: string) => `Automatic choice: ${label}`,
+    confirmDescription: 'This request changes files. Start?',
+    start: 'Start',
+    failedTitle: "The automatic choice didn't work",
+    chooseAgent: 'Choose agent',
+    retry: 'Try again',
+    cancel: 'Cancel',
+  },
+
+  requestScope: {
+    newRequest: 'New request',
+    wholeQueue: 'Whole queue',
+    wholeQueueDescription: 'Every agent of the request, from start to finish.',
+    to: (label: string) => `To: ${label}`,
+    toAgent: (name: string, badge: string) => `To: ${name} · ${badge}`,
+    chooseAgent: 'Or just part of the queue',
+    reachOf: (name: string) => `With ${name}`,
+    reach: {
+      onlyAgent: {
+        label: 'Only them',
+        description: 'Only they act (with the Planner first if the conversation has nowhere to work yet). No commit or publishing.',
+        badge: 'only them',
+      },
+      upToAgent: {
+        label: 'Up to them',
+        description: 'The queue runs from the start up to them and stops. No commit or publishing.',
+        badge: 'up to them',
+      },
+    },
   },
 
   queueFlow: {

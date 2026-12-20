@@ -18,7 +18,8 @@ import { messages as uiTexts } from '../i18n';
 export type RunMessage = Pick<Message, 'agentId' | 'runId' | 'step' | 'verdict' | 'status'>;
 
 /** Situação de um agente na coluna da fila: a borda do círculo mostra cada uma. */
-export type RunAgentState = 'succeeded' | 'rejected' | 'failed' | 'active' | 'waiting' | 'blocked' | 'stopped' | 'pending';
+/** `outside`: um agente da fila que não faz parte deste pedido (pedido com escopo). */
+export type RunAgentState = 'succeeded' | 'rejected' | 'failed' | 'active' | 'waiting' | 'blocked' | 'stopped' | 'pending' | 'outside';
 
 export interface RunAgentProgress {
   agentId: string;
@@ -128,6 +129,22 @@ function stateAtCurrent(run: Run, ofRun: RunMessage[], agentId: string): Omit<Ru
  * tentativa atual); o da vez depende de como a execução está; os seguintes ainda não chegaram, ou reprovaram numa volta
  * anterior e vão atuar de novo. `publishAgentIds`: os da fila que só atuam ao publicar, mostrados no fim de um pedido.
  */
+/**
+ * A fila inteira na ordem dela: os agentes da execução como estão e, entre eles, os que ficaram fora deste pedido (um
+ * pedido com escopo atua só numa parte da fila). Se a execução não cabe na ordem da fila (a fila mudou depois), fica como
+ * estava.
+ */
+export function withAgentsOutsideRequest(progress: RunAgentProgress[], queueAgentIds: string[]): RunAgentProgress[] {
+  const outside = uiTexts().runs.agentProgress.outsideRequest;
+  let next = 0;
+  const merged = queueAgentIds.map((agentId): RunAgentProgress => {
+    if (progress[next]?.agentId !== agentId) return { agentId, state: 'outside', result: outside };
+    next += 1;
+    return progress[next - 1];
+  });
+  return next === progress.length ? merged : progress;
+}
+
 export function runAgentsProgress(run: Run, messages: RunMessage[], publishAgentIds: string[] = []): RunAgentProgress[] {
   // Numa mensagem com volta só o da vez atua: os outros ficam como estavam antes dela.
   const beforeDetour = run.returnPoint
@@ -144,15 +161,16 @@ export function runAgentsProgress(run: Run, messages: RunMessage[], publishAgent
   // Quem o usuário escolheu para resolver o bloqueio, de fora do pedido (o Publicador...), atua sem tirar a vez do Desenvolvedor.
   const acting = currentAgentId(run);
   const guestResolver = run.hasOpenBlocker && acting === run.chosenResolverId && !run.agentIds.includes(acting ?? '') ? acting : undefined;
-  const upcoming: RunAgentProgress[] =
-    run.kind === 'task'
-      ? publishAgentIds
-          .filter((id) => !run.agentIds.includes(id))
-          .map((agentId, index): RunAgentProgress => {
-            if (agentId === guestResolver) return { agentId, ...stateAtCurrent(run, ofRun, agentId) };
-            return { agentId, state: 'pending', result: index === 0 ? t.actsOnPublish : t.actsAfterPublication };
-          })
-      : [];
+  // Quem atua na publicação espera no fim, salvo num pedido com escopo que não tem o que publicar (sem o Desenvolvedor).
+  const awaitsPublication = run.kind === 'task' && (!run.scope || run.publishes);
+  const upcoming: RunAgentProgress[] = awaitsPublication
+    ? publishAgentIds
+        .filter((id) => !run.agentIds.includes(id))
+        .map((agentId, index): RunAgentProgress => {
+          if (agentId === guestResolver) return { agentId, ...stateAtCurrent(run, ofRun, agentId) };
+          return { agentId, state: 'pending', result: index === 0 ? t.actsOnPublish : t.actsAfterPublication };
+        })
+    : [];
   const progress = run.agentIds.map((agentId, index): RunAgentProgress => {
     if (beforeDetour && index !== run.nextIndex) return beforeDetour[index];
     // O Publicador pode responder e a publicação falhar depois, na conferência do MR no GitLab (a vez continua nele).

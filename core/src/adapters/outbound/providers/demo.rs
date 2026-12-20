@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use crate::application::ports::{
     ActivityKind, CancelSignal, ChatActivity, ChatOutcome, ChatRequest, ContentBlock, LlmProvider, StopReason, TokenSink, TokenUsage,
 };
+use crate::application::intent_router::{ROUTER_HEADING, ROUTER_HEADING_EN};
 use crate::application::orchestration_prompt::{ORCHESTRATION_HEADING, ORCHESTRATION_HEADING_EN, YOUR_TURN, YOUR_TURN_EN};
 use crate::domain::attachment::AttachmentKind;
 use crate::domain::locale::{locale, tr, Locale};
@@ -48,6 +49,11 @@ impl LlmProvider for DemoProvider {
             models: vec![ModelInfo::new("demo-echo", tr("Eco (local)", "Echo (local)"))
                 .with_limits(Some(DEMO_CONTEXT_WINDOW), Effort::list(&DEMO_EFFORT_LEVELS))],
         }
+    }
+
+    /// O Eco também faz a escolha automática nos testes (responde no formato quando reconhece o pedido).
+    fn utility_models(&self) -> Vec<String> {
+        vec!["demo-echo".into()]
     }
 
     /// Lê tudo: serve para testar anexos sem rede.
@@ -141,6 +147,9 @@ fn is_orchestration(system: &str) -> bool {
 }
 
 fn compose_reply(request: &ChatRequest) -> String {
+    if request.system_prompt.as_deref().is_some_and(|p| p.starts_with(ROUTER_HEADING) || p.starts_with(ROUTER_HEADING_EN)) {
+        return route_reply(last_user_text(request));
+    }
     if let Some(system) = request.system_prompt.as_deref().filter(|p| is_orchestration(p)) {
         return orchestration_reply(request, system);
     }
@@ -149,6 +158,38 @@ fn compose_reply(request: &ChatRequest) -> String {
         return tr(FORMAT_SHOWCASE_PT_BR, FORMAT_SHOWCASE_EN).to_string();
     }
     echo_reply(request, last_user)
+}
+
+/// A escolha automática do Eco, previsível pelas palavras do pedido (o último bloco do texto): falha simulada, pergunta,
+/// só análise com o Planejador, só os testes com o Testador, continuar a execução parada ou a fila inteira.
+fn route_reply(prompt: &str) -> String {
+    let request = prompt.rsplit("\n\n").next().unwrap_or(prompt).to_lowercase();
+    let has_agent = |id: &str| prompt.contains(&format!("- agentId \"{id}\""));
+    let has = |words: &[&str]| words.iter().any(|word| request.contains(word));
+    if has(&["falhe a escolha", "fail the choice"]) {
+        return tr("Não sei dizer.", "I can't tell.").into();
+    }
+    if has(&["quem deve revisar", "who should review"]) && has_agent("reviewer") && has_agent("tester") {
+        return r#"{"kind":"clarify","question":"Quem deve revisar?","options":[{"label":"O Revisor","kind":"onlyAgent","agentId":"reviewer","readOnly":true},{"label":"O Testador","kind":"onlyAgent","agentId":"tester"}]}"#.into();
+    }
+    if has(&["analise", "analyze", "explique", "explain", "sem implementar"]) && has_agent("planner") {
+        return r#"{"kind":"onlyAgent","agentId":"planner","readOnly":true,"reason":"Eco: é só uma análise, sem alterar arquivos."}"#.into();
+    }
+    if has(&["testes", "tests"]) && has_agent("tester") {
+        return r#"{"kind":"onlyAgent","agentId":"tester","reason":"Eco: o pedido é só rodar os testes."}"#.into();
+    }
+    if has(&["continue", "continuar"]) {
+        let resume = prompt.split("\n\n").find(|section| section.contains("after: ")).and_then(|section| {
+            let line = section.lines().find(|line| line.contains("after: "))?;
+            let agent = line.split('"').nth(1)?;
+            let mode = line.rsplit("after: ").next()?.split(',').next()?.trim();
+            Some(format!(r#"{{"kind":"resume","agentId":"{agent}","after":"{mode}","reason":"Eco: continua a execução parada."}}"#))
+        });
+        if let Some(resume) = resume {
+            return resume;
+        }
+    }
+    r#"{"kind":"wholeQueue","reason":"Eco: um pedido de trabalho completo."}"#.into()
 }
 
 /// Prefixos com que o histórico envia um arquivo de texto anexado (em português e em inglês).

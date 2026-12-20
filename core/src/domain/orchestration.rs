@@ -3,6 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::domain::agent::{AgentProfile, AgentRole};
 use crate::domain::conversation::new_id;
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::queue::QueueFlow;
@@ -172,7 +173,7 @@ pub fn run_not_stopped() -> &'static str {
 
 /// Como a execução segue depois do agente que o usuário escolheu para receber a mensagem. As chaves são contrato com a
 /// interface: não renomear.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AfterRecipient {
     /// Os agentes seguintes da fila atuam depois dele, como de costume.
@@ -183,6 +184,69 @@ pub enum AfterRecipient {
     /// Com o pedido parado num bloqueio do Desenvolvedor: ele resolve o bloqueio com a mensagem (qualquer agente da fila,
     /// também o Publicador e quem vem depois dele) e o Desenvolvedor retoma a implementação.
     ResolveBlocker,
+}
+
+/// Até onde vai um pedido novo dirigido a um agente da fila. As chaves são contrato com a interface e com o banco: não
+/// renomear.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RequestReach {
+    /// Só ele atua (com o Planejador antes, se ainda não há onde trabalhar).
+    OnlyAgent,
+    /// A fila do começo até ele: quem vem depois não atua.
+    UpToAgent,
+}
+
+/// Pedido novo dirigido a um agente: a execução leva só a fatia da fila que ele pede. Sem escopo, o pedido é da fila
+/// inteira. Numa execução com escopo, nada é publicado nem enviado ao remoto: commit, push e as ferramentas que publicam
+/// são recusados, e a fila não publica sozinha no fim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestScope {
+    pub agent_id: String,
+    pub reach: RequestReach,
+}
+
+impl RequestScope {
+    /// Os agentes do pedido (`request`: a parte da fila antes do Publicador, na ordem) que a execução leva. Só um agente
+    /// que não é o Planejador, sem cópias de um trabalho anterior (`has_work_copies`), não saberia em que repositório
+    /// trabalhar: o Planejador vai antes dele, para escolher repositório e branch.
+    pub fn agents_of(&self, request: &[AgentProfile], has_work_copies: bool) -> Result<Vec<String>, String> {
+        let index = request.iter().position(|agent| agent.id == self.agent_id);
+        let index = index.ok_or_else(|| scope_agent_outside_request().to_string())?;
+        let ids = |agents: &[AgentProfile]| agents.iter().map(|agent| agent.id.clone()).collect::<Vec<_>>();
+        if self.reach == RequestReach::UpToAgent {
+            return Ok(ids(&request[..=index]));
+        }
+        let agent = &request[index];
+        if agent.role == AgentRole::Planner || has_work_copies {
+            return Ok(vec![agent.id.clone()]);
+        }
+        let planner = request.iter().find(|agent| agent.role == AgentRole::Planner).ok_or_else(|| no_planner_for_scope(&agent.name))?;
+        Ok(vec![planner.id.clone(), agent.id.clone()])
+    }
+}
+
+fn scope_agent_outside_request() -> &'static str {
+    tr(
+        "O agente escolhido não está entre os que atendem um pedido nesta fila (o Publicador e quem vem depois dele só atuam \
+         ao publicar).",
+        "The chosen agent isn't one of those who handle a request in this queue (the Publisher and those after it only act \
+         when publishing).",
+    )
+}
+
+fn no_planner_for_scope(name: &str) -> String {
+    match locale() {
+        Locale::PtBr => format!(
+            "Sem um trabalho anterior nesta conversa, {name} não sabe em que repositório trabalhar, e a fila não tem o Planejador \
+             para escolher. Mande o pedido para a fila inteira."
+        ),
+        Locale::En => format!(
+            "Without earlier work in this conversation, {name} doesn't know which repository to work in, and the queue has no \
+             Planner to choose it. Send the request to the whole queue."
+        ),
+    }
 }
 
 /// Onde a execução estava quando o usuário mandou a mensagem a um agente com volta: depois dele, ela volta para cá.
@@ -580,6 +644,12 @@ pub struct Run {
     pub flow: QueueFlow,
     /// O resultado que espera a aprovação do usuário (`RunStatus::AwaitingStepApproval`); a vez continua no agente dele.
     pub awaiting_step: Option<AwaitingStep>,
+    /// Pedido dirigido a um agente (`RequestScope`): a execução leva só a fatia dele e não publica. `None` = a fila inteira.
+    pub scope: Option<RequestScope>,
+    /// Pedido só de consulta: os agentes leem e respondem, sem alterar arquivos (as ferramentas seguem o modo Só planejar) e
+    /// sem publicar.
+    #[serde(default)]
+    pub read_only: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -607,6 +677,8 @@ impl Run {
             previous_publication: None,
             flow: QueueFlow::default(),
             awaiting_step: None,
+            scope: None,
+            read_only: false,
             created_at: now,
             updated_at: now,
         }
@@ -1045,6 +1117,25 @@ impl Run {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scoped_request_takes_only_its_slice_and_the_planner_goes_first_when_there_is_nowhere_to_work() {
+        use crate::adapters::outbound::seed::default_agents;
+        let request: Vec<AgentProfile> = default_agents().into_iter().filter(|a| a.id != "publisher" && a.id != "assistant").collect();
+        let scope = |agent_id: &str, reach| RequestScope { agent_id: agent_id.into(), reach };
+        let slice = |scope: RequestScope, has_repositories| scope.agents_of(&request, has_repositories);
+
+        assert_eq!(slice(scope("tester", RequestReach::OnlyAgent), false).unwrap(), ["planner", "tester"]);
+        assert_eq!(slice(scope("tester", RequestReach::OnlyAgent), true).unwrap(), ["tester"]);
+        assert_eq!(slice(scope("planner", RequestReach::OnlyAgent), false).unwrap(), ["planner"]);
+        assert_eq!(slice(scope("developer", RequestReach::UpToAgent), false).unwrap(), ["planner", "developer"]);
+        assert_eq!(slice(scope("reviewer", RequestReach::UpToAgent), true).unwrap(), ["planner", "developer", "tester", "reviewer"]);
+        // O Publicador não atende pedidos; sem o Planejador, um agente sozinho não sabe onde trabalhar.
+        assert!(slice(scope("publisher", RequestReach::OnlyAgent), true).is_err());
+        let without_planner: Vec<AgentProfile> = request.iter().filter(|a| a.id != "planner").cloned().collect();
+        assert!(scope("developer", RequestReach::OnlyAgent).agents_of(&without_planner, false).is_err());
+        assert_eq!(scope("developer", RequestReach::OnlyAgent).agents_of(&without_planner, true).unwrap(), ["developer"]);
+    }
 
     #[test]
     fn the_chosen_resolver_acts_outside_the_request_and_hands_back_to_the_developer() {

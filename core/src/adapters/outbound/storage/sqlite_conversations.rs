@@ -25,7 +25,7 @@ use crate::domain::conversation::{
 };
 
 /// Migrações em ordem; a versão aplicada fica em `PRAGMA user_version`. Nunca editar uma já publicada: criar a próxima.
-const MIGRATIONS: &[(&str, &str)] = &[("0001_conversas_mensagens_busca", MIGRATION_0001), ("0002_anexos", MIGRATION_0002), ("0003_esforco_permissao_contexto", MIGRATION_0003), ("0004_orquestracao", MIGRATION_0004), ("0005_repositorios_da_execucao", MIGRATION_0005), ("0006_tipo_da_execucao", MIGRATION_0006), ("0007_bloqueios_da_execucao", MIGRATION_0007), ("0008_publicacao_confirmada", MIGRATION_0008), ("0009_volta_depois_do_agente", MIGRATION_0009), ("0010_fila_que_publica", MIGRATION_0010), ("0011_chamadas_de_ferramenta", MIGRATION_0011), ("0012_servidor_da_chamada", MIGRATION_0012), ("0013_publicacao_anterior_do_pedido", MIGRATION_0013), ("0014_quem_resolve_escolhido", MIGRATION_0014), ("0015_fluxo_e_resultado_aguardando", MIGRATION_0015)];
+const MIGRATIONS: &[(&str, &str)] = &[("0001_conversas_mensagens_busca", MIGRATION_0001), ("0002_anexos", MIGRATION_0002), ("0003_esforco_permissao_contexto", MIGRATION_0003), ("0004_orquestracao", MIGRATION_0004), ("0005_repositorios_da_execucao", MIGRATION_0005), ("0006_tipo_da_execucao", MIGRATION_0006), ("0007_bloqueios_da_execucao", MIGRATION_0007), ("0008_publicacao_confirmada", MIGRATION_0008), ("0009_volta_depois_do_agente", MIGRATION_0009), ("0010_fila_que_publica", MIGRATION_0010), ("0011_chamadas_de_ferramenta", MIGRATION_0011), ("0012_servidor_da_chamada", MIGRATION_0012), ("0013_publicacao_anterior_do_pedido", MIGRATION_0013), ("0014_quem_resolve_escolhido", MIGRATION_0014), ("0015_fluxo_e_resultado_aguardando", MIGRATION_0015), ("0016_escopo_do_pedido", MIGRATION_0016), ("0017_pedido_so_de_consulta", MIGRATION_0017)];
 
 /// `seq INTEGER PRIMARY KEY` é o rowid estável que o índice FTS usa (um VACUUM não o renumera); `id` é o UUID público.
 /// Datas em microssegundos UTC. A busca usa índices FTS5 de conteúdo externo, mantidos por triggers.
@@ -227,6 +227,19 @@ ALTER TABLE runs ADD COLUMN chosen_resolver_id TEXT;
 const MIGRATION_0015: &str = r#"
 ALTER TABLE runs ADD COLUMN flow TEXT;
 ALTER TABLE runs ADD COLUMN awaiting_step TEXT;
+"#;
+
+/// Pedido dirigido a um agente (`RequestScope`, em JSON): a fatia da fila que a execução leva (19/12). As execuções
+/// gravadas antes ficam sem escopo: eram da fila inteira.
+const MIGRATION_0016: &str = r#"
+ALTER TABLE runs ADD COLUMN scope TEXT;
+"#;
+
+/// Pedido só de consulta (`Run::read_only`): os agentes não alteram arquivos nem publicam. As execuções gravadas antes
+/// podiam alterar. E a escolha automática que levou a mensagem do usuário (`RouteNote`, em JSON); as de antes não tinham.
+const MIGRATION_0017: &str = r#"
+ALTER TABLE runs ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN routing TEXT;
 "#;
 
 /// Marcadores que o `snippet()` do FTS5 põe em volta dos termos encontrados (caracteres de controle, nunca digitados).
@@ -765,8 +778,8 @@ fn write_conversation(connection: &Connection, conversation: &Conversation) -> r
     // Só regrava a mensagem que mudou: as demais não geram escrita nem reindexação na busca.
     let mut statement = connection.prepare_cached(
         "INSERT INTO messages (id, conversation_id, position, role, content, status, provider_id, model, created_at,
-            agent_id, run_id, step, verdict, context_tokens)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+            agent_id, run_id, step, verdict, context_tokens, routing)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
          ON CONFLICT (id) DO UPDATE SET content = excluded.content, status = excluded.status, position = excluded.position,
             verdict = excluded.verdict, context_tokens = excluded.context_tokens
          WHERE messages.content IS NOT excluded.content OR messages.status IS NOT excluded.status
@@ -774,6 +787,8 @@ fn write_conversation(connection: &Connection, conversation: &Conversation) -> r
             OR messages.context_tokens IS NOT excluded.context_tokens",
     )?;
     for (position, message) in conversation.messages.iter().enumerate() {
+        let routing =
+            message.routing.as_ref().map(serde_json::to_string).transpose().map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
         statement.execute(params![
             message.id,
             conversation.id,
@@ -789,6 +804,7 @@ fn write_conversation(connection: &Connection, conversation: &Conversation) -> r
             message.step.map(StepKind::key),
             message.verdict.map(Verdict::key),
             message.context_tokens.map(|t| t as i64),
+            routing,
         ])?;
         link_attachments(connection, message)?;
     }
@@ -807,12 +823,14 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
     let flow = serde_json::to_string(&run.flow).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
     let awaiting_step =
         run.awaiting_step.as_ref().map(serde_json::to_string).transpose().map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+    let scope = run.scope.as_ref().map(serde_json::to_string).transpose().map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
     connection
         .prepare_cached(
             "INSERT INTO runs (id, conversation_id, status, agent_ids, next_index, developer_returns, max_developer_returns,
                 created_at, updated_at, repositories, kind, blocker_returns, max_blocker_returns, blocker_resolver_id, has_open_blocker,
-                published, return_index, return_status, publishes, previous_publication, chosen_resolver_id, flow, awaiting_step)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
+                published, return_index, return_status, publishes, previous_publication, chosen_resolver_id, flow, awaiting_step,
+                scope, read_only)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
              ON CONFLICT (id) DO UPDATE SET status = excluded.status, agent_ids = excluded.agent_ids, next_index = excluded.next_index,
                 developer_returns = excluded.developer_returns, updated_at = excluded.updated_at,
                 repositories = excluded.repositories, blocker_returns = excluded.blocker_returns,
@@ -844,6 +862,8 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
             run.chosen_resolver_id,
             flow,
             awaiting_step,
+            scope,
+            run.read_only,
         ])?;
     Ok(())
 }
@@ -851,9 +871,10 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
 /// Colunas de uma execução, na ordem que `run_from_row` lê.
 const RUN_COLUMNS: &str = "r.id, r.status, r.agent_ids, r.next_index, r.developer_returns, r.max_developer_returns, r.created_at,
     r.updated_at, r.repositories, r.kind, r.blocker_returns, r.max_blocker_returns, r.blocker_resolver_id, r.has_open_blocker,
-    r.published, r.return_index, r.return_status, r.publishes, r.previous_publication, r.chosen_resolver_id, r.flow, r.awaiting_step";
+    r.published, r.return_index, r.return_status, r.publishes, r.previous_publication, r.chosen_resolver_id, r.flow, r.awaiting_step,
+    r.scope, r.read_only";
 /// Quantas colunas `RUN_COLUMNS` tem (as que vêm depois na consulta começam aqui).
-const RUN_COLUMN_COUNT: usize = 22;
+const RUN_COLUMN_COUNT: usize = 24;
 
 /// Execução mais recente da conversa (a que a tela mostra e que uma nova mensagem continua ou substitui).
 fn read_latest_run(connection: &Connection, conversation_id: &str) -> rusqlite::Result<Option<Run>> {
@@ -873,6 +894,7 @@ fn run_from_row(row: &Row, first: usize) -> rusqlite::Result<Run> {
     let previous_publication: Option<String> = row.get(column(18))?;
     let flow: Option<String> = row.get(column(20))?;
     let awaiting_step: Option<String> = row.get(column(21))?;
+    let scope: Option<String> = row.get(column(22))?;
     Ok(Run {
         id: row.get(column(0))?,
         kind: parse_key(row, column(9), RunKind::from_key)?,
@@ -908,6 +930,11 @@ fn run_from_row(row: &Row, first: usize) -> rusqlite::Result<Run> {
             .map(|json| serde_json::from_str(&json))
             .transpose()
             .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(21), Type::Text, e.into()))?,
+        scope: scope
+            .map(|json| serde_json::from_str(&json))
+            .transpose()
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(22), Type::Text, e.into()))?,
+        read_only: row.get(column(23))?,
         created_at: timestamp(row, column(6))?,
         updated_at: timestamp(row, column(7))?,
     })
@@ -980,7 +1007,8 @@ fn read_messages_before(connection: &Connection, conversation_id: &str, before_p
     let fetch = i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1);
     let mut rows: Vec<(i64, Message)> = connection
         .prepare_cached(
-            "SELECT position, id, role, content, status, provider_id, model, created_at, agent_id, run_id, step, verdict, context_tokens
+            "SELECT position, id, role, content, status, provider_id, model, created_at, agent_id, run_id, step, verdict, context_tokens,
+                routing
              FROM messages WHERE conversation_id = ?1 AND position < ?2 ORDER BY position DESC LIMIT ?3",
         )?
         .query_map(params![conversation_id, before_position, fetch], |row| {
@@ -1000,6 +1028,11 @@ fn read_messages_before(connection: &Connection, conversation_id: &str, before_p
                     step: optional_key(row, 10, StepKind::from_key)?,
                     verdict: optional_key(row, 11, Verdict::from_key)?,
                     context_tokens: row.get::<_, Option<i64>>(12)?.map(|t| t.max(0) as u64),
+                    routing: row
+                        .get::<_, Option<String>>(13)?
+                        .map(|json| serde_json::from_str(&json))
+                        .transpose()
+                        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(13, Type::Text, e.into()))?,
                 },
             ))
         })?
@@ -1138,6 +1171,7 @@ fn db(error: rusqlite::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::routing::{RouteChoice, RouteKind, RouteNote};
 
     fn conversation_with(texts: &[&str]) -> Conversation {
         let mut conversation = Conversation::new("assistant", None, "demo", "demo-echo");
@@ -1151,6 +1185,9 @@ mod tests {
     fn round_trips_a_conversation_with_its_messages() {
         let repository = SqliteConversationRepository::open_in_memory();
         let mut conversation = conversation_with(&["Primeira pergunta"]);
+        // A escolha automática que levou a mensagem do usuário volta com ela.
+        let choice = RouteChoice::normalized(RouteKind::OnlyAgent, Some("tester".into()), None, true);
+        conversation.messages[0].routing = Some(RouteNote { choice, reason: "só os testes".into() });
         let mut reply = Message::assistant_placeholder("demo", "demo-echo");
         reply.content = "Resposta".into();
         reply.status = MessageStatus::Complete;
@@ -1163,6 +1200,8 @@ mod tests {
         assert_eq!(loaded.title_source, TitleSource::Manual);
         assert_eq!(loaded.messages.len(), 2);
         assert_eq!((loaded.messages[1].role, loaded.messages[1].status), (Role::Assistant, MessageStatus::Complete));
+        assert_eq!(loaded.messages[0].routing, conversation.messages[0].routing);
+        assert!(loaded.messages[1].routing.is_none());
         assert_eq!(loaded.created_at.timestamp_micros(), conversation.created_at.timestamp_micros());
         assert!(repository.get("inexistente").unwrap().is_none());
     }
@@ -1240,7 +1279,7 @@ mod tests {
 
     #[test]
     fn a_run_keeps_its_flow_and_the_result_awaiting_approval_across_reopening() {
-        use crate::domain::orchestration::{Run, RunStatus};
+        use crate::domain::orchestration::{RequestReach, RequestScope, Run, RunStatus};
         use crate::domain::queue::{PlanApproval, ResultApproval};
         let repository = SqliteConversationRepository::open_in_memory();
         let mut conversation = conversation_with(&["pedido"]);
@@ -1248,6 +1287,8 @@ mod tests {
         run.flow.plan_approval = PlanApproval::Never;
         run.flow.step_policies.insert("developer".into(), ResultApproval::Always);
         run.wait_for_step_approval("developer", "m1");
+        run.scope = Some(RequestScope { agent_id: "tester".into(), reach: RequestReach::UpToAgent });
+        run.read_only = true;
         conversation.run = Some(run.clone());
         repository.save(&conversation).unwrap();
         // Esperar o usuário sobrevive a fechar o app: só a execução em andamento vira cancelada.
@@ -1255,6 +1296,7 @@ mod tests {
 
         let loaded = repository.get(&conversation.id).unwrap().unwrap().run.unwrap();
         assert_eq!((loaded.status, loaded.awaiting_step.clone(), loaded.flow.clone()), (RunStatus::AwaitingStepApproval, run.awaiting_step, run.flow));
+        assert_eq!((loaded.scope.clone(), loaded.read_only), (run.scope.clone(), true), "o escopo do pedido também fica");
 
         let mut approved = loaded;
         approved.approve_step("m1").unwrap();

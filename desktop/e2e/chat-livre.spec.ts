@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test';
+
 import { expect, launchOrquestra, sendMessage, skipSetup, test } from './app';
 
 test('o chat livre responde e a conversa continua lá depois de reabrir o app', async ({ orquestra: { app, page }, dataDir }) => {
@@ -98,4 +100,36 @@ test('valores em reais na mesma linha não viram fórmula; fórmula entre $$ con
   const reply = page.getByTestId('message-list').locator('blockquote').last();
   await expect(reply).toContainText('Venda 00100045 (R$ 48,52), Venda 00100044 (R$ 48,52) e a área');
   await expect(reply.locator('.katex')).toHaveCount(1);
+});
+
+/** Escolhe o esforço no menu do modelo do chat, como a pessoa faz. */
+async function chooseEffort(page: Page, label: string) {
+  await page.getByTestId('model-selector').click();
+  await page.getByTestId('effort-selector').getByText(label, { exact: true }).click();
+  await page.keyboard.press('Escape');
+}
+
+test('a escolha do modelo do chat livre vale para o próximo chat livre, também depois de reabrir o app', async ({
+  orquestra: { app, page },
+  dataDir,
+}) => {
+  await skipSetup(page);
+  // Sem escolha, o chat livre começa no primeiro modelo pequeno e barato: o Eco, no esforço baixo.
+  const effort = page.getByTestId('model-selector-effort');
+  await expect(page.getByTestId('model-selector')).toContainText('Eco (local)');
+  await expect(effort).toHaveText('Baixo');
+
+  // O Eco tem um modelo só: o esforço escolhido mostra que a escolha foi lembrada.
+  await chooseEffort(page, 'Alto');
+  await page.getByTestId('new-chat').click();
+  await expect(effort).toHaveText('Alto');
+
+  await app.close();
+  const reopened = await launchOrquestra(dataDir);
+  try {
+    await skipSetup(reopened.page);
+    await expect(reopened.page.getByTestId('model-selector-effort')).toHaveText('Alto');
+  } finally {
+    await reopened.app.close();
+  }
 });

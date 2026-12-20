@@ -20,7 +20,7 @@ import { useState, type ReactNode } from 'react';
 
 import { effectiveEffort, effortLabel, effortTextColor } from '../../config/chatSettings';
 import { usesUserAccount } from '../../config/providerAccountGuides';
-import type { Effort, ModelRef, ModelSource } from '../../core/types';
+import type { Effort, EffortScaleLevel, ModelRef, ModelSource, ProviderInfo } from '../../core/types';
 import { useMessages } from '../../i18n';
 import { findModelName, findProvider, useCoreStore } from '../../stores/useCoreStore';
 import { modelsForSource, sameModelRef as sameRef } from '../../utils/agents';
@@ -42,15 +42,29 @@ interface ModelPickerPopoverProps {
    * menu fica fixo na janela, para não ser cortado pela rolagem do painel.
    */
   withinPortal?: boolean;
+  /** Provedores e modelos do menu; sem eles, todos os das contas do usuário. */
+  providers?: ProviderInfo[];
+  /** Item fixo no topo do menu; recebe como fechá-lo. */
+  header?: (close: () => void) => ReactNode;
 }
 
 /** Posição do menu de um campo: fixa na janela quando fora de um portal (ver `ModelPickerPopoverProps.withinPortal`). */
 const nestedFloatingStrategy = (withinPortal: boolean) => (withinPortal ? 'absolute' : 'fixed');
 
 /** Campo que abre o menu em cascata dos modelos dos provedores reais (os não conectados ficam desabilitados). */
-function ModelPickerPopover({ value, onPick, isBlocked, closeOnPick, target, withinPortal = true }: ModelPickerPopoverProps) {
+export function ModelPickerPopover({
+  value,
+  onPick,
+  isBlocked,
+  closeOnPick,
+  target,
+  withinPortal = true,
+  providers: offered,
+  header,
+}: ModelPickerPopoverProps) {
   const [opened, setOpened] = useState(false);
-  const providers = useCoreStore((s) => s.providers).filter(usesUserAccount);
+  const accounts = useCoreStore((s) => s.providers).filter(usesUserAccount);
+  const providers = offered ?? accounts;
   return (
     <Popover
       opened={opened}
@@ -67,6 +81,7 @@ function ModelPickerPopover({ value, onPick, isBlocked, closeOnPick, target, wit
           providers={providers}
           isSelected={(ref) => value.some((v) => sameRef(v, ref))}
           isBlocked={isBlocked}
+          header={header?.(() => setOpened(false))}
           onPick={(ref) => {
             onPick(ref);
             if (closeOnPick) setOpened(false);
@@ -86,30 +101,36 @@ type EffortSelectProps = Omit<SelectProps, 'value' | 'onChange' | 'data'> & {
   /** Modelo do agente; sem ele (ou sem controle de esforço no modelo) o campo fica desabilitado. */
   model: ModelRef | undefined;
   onChange: (effort: Effort) => void;
+  /** Restringe os níveis que o modelo aceita (ex.: o LLM do Orquestrador só até o médio). */
+  limitLevels?: (supported: Effort[]) => Effort[];
+  /** Cor do nível escolhido (bolinha e texto do campo); sem ela, a do custo na escala. A lista fica sem cor. */
+  colorOf?: (effort: Effort, scale: EffortScaleLevel[]) => string | undefined;
 };
 
 /** Esforço de um LLM do agente, só com os níveis que o modelo aceita; a bolinha e o texto seguem a cor do custo do nível. */
-function EffortSelect({ model, onChange, ...selectProps }: EffortSelectProps) {
+export function EffortSelect({ model, onChange, limitLevels, colorOf, ...selectProps }: EffortSelectProps) {
   const t = useMessages().runs.models;
   const providers = useCoreStore((s) => s.providers);
   const effortScale = useCoreStore((s) => s.effortScale);
   const info = model && findProvider(providers, model.providerId)?.models.find((m) => m.id === model.model);
-  const supported = info?.effortLevels ?? [];
+  const accepted = info?.effortLevels ?? [];
+  const supported = limitLevels ? limitLevels(accepted) : accepted;
   const applied = model ? effectiveEffort(model.effort, supported, effortScale) : null;
-  const dotColor = (applied && effortTextColor(applied, effortScale)) ?? 'var(--o-text-dimmed)';
+  const colorFor = colorOf ?? effortTextColor;
+  const dotColor = (applied && colorFor(applied, effortScale)) ?? 'var(--o-text-dimmed)';
   return (
     <Select
+      data-testid="agent-model-effort"
       {...selectProps}
       allowDeselect={false}
       disabled={!applied || selectProps.disabled}
       placeholder={model ? t.noEffortAdjust : t.chooseModel}
       value={applied}
       leftSection={applied && <span style={{ width: 8, height: 8, borderRadius: '50%', background: dotColor }} />}
-      styles={{ input: { color: applied ? effortTextColor(applied, effortScale) : undefined } }}
+      styles={{ input: { color: applied ? colorFor(applied, effortScale) : undefined } }}
       onChange={(level) => level && onChange(level as Effort)}
       data={supported.map((level) => ({ value: level, label: effortLabel(level) }))}
       renderOption={({ option }) => <EffortName effort={option.value} scale={effortScale} />}
-      data-testid="agent-model-effort"
     />
   );
 }

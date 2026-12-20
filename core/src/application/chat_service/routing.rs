@@ -1,0 +1,165 @@
+//! Escolha automática de quem atende um pedido numa fila: monta o que o "Para:" oferece agora, escolhe o LLM do
+//! Orquestrador e pede a decisão (`intent_router`). Nada é executado aqui: a tela envia a mensagem com a escolha.
+use serde::Deserialize;
+
+use super::*;
+use crate::application::intent_router::{decide_route, RouteInput};
+use crate::domain::orchestration::Run;
+use crate::domain::effort::Effort;
+use crate::domain::provider::ProviderStatus;
+use crate::domain::routing::RouteDecision;
+
+/// O pedido de escolha automática, como a tela o manda.
+pub struct RouteCommand {
+    /// Identifica o pedido para cancelar (`cancel_route`).
+    pub request_id: String,
+    /// Conversa existente; sem ela, um chat novo na fila `queue_id`.
+    pub conversation_id: Option<String>,
+    pub queue_id: Option<String>,
+    pub content: String,
+    /// Com quem a execução parada pode continuar, e em que modos: as mesmas opções do "Para:".
+    pub resume: Vec<ResumeOption>,
+    /// O LLM do Orquestrador escolhido nas Configurações; sem ele, o modelo pequeno do provedor do LLM global.
+    pub model: Option<RouterModelChoice>,
+    pub effort: Option<Effort>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumeOption {
+    pub agent_id: String,
+    pub modes: Vec<AfterRecipient>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterModelChoice {
+    pub provider_id: String,
+    pub model: String,
+}
+
+/// Um modelo que pode ser o LLM do Orquestrador: só os pequenos e baratos das contas prontas.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RouterModel {
+    pub provider_id: String,
+    pub provider_name: String,
+    pub model: String,
+    pub name: String,
+    pub effort_levels: Vec<Effort>,
+    /// O padrão: o modelo pequeno do provedor do LLM global.
+    pub is_default: bool,
+}
+
+/// Com que provedor, modelo e esforço a escolha é pedida.
+type RouterCall = (Arc<dyn LlmProvider>, String, Option<Effort>);
+
+/// Enquanto a escolha não volta, o pedido fica registrado para poder ser cancelado; ao sair, sai do registro.
+struct RouteReservation<'a> {
+    routing: &'a Mutex<HashMap<String, CancelSignal>>,
+    request_id: String,
+}
+
+impl Drop for RouteReservation<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut routing) = self.routing.lock() {
+            routing.remove(&self.request_id);
+        }
+    }
+}
+
+fn no_router_model() -> &'static str {
+    tr(
+        "Sem LLM do Orquestrador: defina o LLM global dos agentes (ou escolha o LLM do Orquestrador nas Configurações).",
+        "No Orchestrator LLM: set the agents' global LLM (or choose the Orchestrator LLM in Settings).",
+    )
+}
+
+impl ChatService {
+    /// Pede ao LLM do Orquestrador quem atende o pedido. Não executa nada.
+    pub async fn route_request(&self, command: RouteCommand) -> Result<RouteDecision, AppError> {
+        let conversation = match command.conversation_id.as_deref() {
+            Some(id) => Some(self.repository.get(id).map_err(AppError::Internal)?.ok_or_else(|| AppError::NotFound(id.into()))?),
+            None => None,
+        };
+        let queue = match &conversation {
+            Some(conversation) => self.queue_of(conversation)?,
+            None => {
+                let queue_id = command.queue_id.as_deref().unwrap_or_default();
+                self.agents.find_queue(queue_id).ok_or_else(|| AppError::NotFound(queue_id.into()))?
+            }
+        };
+        // Com a fila esperando uma decisão, a mensagem já tem para onde ir: não há pedido novo a escolher.
+        let is_waiting = conversation.as_ref().and_then(|c| c.run.as_ref()).is_some_and(Run::is_waiting_for_user);
+        let request_agents: Vec<AgentProfile> =
+            if is_waiting { Vec::new() } else { self.request_agent_ids(&queue).iter().filter_map(|id| self.agents.find(id)).collect() };
+        let resume: Vec<(AgentProfile, Vec<AfterRecipient>)> =
+            command.resume.iter().filter_map(|option| Some((self.agents.find(&option.agent_id)?, option.modes.clone()))).collect();
+        let (provider, model, effort) = self.router_model(command.model.as_ref(), command.effort.as_ref())?;
+
+        let cancel = CancelSignal::default();
+        self.routing.lock().unwrap().insert(command.request_id.clone(), cancel.clone());
+        let _reservation = RouteReservation { routing: &self.routing, request_id: command.request_id.clone() };
+        let history = conversation.as_ref().map(|c| c.messages.as_slice()).unwrap_or_default();
+        let agent_name = |id: &str| self.agents.find(id).map(|agent| agent.name);
+        let input = RouteInput {
+            content: &command.content,
+            queue_name: &queue.name,
+            request_agents: &request_agents,
+            resume: &resume,
+            history,
+            agent_name: &agent_name,
+        };
+        decide_route(provider.as_ref(), model, effort, &input, &cancel).await.map_err(AppError::ProviderUnavailable)
+    }
+
+    /// Cancela a escolha automática em andamento; `false` se ela já tinha voltado.
+    pub fn cancel_route(&self, request_id: &str) -> bool {
+        let signal = self.routing.lock().unwrap().get(request_id).cloned();
+        signal.map(|signal| signal.cancel()).is_some()
+    }
+
+    /// Os modelos que podem ser o LLM do Orquestrador, com o padrão marcado.
+    pub fn router_models(&self) -> Vec<RouterModel> {
+        let default = self.default_router_model();
+        self.catalog
+            .list_providers()
+            .into_iter()
+            .filter(|info| info.status == ProviderStatus::Ready)
+            .filter_map(|info| Some((self.catalog.find_provider(&info.id)?, info)))
+            .flat_map(|(provider, info)| {
+                let default = default.clone();
+                provider.utility_models().into_iter().filter_map(move |model| {
+                    let model_info = info.models.iter().find(|m| m.id == model)?;
+                    Some(RouterModel {
+                        provider_id: info.id.clone(),
+                        provider_name: info.name.clone(),
+                        is_default: default.as_ref() == Some(&(info.id.clone(), model.clone())),
+                        model,
+                        name: model_info.name.clone(),
+                        effort_levels: model_info.effort_levels.clone(),
+                    })
+                })
+            })
+            .collect()
+    }
+
+    /// O padrão: o modelo pequeno do provedor do LLM global (o próprio global, se a conta não tem um pequeno).
+    fn default_router_model(&self) -> Option<(String, String)> {
+        let global = self.agents.global_model()?;
+        let provider = self.catalog.find_provider(&global.provider_id)?;
+        let model = provider.utility_model(&global.model).or_else(|| provider.utility_models().into_iter().next())?;
+        Some((global.provider_id, model))
+    }
+
+    /// O provedor, o modelo e o esforço da escolha: o escolhido nas Configurações, se ainda está entre os pequenos de uma
+    /// conta pronta; senão, o padrão. O esforço é o mais próximo que o modelo aceita.
+    fn router_model(&self, choice: Option<&RouterModelChoice>, effort: Option<&Effort>) -> Result<RouterCall, AppError> {
+        let available = self.router_models();
+        let chosen = choice.and_then(|choice| available.iter().find(|m| m.provider_id == choice.provider_id && m.model == choice.model));
+        let model = chosen.or_else(|| available.iter().find(|m| m.is_default)).ok_or_else(|| AppError::RuleViolated(no_router_model().into()))?;
+        let provider = self.catalog.find_provider(&model.provider_id).ok_or_else(|| AppError::RuleViolated(no_router_model().into()))?;
+        let effort = effort.and_then(|effort| self.catalog.effort_scale().closest_supported(effort, &model.effort_levels));
+        Ok((provider, model.model.clone(), effort))
+    }
+}

@@ -2,7 +2,6 @@ import { create } from 'zustand';
 
 import { coreClient } from '../core/coreClient';
 import type {
-  AfterRecipient,
   AttachmentInfo,
   BranchChoice,
   ConversationCursor,
@@ -12,6 +11,7 @@ import type {
   Message,
   OrchestrationQueue,
   Run,
+  SendMessageParams,
   SendReceipt,
 } from '../core/types';
 import { messages } from '../i18n';
@@ -22,6 +22,10 @@ import { useRunOverviewStore } from './useRunOverviewStore';
 import { useSettingsStore } from './useSettingsStore';
 import { useToolStore } from './useToolStore';
 import { useUiStore } from './useUiStore';
+
+/** Para onde vai a mensagem numa fila: um agente da execução parada (e como ela segue depois dele) ou, num pedido novo, a
+ * parte da fila que o atende. Vazio: como a fila mandaria. */
+export type MessageTarget = Pick<SendMessageParams, 'resumeAgentId' | 'afterRecipient' | 'scope' | 'readOnly' | 'routing'>;
 
 interface ChatState {
   /** Conversas carregadas na barra lateral (mais recentes primeiro). */
@@ -62,12 +66,7 @@ interface ChatState {
    * `resumeAgentId`: chat de fila com a execução parada, o agente que recebe a mensagem (a execução retoma nele); depois
    * dele, `afterRecipient` (seguir a fila ou voltar a onde ela estava).
    */
-  sendMessage: (
-    content: string,
-    attachments?: AttachmentInfo[],
-    resumeAgentId?: string,
-    afterRecipient?: AfterRecipient,
-  ) => Promise<boolean>;
+  sendMessage: (content: string, attachments?: AttachmentInfo[], target?: MessageTarget) => Promise<boolean>;
   cancelActive: () => Promise<void>;
   /** Aprova o plano da conversa aberta com as branches escolhidas: a fila segue do agente depois do Planejador. */
   approvePlan: (choices: BranchChoice[]) => Promise<void>;
@@ -285,6 +284,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
     startFreeChat: () => {
       useUiStore.getState().showChat();
       set({ activeConversationId: null, newChatQueueId: null });
+      useSettingsStore.getState().applyFreeChatSelection(useCoreStore.getState().providers);
     },
 
     describeQueueInFreeChat: () => {
@@ -302,7 +302,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
       if (newChatQueueId && !queues.some((q) => q.id === newChatQueueId)) set({ newChatQueueId: null });
     },
 
-    sendMessage: async (content, attachments = [], resumeAgentId, afterRecipient) => {
+    sendMessage: async (content, attachments = [], target = {}) => {
       const text = content.trim();
       if (!text && attachments.length === 0) return false;
       const { providerId, model, effort, permissionMode } = useSettingsStore.getState();
@@ -322,8 +322,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
           attachmentIds,
           effort,
           permissionMode,
-          resumeAgentId,
-          afterRecipient,
+          ...target,
         });
       } catch (error) {
         set({ lastError: errorMessage(error) });
@@ -339,6 +338,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
         model: null,
         createdAt: new Date().toISOString(),
         attachments,
+        routing: target.routing ?? null,
       };
       // Conversa nova já nasce com o histórico completo.
       const loadedMarker = (s: ChatState) =>

@@ -35,7 +35,7 @@ test('parar pelo botão deixa o "Para:" no agente interrompido', async ({ orques
   await developerWorking(page);
   await page.getByTestId('stop-button').click();
   await expect(page.getByTestId('stop-button')).toHaveCount(0);
-  await expect(page.getByTestId('resume-recipient')).toContainText('Desenvolvedor');
+  await expect(page.getByTestId('message-target')).toContainText('Desenvolvedor');
 
   const repliesBefore = await agentReplies(page).count();
   await sendMessage(page, 'Continue de onde parou');

@@ -8,14 +8,23 @@
 //! o plano: só um deles mexe na execução por vez, e a execução em memória é a fonte da verdade enquanto anda.
 use super::*;
 use crate::application::events::{MessageCreated, RunUpdated};
-use crate::application::orchestration_prompt::{orchestration_history, stage_brief, Speaker, StageContext};
+use crate::application::orchestration_prompt::{orchestration_history, stage_brief, RequestLimits, Speaker, StageContext};
 use crate::domain::agent::{AgentCapability, AgentRole};
 use crate::domain::orchestration::{
     agent_not_in_run, no_blocker_awaiting, no_developer_blocker, no_failed_run, no_plan_awaiting, no_step_awaiting, nothing_to_deliver,
-    run_not_stopped, AfterRecipient, BlockerSignal, PlanSignal, ResultSignal, Run, RunKind, RunStatus, StepKind,
+    run_not_stopped, AfterRecipient, BlockerSignal, PlanSignal, RequestScope, ResultSignal, Run, RunKind, RunStatus, StepKind,
 };
 use crate::domain::queue::{blocker_resolver, OrchestrationQueue, ResultApproval};
 use crate::domain::repository::{parse_planned_repositories, BranchChoice, LocalRepository, PlannedRepository, WorkCopyState};
+
+/// Recusa do escopo numa mensagem que não é um pedido novo.
+fn scope_needs_new_request() -> &'static str {
+    tr(
+        "Só um pedido novo escolhe quem atende: esta mensagem responde à decisão que a fila espera (ou vai ao agente escolhido).",
+        "Only a new request chooses who handles it: this message answers the decision the queue is waiting for (or goes to the \
+         chosen agent).",
+    )
+}
 
 /// Recusa de mandar a mensagem a um agente que não pode atuar ali (`can_receive`).
 fn not_resumable() -> &'static str {
@@ -132,12 +141,18 @@ impl ChatService {
             None => None,
         };
         let waiting = resumed.clone().or_else(|| conversation.run.clone().filter(Run::is_waiting_for_user));
-        // A execução que espera (ou que retoma) continua com os agentes dela; uma nova usa a fila atual.
+        // O escopo é de um pedido novo: com uma decisão esperando (ou a mensagem a um agente da execução parada), a
+        // mensagem já tem para onde ir.
+        if (command.scope.is_some() || command.read_only) && waiting.is_some() {
+            return Err(AppError::RuleViolated(scope_needs_new_request().into()));
+        }
+        // A execução que espera (ou que retoma) continua com os agentes dela; uma nova usa a fila atual, ou a fatia dela
+        // que o pedido escolheu.
         let (agent_ids, queue) = match &waiting {
             Some(run) => (run.agent_ids.clone(), None),
             None => {
                 let queue = self.queue_of(&conversation)?;
-                (self.request_agent_ids(&queue), Some(queue))
+                (self.new_request_agent_ids(&conversation, &queue, command.scope.as_ref())?, Some(queue))
             }
         };
         let agents = self.ready_agents(&agent_ids)?;
@@ -196,14 +211,21 @@ impl ChatService {
             // Continua nos repositórios e branches da execução anterior (o Planejador pode trocar).
             None => {
                 let mut run = Run::continuing(agents.iter().map(|a| a.id.clone()).collect(), conversation.run.as_ref());
-                run.publishes = queue.as_ref().is_some_and(|queue| self.has_publisher(queue));
+                // Com escopo, só há o que publicar se o Desenvolvedor trabalhou (e a fila não publica sozinha no fim).
+                let has_developer = agents.iter().any(|agent| agent.role == AgentRole::Developer);
+                run.publishes = queue.as_ref().is_some_and(|queue| self.has_publisher(queue))
+                    && !command.read_only
+                    && (command.scope.is_none() || has_developer);
+                run.scope = command.scope.clone();
+                run.read_only = command.read_only;
                 // As paradas da fila valem como estão agora durante toda a execução (editar a fila vale para a próxima).
                 run.flow = queue.as_ref().map(|queue| queue.flow.clone()).unwrap_or_default();
                 run.blocker_resolver_id = queue.and(blocker_resolver(&agents)).map(|a| a.id.clone());
                 run
             }
         };
-        let user_message = Message::user(content).with_attachments(attachments);
+        let mut user_message = Message::user(content).with_attachments(attachments);
+        user_message.routing = command.routing.clone();
         let receipt = SendReceipt { conversation_id: conversation.id.clone(), user_message_id: user_message.id.clone(), assistant_message_id: None };
 
         // O modelo da conversa é o do primeiro agente: é com ele que o título é gerado.
@@ -439,7 +461,8 @@ impl ChatService {
 
     /// A tarefa terminou pronta para publicar (`Run::can_deliver`) numa fila que publica sozinha.
     fn publishes_by_itself(&self, run: &Run) -> bool {
-        if run.kind != RunKind::Task || !run.can_deliver() {
+        // Um pedido com escopo nunca publica sozinho: só pelo botão Publicar.
+        if run.kind != RunKind::Task || run.scope.is_some() || run.read_only || !run.can_deliver() {
             return false;
         }
         run.flow.publication.starts_by_itself()
@@ -518,7 +541,7 @@ impl ChatService {
     }
 
     /// Fila atual da conversa.
-    fn queue_of(&self, conversation: &Conversation) -> Result<OrchestrationQueue, AppError> {
+    pub(super) fn queue_of(&self, conversation: &Conversation) -> Result<OrchestrationQueue, AppError> {
         let queue_id = conversation.queue_id.as_deref().unwrap_or_default();
         self.agents
             .find_queue(queue_id)
@@ -534,7 +557,22 @@ impl ChatService {
     }
 
     /// Quem atua num pedido: os agentes da fila antes do Publicador (ele e quem vem depois só atuam na publicação).
-    fn request_agent_ids(&self, queue: &OrchestrationQueue) -> Vec<String> {
+    /// Os agentes de um pedido novo: a parte da fila antes do Publicador ou, com escopo, a fatia que ele escolheu (o
+    /// Planejador vai antes de um agente sozinho se a conversa ainda não tem repositórios onde ele trabalhe).
+    fn new_request_agent_ids(
+        &self,
+        conversation: &Conversation,
+        queue: &OrchestrationQueue,
+        scope: Option<&RequestScope>,
+    ) -> Result<Vec<String>, AppError> {
+        let request = self.request_agent_ids(queue);
+        let Some(scope) = scope else { return Ok(request) };
+        let agents: Vec<AgentProfile> = request.iter().filter_map(|id| self.agents.find(id)).collect();
+        let has_repositories = conversation.run.as_ref().is_some_and(|run| !run.repositories.is_empty());
+        scope.agents_of(&agents, has_repositories).map_err(AppError::RuleViolated)
+    }
+
+    pub(super) fn request_agent_ids(&self, queue: &OrchestrationQueue) -> Vec<String> {
         queue.agent_ids[..self.publisher_position(queue)].to_vec()
     }
 
@@ -1108,6 +1146,7 @@ impl ChatService {
             result_approval: result_approval_of(run, agent, step),
             resolver_chosen_by_user: run.chosen_resolver_id.as_deref() == Some(agent.id.as_str()),
             integrations: &integrations,
+            limits: RequestLimits { is_scoped: run.scope.is_some(), is_read_only: run.read_only },
         });
         let speaker = Speaker { agent_id: &agent.id, provider_id: &model.provider_id, model: &model.model };
         let request = ChatRequest {
@@ -1121,9 +1160,13 @@ impl ChatService {
         let tools = ToolSessionContext {
             conversation_id: conversation.id.clone(),
             message_id,
-            permission_mode: conversation.permission_mode,
+            // Só consulta: as ferramentas seguem o modo Só planejar, que recusa tudo o que altera algo.
+            permission_mode: if run.read_only { PermissionMode::Plan } else { conversation.permission_mode },
             publishing_approval: flow.publication.publishing_approval(),
             offers_app_tools: false,
+            // Um pedido com escopo (ou só de consulta) não publica: nem commit, nem push, nem MR (a publicação é uma execução
+            // sem escopo).
+            allows_sending_out: run.scope.is_none() && !run.read_only,
         };
         Some(PreparedReply { provider, request, tools, step })
     }

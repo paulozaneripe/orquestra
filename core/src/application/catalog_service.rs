@@ -23,8 +23,19 @@ impl CatalogService {
         self
     }
 
+    /// Provedores com os modelos pequenos e baratos marcados (`ModelInfo::is_small`).
     pub fn list_providers(&self) -> Vec<ProviderInfo> {
-        self.providers.iter().map(|p| p.info()).collect()
+        self.providers
+            .iter()
+            .map(|provider| {
+                let mut info = provider.info();
+                let small = provider.utility_models();
+                for model in &mut info.models {
+                    model.is_small = small.contains(&model.id);
+                }
+                info
+            })
+            .collect()
     }
 
     pub fn find_provider(&self, provider_id: &str) -> Option<Arc<dyn LlmProvider>> {
@@ -109,6 +120,21 @@ mod tests {
         async fn stream_chat(&self, _: ChatRequest, _: &dyn TokenSink, _: &CancelSignal) -> Result<ChatOutcome, String> {
             Err("sem respostas".into())
         }
+
+        fn utility_models(&self) -> Vec<String> {
+            self.1.iter().filter(|model| model.id.ends_with("-mini")).map(|model| model.id.clone()).collect()
+        }
+    }
+
+    #[test]
+    fn the_list_marks_the_small_cheap_models_of_each_provider() {
+        let models = vec![ModelInfo::new("grande", "Grande"), ModelInfo::new("leve-mini", "Leve")];
+        let catalog = CatalogService::new(vec![Arc::new(ListedModels("a", models))]);
+
+        let listed = &catalog.list_providers()[0].models;
+        let small: Vec<&str> = listed.iter().filter(|model| model.is_small).map(|model| model.id.as_str()).collect();
+        assert_eq!(small, ["leve-mini"]);
+        assert_eq!(serde_json::to_value(&listed[1]).unwrap()["isSmall"], true, "a tela recebe a marca");
     }
 
     #[test]

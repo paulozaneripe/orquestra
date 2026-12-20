@@ -15,6 +15,13 @@
   border-left: 1px solid var(--o-border);
 }
 
+/* Item fixo no topo, separado dos provedores por uma linha. */
+.header {
+  padding-bottom: 4px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--o-border);
+}
+
 .providerHeader {
   display: flex;
   align-items: center;

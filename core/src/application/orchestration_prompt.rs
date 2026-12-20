@@ -273,6 +273,35 @@ pub struct StageContext<'a> {
     pub resolver_chosen_by_user: bool,
     /// Integrações conectadas, na ordem da tela: o roteiro só cita estas (as ferramentas das outras não chegam ao agente).
     pub integrations: &'a [IntegrationKind],
+    /// Os limites deste pedido: só parte da fila (sem publicar) e só consulta (sem alterar arquivos).
+    pub limits: RequestLimits,
+}
+
+/// O que o usuário limitou no pedido: as ferramentas já recusam o que passa disso; o roteiro avisa para o agente não tentar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RequestLimits {
+    /// Pedido para parte da fila (`RequestScope`): não publica.
+    pub is_scoped: bool,
+    /// Pedido só de consulta (`Run::read_only`): não altera arquivos.
+    pub is_read_only: bool,
+}
+
+/// O aviso dos limites do pedido; vazio sem limites.
+fn limits_rule(limits: RequestLimits) -> &'static str {
+    match (limits.is_read_only, limits.is_scoped) {
+        (true, _) => tr(
+            "\n\nEste pedido é só de consulta: leia, investigue e responda, sem alterar arquivos nem rodar comandos que mudem algo \
+             (as ferramentas recusam), e sem commit nem publicação.",
+            "\n\nThis request is read-only: read, investigate and answer, without changing files or running commands that change \
+             anything (the tools refuse them), and without commit or publishing.",
+        ),
+        (false, true) => tr(
+            "\n\nEste pedido é só para parte da fila e não publica: não faça commit, push nem MR (as ferramentas recusam).",
+            "\n\nThis request is for part of the queue only and doesn't publish: don't commit, push or open an MR (the tools \
+             refuse them).",
+        ),
+        (false, false) => "",
+    }
 }
 
 /// Cópias abertas, que os agentes depois do Planejador recebem.
@@ -806,7 +835,8 @@ pub fn stage_brief(context: &StageContext) -> String {
         )
     };
     let browser = if context.uses_browser { format!("\n\n{}", browser_testing()) } else { String::new() };
-    format!("{common}\n\n{task}{browser}{blocker}{no_questions}{result}{verdict}")
+    let limits = limits_rule(context.limits);
+    format!("{common}\n\n{task}{browser}{blocker}{no_questions}{result}{limits}{verdict}")
 }
 
 /// Quem está respondendo: as respostas dele voltam como turnos do assistente; as dos outros, como texto marcado.
@@ -983,7 +1013,18 @@ fn f() {{
             result_approval: ResultApproval::Never,
             resolver_chosen_by_user: false,
             integrations: &[IntegrationKind::Gitlab, IntegrationKind::Github, IntegrationKind::Youtrack],
+            limits: RequestLimits::default(),
         }
+    }
+
+    #[test]
+    fn the_brief_warns_about_the_request_limits_only_when_there_are_some() {
+        let sequence = ["Planejador".to_string(), "Testador".to_string()];
+        let brief = |limits| stage_brief(&StageContext { limits, ..context(&sequence, 1, StepKind::Test) });
+        assert!(!brief(RequestLimits::default()).contains("Este pedido é só"));
+        assert!(brief(RequestLimits { is_scoped: true, is_read_only: false }).contains("não faça commit, push nem MR"));
+        let read_only = brief(RequestLimits { is_scoped: true, is_read_only: true });
+        assert!(read_only.contains("só de consulta") && !read_only.contains("só para parte da fila"));
     }
 
     #[test]

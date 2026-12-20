@@ -11,6 +11,7 @@ pub mod conversation_title;
 pub mod error;
 pub mod mcp_server_service;
 pub mod events;
+pub mod intent_router;
 pub mod merge_request_service;
 pub mod ports;
 pub mod preferences_service;

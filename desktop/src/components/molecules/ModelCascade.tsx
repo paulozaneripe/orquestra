@@ -1,6 +1,6 @@
 import { Badge, Text, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconChevronRight } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { DEFAULT_EFFORT } from '../../config/chatSettings';
 import type { ModelInfo, ModelRef, ProviderInfo } from '../../core/types';
@@ -15,6 +15,8 @@ export interface ModelCascadeProps {
   /** Bloqueia modelos além dos de provedores não conectados (ex.: painel de juízes cheio). */
   isBlocked?: (ref: ModelRef) => boolean;
   onPick: (ref: ModelRef) => void;
+  /** Item fixo no topo da lista, antes dos provedores (ex.: "Padrão" do LLM do Orquestrador). */
+  header?: ReactNode;
 }
 
 const familyKey = (providerId: string, family: string) => `${providerId}::${family}`;
@@ -37,7 +39,7 @@ function initialFamily(providers: ProviderInfo[], isSelected: ModelCascadeProps[
 }
 
 /** Menu em cascata: provedores e famílias à esquerda; ao passar o mouse numa família, os modelos dela abrem ao lado. */
-export function ModelCascade({ providers, isSelected, isBlocked, onPick }: ModelCascadeProps) {
+export function ModelCascade({ providers, isSelected, isBlocked, onPick, header }: ModelCascadeProps) {
   const t = useMessages().richContent.models;
   const [activeKey, setActiveKey] = useState(() => initialFamily(providers, isSelected));
   const active = providers
@@ -97,6 +99,11 @@ export function ModelCascade({ providers, isSelected, isBlocked, onPick }: Model
   return (
     <div className={classes.cascade} data-testid="model-cascade">
       <div className={classes.column}>
+        {header && (
+          <div className={classes.header} onMouseEnter={() => setActiveKey(null)}>
+            {header}
+          </div>
+        )}
         {providers.map((provider) => (
           <div key={provider.id}>
             <div className={classes.providerHeader}>

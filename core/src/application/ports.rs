@@ -292,6 +292,11 @@ pub trait LlmProvider: Send + Sync {
         None
     }
 
+    /// Os modelos pequenos e baratos da conta, que podem ser o LLM do Orquestrador (os caros ficam de fora).
+    fn utility_models(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Confere a conta (CLI instalada e logada) e atualiza a lista de modelos. A situação da conta fica em `info()`;
     /// o erro é só de falha inesperada ao ler os modelos.
     async fn refresh(&self) -> Result<(), String> {

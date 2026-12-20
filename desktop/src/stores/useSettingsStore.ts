@@ -1,16 +1,32 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-import { DEFAULT_EFFORT, DEFAULT_PERMISSION_MODE } from '../config/chatSettings';
+import { DEFAULT_EFFORT, DEFAULT_PERMISSION_MODE, FREE_CHAT_DEFAULT_EFFORT } from '../config/chatSettings';
 import { DEFAULT_RUN_OVERVIEW_PAGE_SIZE, type RunOverviewPageSize } from '../config/orchestration';
 import { clampSidebarWidth, SIDEBAR_WIDTH } from '../config/layout';
-import type { AfterRecipient, ConversationSummary, Effort, PermissionMode, ProviderInfo } from '../core/types';
+import type { AfterRecipient, ConversationSummary, Effort, ModelInfo, ModelRef, PermissionMode, ProviderInfo } from '../core/types';
 import { DEFAULT_THEME_ID } from '../theme/themes';
 
 const STORAGE_KEY = 'orquestra.settings';
 
 /** O que vai na próxima mensagem; ao abrir uma conversa, passa a ser o dela. */
 type ChatSelection = Pick<ConversationSummary, 'queueId' | 'providerId' | 'model' | 'effort' | 'permissionMode'>;
+
+/** Orquestração inteligente (aba Orquestração das Configurações). */
+export interface OrchestrationSettings {
+  /** "Automático" no "Para:": o LLM do Orquestrador escolhe quem atende cada pedido. */
+  isAutoRouting: boolean;
+  /** O LLM do Orquestrador escolhido; nulo = o modelo pequeno do provedor do LLM global. */
+  routerModel: { providerId: string; model: string } | null;
+  /** Esforço do LLM do Orquestrador (só os níveis baixos são oferecidos). */
+  routerEffort: Effort;
+}
+
+export const DEFAULT_ORCHESTRATION_SETTINGS: OrchestrationSettings = {
+  isAutoRouting: true,
+  routerModel: null,
+  routerEffort: 'low',
+};
 
 /** Agente escolhido no "Para:" de uma conversa de fila e como a execução segue depois dele. */
 export interface RecipientChoice {
@@ -32,6 +48,8 @@ interface SettingsState {
   recipientChoices: Record<string, RecipientChoice>;
   /** Execuções por página em Acompanhar execuções. */
   runOverviewPageSize: RunOverviewPageSize;
+  orchestration: OrchestrationSettings;
+  updateOrchestration: (changes: Partial<OrchestrationSettings>) => void;
   selectRunOverviewPageSize: (size: RunOverviewPageSize) => void;
   /** Última versão do app cujas novidades foram mostradas (ou instalada pela configuração inicial); `null` antes disso. */
   lastSeenVersion: string | null;
@@ -51,14 +69,41 @@ interface SettingsState {
    * (no chat de fila eles são dos agentes) e o modelo só se o provedor dele estiver utilizável.
    */
   adoptConversationSelection: (selection: ChatSelection, providers: ProviderInfo[]) => void;
-  /** Garante que a seleção aponta para um provedor utilizável; senão usa o primeiro pronto. */
+  /** Garante que a seleção aponta para um provedor utilizável; senão usa a do chat livre novo (`freeChatSelection`). */
   ensureUsableSelection: (providers: ProviderInfo[]) => void;
+  /**
+   * O modelo e o esforço que a pessoa escolheu por último à mão, num chat livre ou numa conversa: o chat livre novo começa
+   * neles, também depois de reabrir o app. Abrir uma conversa com outro modelo não muda esta escolha.
+   */
+  freeChatChoice: ModelRef | null;
+  /** Põe no seletor o modelo de um chat livre novo (`freeChatSelection`). */
+  applyFreeChatSelection: (providers: ProviderInfo[]) => void;
 }
 
 const isUsableModel = (providers: ProviderInfo[], providerId: string, model: string) => {
   const provider = providers.find((p) => p.id === providerId);
   return provider?.status === 'ready' && provider.models.some((m) => m.id === model);
 };
+
+/**
+ * Modelo de um chat livre novo: a última escolha da pessoa, se a conta dela estiver pronta; senão o primeiro modelo pequeno e
+ * barato das contas prontas e, sem nenhum, o primeiro modelo pronto, no esforço baixo. Nulo sem nenhuma conta pronta.
+ */
+function freeChatSelection(providers: ProviderInfo[], choice: ModelRef | null): ModelRef | null {
+  if (choice && isUsableModel(providers, choice.providerId, choice.model)) return choice;
+  const ready = providers.filter((p) => p.status === 'ready');
+  const pick = (provider: ProviderInfo, model: ModelInfo): ModelRef => ({
+    providerId: provider.id,
+    model: model.id,
+    effort: FREE_CHAT_DEFAULT_EFFORT,
+  });
+  for (const provider of ready) {
+    const small = provider.models.find((m) => m.isSmall);
+    if (small) return pick(provider, small);
+  }
+  const fallback = ready.find((p) => p.models.length > 0);
+  return fallback ? pick(fallback, fallback.models[0]) : null;
+}
 
 export const useSettingsStore = create<SettingsState>()(
   persist(
@@ -67,13 +112,15 @@ export const useSettingsStore = create<SettingsState>()(
       isSidebarOpen: true,
       sidebarWidth: SIDEBAR_WIDTH.default,
       isChangesTreeOpen: true,
-      // Sem escolha ainda: `ensureUsableSelection` pega o primeiro provedor pronto.
+      // Sem escolha ainda: `applyFreeChatSelection` põe o primeiro modelo pequeno das contas prontas.
       providerId: '',
       model: '',
       effort: DEFAULT_EFFORT,
       permissionMode: DEFAULT_PERMISSION_MODE,
       recipientChoices: {},
       runOverviewPageSize: DEFAULT_RUN_OVERVIEW_PAGE_SIZE,
+      orchestration: DEFAULT_ORCHESTRATION_SETTINGS,
+      updateOrchestration: (changes) => set((s) => ({ orchestration: { ...s.orchestration, ...changes } })),
       selectRunOverviewPageSize: (runOverviewPageSize) => set({ runOverviewPageSize }),
       lastSeenVersion: null,
       markVersionSeen: (lastSeenVersion) => set({ lastSeenVersion }),
@@ -81,8 +128,14 @@ export const useSettingsStore = create<SettingsState>()(
       toggleSidebar: () => set((s) => ({ isSidebarOpen: !s.isSidebarOpen })),
       toggleChangesTree: () => set((s) => ({ isChangesTreeOpen: !s.isChangesTreeOpen })),
       setSidebarWidth: (width) => set({ sidebarWidth: clampSidebarWidth(width) }),
-      selectModel: (providerId, model) => set({ providerId, model }),
-      selectEffort: (effort) => set({ effort }),
+      // A escolha à mão vale para o chat em tela e fica lembrada para o próximo chat livre.
+      selectModel: (providerId, model) => set((s) => ({ providerId, model, freeChatChoice: { providerId, model, effort: s.effort } })),
+      selectEffort: (effort) => set((s) => ({ effort, freeChatChoice: { providerId: s.providerId, model: s.model, effort } })),
+      freeChatChoice: null,
+      applyFreeChatSelection: (providers) => {
+        const selection = freeChatSelection(providers, get().freeChatChoice);
+        if (selection) set({ providerId: selection.providerId, model: selection.model, effort: selection.effort });
+      },
       selectPermissionMode: (permissionMode) => set({ permissionMode }),
       saveRecipientChoice: (conversationId, choice) =>
         set((s) => ({ recipientChoices: { ...s.recipientChoices, [conversationId]: choice } })),
@@ -100,9 +153,7 @@ export const useSettingsStore = create<SettingsState>()(
       },
       ensureUsableSelection: (providers) => {
         const { providerId, model } = get();
-        if (isUsableModel(providers, providerId, model)) return;
-        const fallback = providers.find((p) => p.status === 'ready' && p.models.length > 0);
-        if (fallback) set({ providerId: fallback.id, model: fallback.models[0].id });
+        if (!isUsableModel(providers, providerId, model)) get().applyFreeChatSelection(providers);
       },
     }),
     {
@@ -121,6 +172,8 @@ export const useSettingsStore = create<SettingsState>()(
         recipientChoices,
         runOverviewPageSize,
         lastSeenVersion,
+        orchestration,
+        freeChatChoice,
       }) => ({
         themeId,
         isSidebarOpen,
@@ -133,7 +186,14 @@ export const useSettingsStore = create<SettingsState>()(
         recipientChoices,
         runOverviewPageSize,
         lastSeenVersion,
+        orchestration,
+        freeChatChoice,
       }),
+      // Gravações anteriores à orquestração inteligente ficam com os padrões (Automático ligado).
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<SettingsState> | undefined;
+        return { ...current, ...saved, orchestration: { ...DEFAULT_ORCHESTRATION_SETTINGS, ...saved?.orchestration } };
+      },
     },
   ),
 );

@@ -6,6 +6,7 @@ export const settings: typeof Source = {
     tabs: {
       general: 'General',
       agents: 'Agents',
+      orchestration: 'Orchestration',
       appearance: 'Appearance',
       notifications: 'Notifications',
       providers: 'Providers',
@@ -25,6 +26,30 @@ export const settings: typeof Source = {
     description:
       'For the default agents you can change the LLM and the additional instructions; your own can be edited and deleted. The order in which they act is set in each queue.',
     create: 'Create agent',
+  },
+  orchestration: {
+    title: 'Orchestration',
+    description: 'How each request in a queue finds who handles it.',
+    autoRouting: 'Automatic choice',
+    autoRoutingDescription:
+      'The Orchestrator LLM decides who handles it. Choosing in "To:" or mentioning @Agent applies only to that request.',
+    youAsk: 'You ask',
+    whoHandles: 'Who handles it',
+    examples: [
+      { request: 'Run the tests again', target: 'Tester · only them' },
+      { request: 'Explain the architecture', target: 'Planner · without changing files' },
+      { request: 'Implement the sign-up', target: 'Whole queue' },
+    ],
+    routerModel: 'Orchestrator LLM',
+    routerModelDescription: 'Only the small, cheap models.',
+    defaultModel: (name: string) => `${name} · default`,
+    defaultOption: 'Default',
+    defaultOptionDescription: (name: string) => `The small, cheap model of the global LLM: ${name}`,
+    effort: 'Effort',
+    consumption: "One short call per request, on your provider's subscription.",
+    askModeNote: 'In the "Always ask" permission mode, a request that changes files shows who will handle it and waits for your OK.',
+    noModel: "No Orchestrator LLM: set the agents' global LLM, on a connected account.",
+    openAgents: 'Open Agents',
   },
   appearance: {
     lightTitle: 'Light theme',

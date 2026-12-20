@@ -59,8 +59,8 @@ test('o agente escolhido no "Para:" fica gravado na conversa para as próximas m
   await page.getByTestId('approve-plan').click();
   await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
 
-  const recipient = page.getByTestId('resume-recipient');
-  await expect(recipient).toHaveText('Novo pedido');
+  const recipient = page.getByTestId('message-target');
+  await expect(recipient).toHaveText('Para: Fila inteira');
   await recipient.click();
   await page.getByTestId('resume-recipient-reviewer').click();
   await recipient.click();
@@ -79,13 +79,13 @@ test('o agente escolhido no "Para:" fica gravado na conversa para as próximas m
   try {
     await useDemoForAgents(reopened.page);
     await reopened.page.getByTestId('conversation-item').getByRole('button', { name: title }).click();
-    const reopenedRecipient = reopened.page.getByTestId('resume-recipient');
+    const reopenedRecipient = reopened.page.getByTestId('message-target');
     await expect(reopenedRecipient).toHaveText('Para: Revisor · e volta');
 
     // O pedido novo apaga a escolha.
     await reopenedRecipient.click();
-    await reopened.page.getByText('Novo pedido (a fila inteira, do início)').click();
-    await expect(reopenedRecipient).toHaveText('Novo pedido');
+    await reopened.page.getByTestId('request-scope-whole').click();
+    await expect(reopenedRecipient).toHaveText('Para: Fila inteira');
   } finally {
     await reopened.app.close();
   }
@@ -126,7 +126,7 @@ test('parado num bloqueio, o "Para:" deixa o Publicador resolver e o Desenvolved
   await sendMessage(page, 'Crie a função e simule um bloqueio');
   await expect(queueRail(page)).toHaveAttribute('data-status', 'blocked', { timeout: 60_000 });
 
-  const recipient = page.getByTestId('resume-recipient');
+  const recipient = page.getByTestId('message-target');
   await recipient.click();
   await page.getByTestId('resume-recipient-publisher').click();
   await expect(recipient).toHaveText('Para: Publicador · resolve o bloqueio');

@@ -2,7 +2,8 @@ import { create } from 'zustand';
 
 import type { QueueDraft } from '../core/types';
 
-export type SettingsTab = 'general' | 'agents' | 'appearance' | 'notifications' | 'providers' | 'mcp' | 'git' | 'repositories' | 'about';
+export type SettingsTab =
+  'general' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'providers' | 'mcp' | 'git' | 'repositories' | 'about';
 
 /** Editor de agente aberto: criação, ou edição do agente indicado. */
 export type AgentEditorTarget = { mode: 'create' } | { mode: 'edit'; agentId: string };

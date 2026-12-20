@@ -6,4 +6,26 @@
 .composer {
   width: 100%;
   max-width: 780px;
+  /* O espaço entre o campo, a linha dos LLMs e as pílulas é o mesmo: o da coluna. */
+  --composer-controls-gap: 0px;
+}
+
+/* Atalhos abaixo do campo: pílulas discretas para começar de outro jeito. */
+.start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--o-border);
+  font-size: var(--mantine-font-size-xs);
+  color: var(--o-text-dimmed);
+  transition:
+    color 120ms ease,
+    background 120ms ease;
+
+  &:hover {
+    color: var(--o-text);
+    background: var(--o-surface-hover);
+  }
 }

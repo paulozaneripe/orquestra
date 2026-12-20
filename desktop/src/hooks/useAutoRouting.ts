@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { routeTargetOf, waitsForStart } from '../config/routing';
+import { coreClient } from '../core/coreClient';
+import type { AttachmentInfo, ResumeOption, RouteChoice, RouteOption } from '../core/types';
+import type { MessageTarget } from '../stores/useChatStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
+import { errorMessage } from '../utils/errors';
+
+/** Um pedido à espera da escolha automática: o texto, os anexos e o que fazer quando ele sai ou volta ao campo. */
+export interface RoutedRequest {
+  content: string;
+  attachments: AttachmentInfo[];
+  /** A mensagem foi enviada. */
+  onSent: () => void;
+  /** Cancelado (ou o envio depois de um cartão falhou): o texto e os anexos voltam ao campo. */
+  onReturn: () => void;
+  /** O envio direto (sem cartão) falhou: quem pediu decide (o campo devolve o texto; a fila de mensagens a segura). */
+  onSendFailed: () => void;
+}
+
+/** Onde a escolha está: perguntando ao LLM, esperando uma resposta à pergunta, o Começar ou uma decisão depois do erro. */
+export type AutoRoutingFlow =
+  | { phase: 'routing' }
+  | { phase: 'clarify'; question: string; options: RouteOption[] }
+  | { phase: 'confirm'; choice: RouteChoice; reason: string }
+  | { phase: 'failed'; error: string };
+
+interface AutoRoutingOptions {
+  conversationId: string | null;
+  /** Fila do chat novo (sem conversa ainda). */
+  queueId: string | null;
+  /** Com quem a execução parada pode continuar (as opções do "Para:"). */
+  resume: ResumeOption[];
+  send: (content: string, attachments: AttachmentInfo[], target: MessageTarget) => Promise<boolean>;
+}
+
+let lastRequestNumber = 0;
+
+/**
+ * A escolha automática do "Para:": pergunta ao LLM do Orquestrador quem atende o pedido e o envia com a escolha. Uma
+ * pergunta (pedido ambíguo), o Começar (no modo "Perguntar sempre") ou um erro param num cartão: nada
+ * começa até o usuário decidir. Trocar de conversa cancela a escolha e devolve o texto ao campo.
+ */
+export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRoutingOptions) {
+  const [flow, setFlow] = useState<AutoRoutingFlow | null>(null);
+  const pendingRef = useRef<RoutedRequest | null>(null);
+  const requestIdRef = useRef<string | null>(null);
+  const latest = useRef({ conversationId, queueId, resume, send });
+  latest.current = { conversationId, queueId, resume, send };
+
+  const finish = useCallback(() => {
+    pendingRef.current = null;
+    requestIdRef.current = null;
+    setFlow(null);
+  }, []);
+
+  /** Envia o pedido pendente com a escolha; falhou, ele volta ao campo. */
+  const sendWith = useCallback(
+    async (choice: RouteChoice, reason: string) => {
+      const pending = pendingRef.current;
+      if (!pending) return;
+      finish();
+      const isSent = await latest.current.send(pending.content, pending.attachments, routeTargetOf(choice, { choice, reason }));
+      if (isSent) pending.onSent();
+      else pending.onReturn();
+    },
+    [finish],
+  );
+
+  /** Pergunta ao LLM do Orquestrador. Devolve se a mensagem saiu (ou ficou num cartão, que passa a cuidar dela). */
+  const ask = useCallback(async (): Promise<boolean> => {
+    const pending = pendingRef.current;
+    if (!pending) return false;
+    const requestId = `route-${Date.now()}-${++lastRequestNumber}`;
+    requestIdRef.current = requestId;
+    setFlow({ phase: 'routing' });
+    const { conversationId, queueId, resume } = latest.current;
+    const { routerModel, routerEffort } = useSettingsStore.getState().orchestration;
+    try {
+      const decision = await coreClient.route({
+        requestId,
+        conversationId: conversationId ?? undefined,
+        queueId: conversationId ? null : queueId,
+        content: pending.content,
+        resume,
+        model: routerModel,
+        effort: routerEffort,
+      });
+      // Cancelada (ou outra escolha começou) enquanto o LLM pensava: a resposta não vale mais.
+      if (requestIdRef.current !== requestId) return true;
+      if (decision.decision === 'clarify') {
+        setFlow({ phase: 'clarify', question: decision.question, options: decision.options });
+        return true;
+      }
+      if (waitsForStart(decision.choice, useSettingsStore.getState().permissionMode)) {
+        setFlow({ phase: 'confirm', choice: decision.choice, reason: decision.reason });
+        return true;
+      }
+      finish();
+      const isSent = await latest.current.send(
+        pending.content,
+        pending.attachments,
+        routeTargetOf(decision.choice, { choice: decision.choice, reason: decision.reason }),
+      );
+      if (isSent) pending.onSent();
+      else pending.onSendFailed();
+      return isSent;
+    } catch (error) {
+      if (requestIdRef.current !== requestId) return true;
+      setFlow({ phase: 'failed', error: errorMessage(error) });
+      return true;
+    }
+  }, [finish]);
+
+  const start = useCallback(
+    (request: RoutedRequest) => {
+      pendingRef.current = request;
+      return ask();
+    },
+    [ask],
+  );
+
+  /** Cancelar: a escolha em andamento para e o texto volta ao campo. */
+  const cancel = useCallback(() => {
+    const pending = pendingRef.current;
+    const requestId = requestIdRef.current;
+    if (requestId) void coreClient.cancelRoute(requestId).catch(() => undefined);
+    finish();
+    pending?.onReturn();
+  }, [finish]);
+
+  // Outra conversa: a escolha desta não vale lá.
+  useEffect(() => cancel, [conversationId, cancel]);
+
+  return {
+    flow,
+    start,
+    cancel,
+    retry: () => void ask(),
+    choose: (option: RouteOption) => void sendWith(option.choice, option.label),
+    confirm: () => {
+      if (flow?.phase === 'confirm') void sendWith(flow.choice, flow.reason);
+    },
+  };
+}

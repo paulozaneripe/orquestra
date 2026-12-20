@@ -5,7 +5,7 @@ import type { AgentProfile, OrchestrationQueue, RunOverview } from '../../core/t
 import { resolveQueueAgents, splitAtPublisher } from '../../hooks/useCurrentQueue';
 import { useMessages, type Messages } from '../../i18n';
 import { formatDuration, formatShortDate } from '../../utils/dates';
-import { lastPanelVotes, runAgentsProgress, runOverviewStatus } from '../../utils/runProgress';
+import { lastPanelVotes, runAgentsProgress, runOverviewStatus, withAgentsOutsideRequest } from '../../utils/runProgress';
 import { formatTokenCount } from '../../utils/tokens';
 import { RunAgentCircle } from '../atoms/RunAgentCircle';
 import classes from './RunOverviewRow.module.css';
@@ -44,7 +44,10 @@ export function RunOverviewRow({ overview, queue, agents, now, onOpen }: RunOver
     () => (queue ? splitAtPublisher(resolveQueueAgents(queue, agents)).publicationAgents.map((agent) => agent.id) : []),
     [queue, agents],
   );
-  const progress = useMemo(() => runAgentsProgress(run, steps, publishAgentIds), [run, steps, publishAgentIds, m]);
+  const progress = useMemo(
+    () => withAgentsOutsideRequest(runAgentsProgress(run, steps, publishAgentIds), queue?.agentIds ?? []),
+    [run, steps, publishAgentIds, queue, m],
+  );
   const status = runOverviewStatus(run, agents);
   const facts = overviewFacts(overview, queue?.name ?? m.runs.deletedQueue, now, m);
   const agentOf = (agentId: string) => agents.find((agent) => agent.id === agentId);

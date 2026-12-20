@@ -13,6 +13,7 @@ pub mod orchestration;
 pub mod provider;
 pub mod queue;
 pub mod repository;
+pub mod routing;
 pub mod run_overview;
 pub mod setup;
 pub mod tools;

@@ -41,7 +41,9 @@
   border-radius: 10px;
   background: var(--o-main-bg);
   color: var(--o-text);
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
 
   &:hover {
     border-color: color-mix(in srgb, var(--o-accent) 55%, var(--o-border));

@@ -179,6 +179,7 @@ export const RUN_AGENT_STATE_COLOR: Record<RunAgentState, MantineColor> = {
   blocked: 'orange',
   stopped: 'dimmed',
   pending: 'dimmed',
+  outside: 'dimmed',
 };
 
 /** Filtros do painel Acompanhar execuções, na ordem da barra (nulo = todas). O núcleo decide a situação (`Run::activity`). */

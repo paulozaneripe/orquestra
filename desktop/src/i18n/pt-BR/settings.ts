@@ -5,6 +5,7 @@ export const settings = {
     tabs: {
       general: 'Geral',
       agents: 'Agentes',
+      orchestration: 'Orquestração',
       appearance: 'Aparência',
       notifications: 'Notificações',
       providers: 'Provedores',
@@ -24,6 +25,30 @@ export const settings = {
     description:
       'Nos agentes padrão mudam o LLM e as instruções adicionais; os seus podem ser editados e excluídos. A ordem de atuação é definida em cada fila.',
     create: 'Criar agente',
+  },
+  orchestration: {
+    title: 'Orquestração',
+    description: 'Como cada pedido numa fila encontra quem atende.',
+    autoRouting: 'Escolha automática',
+    autoRoutingDescription: 'O LLM do Orquestrador decide quem atende. Escolher no "Para:" ou citar @Agente vale só para aquele pedido.',
+    youAsk: 'Você pede',
+    whoHandles: 'Quem atende',
+    /** Pedidos de exemplo e para onde a escolha automática os levaria. */
+    examples: [
+      { request: 'Rode os testes de novo', target: 'Testador · só ele' },
+      { request: 'Explique a arquitetura', target: 'Planejador · sem alterar arquivos' },
+      { request: 'Implemente o cadastro', target: 'Fila inteira' },
+    ],
+    routerModel: 'LLM do Orquestrador',
+    routerModelDescription: 'Só os modelos pequenos e baratos.',
+    defaultModel: (name: string) => `${name} · padrão`,
+    defaultOption: 'Padrão',
+    defaultOptionDescription: (name: string) => `O modelo pequeno e barato do LLM global: ${name}`,
+    effort: 'Esforço',
+    consumption: 'Uma chamada curta por pedido, na sua assinatura do provedor.',
+    askModeNote: 'No modo de permissão "Perguntar sempre", um pedido que altera arquivos mostra quem vai atender e espera o seu OK.',
+    noModel: 'Sem LLM do Orquestrador: defina o LLM global dos agentes, numa conta conectada.',
+    openAgents: 'Abrir Agentes',
   },
   appearance: {
     lightTitle: 'Tema claro',
