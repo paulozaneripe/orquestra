@@ -54,6 +54,12 @@ body {
   --switch-bd: #bdbdbd;
 }
 
+/* Nos escuros, o hover do X (fechar) é a cor das superfícies, a mesma do fundo da modal, e some: fica na cor da borda,
+   um tom mais claro em todos os temas escuros. */
+:where([data-mantine-color-scheme='dark']) .mantine-CloseButton-root:where(:not(:disabled, [data-disabled])):hover {
+  background-color: var(--o-border);
+}
+
 /* Localizar na página (Ctrl+F): todas as ocorrências em amarelo e a atual em laranja, como no Chrome, com texto escuro
    para ler nos temas escuros. */
 ::highlight(orquestra-find) {
