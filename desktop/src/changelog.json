@@ -1,5 +1,63 @@
 [
   {
+    "version": "0.2.0",
+    "date": "2026-12-22",
+    "features": [
+      {
+        "pt-BR": "**Escolha automática de quem atende.** O Orquestrador lê cada pedido feito à fila e decide quem trabalha: a fila inteira, só um agente, até um certo agente ou de onde ela parou. Se o pedido for ambíguo, ele pergunta. A decisão aparece abaixo da mensagem.",
+        "en": "**Automatic choice of who handles it.** The Orchestrator reads each request to the queue and decides who works: the whole queue, a single agent, up to a certain agent or from where it stopped. If the request is ambiguous, it asks. The decision shows below the message."
+      },
+      {
+        "pt-BR": "**Chamar um agente com @.** No chat de fila, o @Agente garante quem atende, e o texto diz o que vem depois: só ele, dele em diante ou voltar a onde a fila estava.",
+        "en": "**Call an agent with @.** In a queue chat, @Agent guarantees who handles it, and the text says what comes next: only that agent, from that agent on or back to where the queue was."
+      },
+      {
+        "pt-BR": "**O Orquestrador resolve quando algo dá errado.** Quando um agente reprova ou bloqueia, ele lê o motivo e escolhe quem refaz. Cada fila define se ele resolve sozinho ou só sugere, e quantas vezes seguidas o trabalho pode ser refeito sem você.",
+        "en": "**The Orchestrator steps in when something goes wrong.** When an agent rejects or blocks, it reads the reason and picks who redoes the work. Each queue sets whether it acts by itself or only suggests, and how many times in a row work can be redone without you."
+      },
+      {
+        "pt-BR": "**Paradas por agente.** Cada fila escolhe se para depois do resultado de um agente: nunca, só com dúvidas ou sempre.",
+        "en": "**Stops per agent.** Each queue chooses whether to stop after an agent's result: never, only when there are questions or always."
+      },
+      {
+        "pt-BR": "**Fila criada pelo chat, revisada no editor.** Quando o Assistente pede aprovação para criar uma fila, dá para abrir a prévia no editor e ajustar antes de criar.",
+        "en": "**Queue created in chat, reviewed in the editor.** When the Assistant asks for approval to create a queue, you can open the preview in the editor and adjust it before creating."
+      }
+    ],
+    "improvements": [
+      {
+        "pt-BR": "O editor de fila ganhou três abas: Equipe, Paradas e Quando der errado.",
+        "en": "The queue editor now has three tabs: Team, Stops and When something goes wrong."
+      },
+      {
+        "pt-BR": "Nas Configurações, o LLM global, o do Orquestrador e o de cada agente ficam numa tabela só, trocados na própria linha.",
+        "en": "In Settings, the global LLM, the Orchestrator's and each agent's are in a single table, changed right in the row."
+      },
+      {
+        "pt-BR": "O chat livre começa num modelo pequeno e barato, no esforço baixo, e lembra o que você escolher à mão.",
+        "en": "Free chat starts on a small, inexpensive model at low effort and remembers what you pick by hand."
+      },
+      {
+        "pt-BR": "Parar um agente libera a conversa bem mais rápido, e o botão mostra **Parando…** até terminar.",
+        "en": "Stopping an agent frees the conversation much faster, and the button shows **Stopping…** until it's done."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "Parar um agente também encerra os comandos que ele abriu, como builds e testes, que antes seguiam rodando.",
+        "en": "Stopping an agent also ends the commands it started, such as builds and tests, which used to keep running."
+      },
+      {
+        "pt-BR": "Nos temas escuros, o botão de fechar das janelas mostra o destaque ao passar o mouse.",
+        "en": "In dark themes, the dialogs' close button shows its highlight on hover."
+      },
+      {
+        "pt-BR": "Numa conversa aberta a partir da tela inicial, o fim não fica mais escondido atrás do campo de mensagem.",
+        "en": "In a conversation opened from the home screen, the end is no longer hidden behind the message field."
+      }
+    ]
+  },
+  {
     "version": "0.1.20",
     "date": "2026-12-18",
     "features": [
