@@ -1,0 +1,86 @@
+/* Colunas iguais em todas as linhas: quem, os campos (LLM e esforço) e a ação. */
+.table {
+  border: 1px solid var(--o-border);
+  border-radius: 10px;
+  padding: 4px 12px;
+  background: var(--o-main-bg);
+
+  --model-fields-width: 348px;
+
+  &[data-panel] {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: 0;
+
+    --model-fields-width: 310px;
+  }
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--model-fields-width) 28px;
+  align-items: center;
+  gap: 6px 8px;
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 4px 0;
+
+  & + & {
+    border-top: 1px solid var(--o-border);
+  }
+}
+
+.head {
+  min-height: 30px;
+  padding: 0;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.icon {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  width: 22px;
+  color: var(--o-text-dimmed);
+}
+
+.fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.effortHead {
+  flex-shrink: 0;
+  width: 92px;
+}
+
+.action {
+  display: flex;
+  justify-content: center;
+}
+
+/* Juízes extras: embaixo do primeiro, sem a linha divisória entre eles. */
+.extra {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.footer {
+  grid-column: 2;
+}
+
+.fullWidth {
+  grid-column: 1 / -1;
+  min-width: 0;
+}

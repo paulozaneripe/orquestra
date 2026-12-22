@@ -6,7 +6,6 @@ export const settings: typeof Source = {
     tabs: {
       general: 'General',
       agents: 'Agents',
-      orchestration: 'Orchestration',
       appearance: 'Appearance',
       notifications: 'Notifications',
       providers: 'Providers',
@@ -23,16 +22,19 @@ export const settings: typeof Source = {
   },
   agents: {
     title: 'Agents',
-    description:
-      'For the default agents you can change the LLM and the additional instructions; your own can be edited and deleted. The order in which they act is set in each queue.',
+    description: 'Choose the LLM for each one. "Global" follows the first row; the pencil opens the agent\'s instructions.',
     create: 'Create agent',
+    who: 'Who',
+    queueAgents: 'Queue agents',
   },
   orchestration: {
-    title: 'Orchestration',
-    description: 'How each request in a queue finds who handles it.',
-    autoRouting: 'Automatic choice',
-    autoRoutingDescription:
-      'The Orchestrator LLM decides who handles it. Choosing in "To:" or mentioning @Agent applies only to that request.',
+    orchestrator: 'Orchestrator',
+    seeExamples: 'See examples',
+    autoRouting: 'Picks who handles each request',
+    autoRoutingDescription: 'Want to choose yourself? Use "To:" or @Agent. It applies only to that request.',
+    recovery: 'Handles it when something goes wrong',
+    recoveryDescription:
+      'If an agent rejects or gets stuck, it picks who redoes the work. Prefer to decide yourself? Change it in the queue\'s "When something goes wrong" tab.',
     youAsk: 'You ask',
     whoHandles: 'Who handles it',
     examples: [
@@ -41,15 +43,11 @@ export const settings: typeof Source = {
       { request: 'Implement the sign-up', target: 'Whole queue' },
     ],
     routerModel: 'Orchestrator LLM',
-    routerModelDescription: 'Only the small, cheap models.',
     defaultModel: (name: string) => `${name} · default`,
     defaultOption: 'Default',
     defaultOptionDescription: (name: string) => `The small, cheap model of the global LLM: ${name}`,
     effort: 'Effort',
-    consumption: "One short call per request, on your provider's subscription.",
-    askModeNote: 'In the "Always ask" permission mode, a request that changes files shows who will handle it and waits for your OK.',
-    noModel: "No Orchestrator LLM: set the agents' global LLM, on a connected account.",
-    openAgents: 'Open Agents',
+    noModel: 'No LLM: set the global LLM, on a connected account.',
   },
   appearance: {
     lightTitle: 'Light theme',

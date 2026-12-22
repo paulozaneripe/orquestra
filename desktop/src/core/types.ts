@@ -123,6 +123,8 @@ export interface AgentProfile {
   maxModels?: number;
   /** Etapa na fila (1 planejar, 2 desenvolver, 3 verificar); ausente nos personalizados, que entram em qualquer posição. */
   stage?: number;
+  /** Fase na fila de um agente personalizado; sem o campo, `free`. */
+  phase?: AgentPhase;
   /** Agentes padrão não podem ser editados nem excluídos; mudam só o LLM e as instruções adicionais. */
   isBuiltIn: boolean;
   /** Participa da fila de orquestração; só o Assistente (agente geral) fica fora. */
@@ -138,6 +140,16 @@ export interface AgentDraft {
   /** No máximo um LLM (o específico); vazio com `modelSource` global. */
   models: ModelRef[];
   modelSource: ModelSource;
+  phase: AgentPhase;
+}
+
+/** Fase de um agente personalizado na fila: só confere a posição dele (chaves persistidas de `AgentPhase` no núcleo). */
+export type AgentPhase = 'free' | 'preparation' | 'development' | 'validation' | 'postDelivery';
+
+/** O primeiro problema na ordem da fila e o agente dele (`OrderProblem` no núcleo); sem agente, um erro da fila toda. */
+export interface OrderProblem {
+  agentId: string | null;
+  message: string;
 }
 
 /** De onde vem o LLM do agente (chaves persistidas no núcleo). */
@@ -160,12 +172,19 @@ export type PublicationMode = 'automatic' | 'onClick' | 'approveEachStep';
 /** Quando a fila pede ao usuário a aprovação do resultado de um agente (chaves de `ResultApproval` no núcleo). */
 export type ResultApproval = 'never' | 'whenInDoubt' | 'always';
 
-/** Onde a fila para e espera o usuário: a única parte editável da fila padrão. */
+/** O que a fila faz quando um agente reprova ou bloqueia (chaves de `RecoveryMode` no núcleo). */
+export type RecoveryMode = 'orchestrator' | 'askFirst';
+
+/** Onde a fila para e espera o usuário e o que ela faz quando algo dá errado: a única parte editável da fila padrão. */
 export interface QueueFlow {
   planApproval: PlanApproval;
   publication: PublicationMode;
   /** Aprovação do resultado por agente (id); sem entrada = `never`. O núcleo omite o campo quando vazio. */
   stepPolicies?: Record<string, ResultApproval>;
+  /** Sem o campo = `orchestrator` (o padrão do núcleo). */
+  recovery?: RecoveryMode;
+  /** Voltas seguidas sem você (1 a 10) antes de a fila esperar a sua decisão; sem o campo, 3. */
+  maxUnattendedReturns?: number;
 }
 
 export interface OrchestrationQueue extends QueueFlow {
@@ -296,7 +315,8 @@ export type RunStatus =
   | 'delivered'
   | 'awaitingBlockerAnswer'
   | 'blocked'
-  | 'awaitingStepApproval';
+  | 'awaitingStepApproval'
+  | 'awaitingRecovery';
 /** Para que serve a execução: o pedido pela fila ou a entrega (commit, push e MR). Chaves persistidas: não renomear. */
 export type RunKind = 'task' | 'delivery';
 /** O que a resposta de um agente representa na execução. Chaves persistidas: não renomear. */
@@ -412,12 +432,11 @@ export interface Run {
   agentIds: string[];
   /** Posição do próximo agente a atuar (= agentIds.length quando todos atuaram). */
   nextIndex: number;
+  /** Quantas vezes uma reprovação já fez alguém refazer o trabalho. */
   developerReturns: number;
-  maxDeveloperReturns: number;
   /** Bloqueios que o Desenvolvedor mandou para trás (contagem própria, não gasta as voltas). */
   blockerReturns: number;
-  maxBlockerReturns: number;
-  /** Quem resolve os bloqueios nesta execução; nulo = um bloqueio para a execução. */
+  /** Quem costuma resolver os bloqueios nesta execução. */
   blockerResolverId: string | null;
   /** Há um bloqueio em análise por quem resolve. */
   hasOpenBlocker: boolean;
@@ -441,6 +460,8 @@ export interface Run {
   scope: RequestScope | null;
   /** Pedido só de consulta: os agentes não alteram arquivos nem publicam. */
   readOnly: boolean;
+  /** O problema que espera o usuário decidir quem refaz (`awaitingRecovery`). */
+  pendingRecovery: PendingRecovery | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -689,6 +710,35 @@ export interface MessagePage {
   toolCalls: ToolActivity[];
 }
 
+/** O que deu errado na vez de um agente (chaves de `Trouble` no núcleo). */
+export type Trouble = 'rejected' | 'blocked';
+
+/** O problema que espera o usuário decidir quem refaz ("Quando der errado"): espelha `PendingRecovery` no núcleo. */
+export interface PendingRecovery {
+  trouble: Trouble;
+  /** Quem reprovou ou bloqueou. */
+  agentId: string;
+  /** A mensagem da reprovação ou do bloqueio: o cartão aparece logo abaixo dela. */
+  messageId: string;
+  /** Nula: o Orquestrador não sugeriu ninguém (pediu você, ou não respondeu). */
+  suggestion: { agentId: string; reason: string } | null;
+  /** Por que a fila parou: o motivo do Orquestrador, as voltas seguidas sem você ou a falha dele. */
+  reason: string;
+  /** Quem você pode escolher para refazer, na ordem da fila. */
+  candidateIds: string[];
+  /** Sem sugestão, quem recebe a sua mensagem. */
+  fallbackAgentId: string | null;
+}
+
+/** O que o usuário escolhe no cartão do problema (chaves de `RecoveryChoice` no núcleo). */
+export type RecoveryChoice = { kind: 'sendTo'; agentId: string } | { kind: 'end' };
+
+/** O LLM do Orquestrador do pedido, como está nas Configurações (sem modelo = o padrão). */
+export interface OrchestratorLlm {
+  model: { providerId: string; model: string } | null;
+  effort: Effort;
+}
+
 export interface SendMessageParams {
   conversationId?: string;
   /** Fila do chat novo; nulo = chat livre. */
@@ -710,6 +760,8 @@ export interface SendMessageParams {
   readOnly?: boolean;
   /** A escolha automática que levou a mensagem (só registro). */
   routing?: RouteNote;
+  /** Chat de fila: o LLM do Orquestrador, que decide quando algo dá errado. */
+  orchestrator?: OrchestratorLlm;
 }
 
 export interface SendReceipt {

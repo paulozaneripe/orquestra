@@ -11,6 +11,7 @@ import type {
   ModelRef,
   ModelSource,
   OrchestrationQueue,
+  OrderProblem,
   ProviderInfo,
   QueueDraft,
   QueueFlow,
@@ -48,7 +49,8 @@ interface CoreState {
   setGlobalModel: (model: ModelRef | null) => Promise<void>;
   deleteAgent: (id: string) => Promise<void>;
   /** Mensagem do núcleo quando a ordem não faz sentido; nulo quando está válida. */
-  validateQueueOrder: (agentIds: string[]) => Promise<string | null>;
+  /** O problema na ordem da fila (com o agente, para destacar a linha dele); nulo quando ela está boa. */
+  validateQueueOrder: (agentIds: string[]) => Promise<OrderProblem | null>;
   createQueue: (draft: QueueDraft) => Promise<void>;
   updateQueue: (id: string, draft: QueueDraft) => Promise<void>;
   setQueueFlow: (id: string, flow: QueueFlow) => Promise<void>;
@@ -102,17 +104,17 @@ export const useCoreStore = create<CoreState>()((set, get) => ({
   setAgentModelChoice: async (agent, modelSource, models) => {
     const { configureBuiltInAgent, updateAgent } = get();
     if (agent.isBuiltIn) return configureBuiltInAgent(agent.id, { modelSource, models, extraInstructions: agent.extraInstructions ?? '' });
-    const { name, description, systemPrompt, appearance } = agent;
-    return updateAgent(agent.id, { name, description, systemPrompt, appearance, modelSource, models });
+    // Mudar só o LLM mantém o resto do agente, a fase inclusive.
+    const { name, description, systemPrompt, appearance, phase = 'free' } = agent;
+    return updateAgent(agent.id, { name, description, systemPrompt, appearance, modelSource, models, phase });
   },
   setGlobalModel: async (model) => set({ agents: await coreClient.setGlobalModel(model), globalModel: model }),
   deleteAgent: async (id) => set({ agents: await coreClient.deleteAgent(id) }),
   validateQueueOrder: async (agentIds) => {
     try {
-      await coreClient.validateQueueOrder(agentIds);
-      return null;
+      return await coreClient.validateQueueOrder(agentIds);
     } catch (error) {
-      return errorMessage(error);
+      return { agentId: null, message: errorMessage(error) };
     }
   },
   createQueue: async (draft) => applyQueues(set, await coreClient.createQueue(draft)),

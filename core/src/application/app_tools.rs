@@ -13,10 +13,13 @@ use crate::application::error::AppError;
 use crate::application::events::{ConfigurationArea, CoreEvent};
 use crate::application::mcp_server_service::{McpServerService, McpServerStatus, McpServerView};
 use crate::application::ports::{EventPublisher, ToolDefinition, ToolOutput};
-use crate::domain::agent::{AgentAppearance, AgentDraft, AgentProfile, ModelSource};
+use crate::domain::agent::{AgentAppearance, AgentDraft, AgentPhase, AgentProfile, ModelSource};
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::mcp_server::{McpServerDraft, McpTransport, McpTransportDraft, SecretEntry};
-use crate::domain::queue::{OrchestrationQueue, PlanApproval, PublicationMode, QueueDraft, QueueFlow, ResultApproval};
+use crate::domain::queue::{
+    OrchestrationQueue, PlanApproval, PublicationMode, QueueDraft, QueueFlow, RecoveryMode, ResultApproval, DEFAULT_UNATTENDED_RETURNS,
+    UNATTENDED_RETURNS_RANGE,
+};
 use crate::domain::tools::{PreviewFormat, ToolAccess, ToolPreview};
 
 /// Começo do nome das ferramentas (`orquestra_create_queue`); servidores personalizados não podem usá-lo.
@@ -101,14 +104,14 @@ impl AppTool {
                  atuam. Regras: Planejador antes do Desenvolvedor, e os dois antes do Testador e do Revisor; agentes \
                  personalizados entram em qualquer posição; o Assistente não entra em filas. Em stepPolicies, diga quais agentes \
                  param a fila para o usuário aprovar o resultado (o Planejador e o Publicador não: as paradas deles são o plano \
-                 e a publicação). Conforme o modo de permissão, o usuário aprova antes e pode ajustar a fila no editor; a \
-                 resposta traz a fila como foi criada.",
+                 e a publicação). Em recovery, o que a fila faz quando um agente reprova ou bloqueia. Conforme o modo de \
+                 permissão, o usuário aprova antes e pode ajustar a fila no editor; a resposta traz a fila como foi criada.",
                 "Creates an orchestration queue with existing agents (ids from list_agents or create_agent), in the order they \
                  act. Rules: Planner before Developer, and both before Tester and Reviewer; custom agents go in any position; \
                  the Assistant does not join queues. In stepPolicies, say which agents stop the queue for the user to approve \
-                 their result (not the Planner nor the Publisher: their stops are the plan and publishing). Depending on the \
-                 permission mode, the user approves first and may adjust the queue in the editor; the reply brings the queue as \
-                 it was created.",
+                 their result (not the Planner nor the Publisher: their stops are the plan and publishing). In recovery, what the \
+                 queue does when an agent rejects or is blocked. Depending on the permission mode, the user approves first and \
+                 may adjust the queue in the editor; the reply brings the queue as it was created.",
             ),
             AppTool::AddMcpServer => tr(
                 "Cadastra um servidor MCP no Orquestra (aparece em Integrações MCP e as ferramentas dele vão a todos os \
@@ -136,6 +139,18 @@ impl AppTool {
                     "instructions": { "type": "string" },
                     "glyph": { "type": "string", "enum": AGENT_GLYPHS },
                     "color": { "type": "string", "enum": AGENT_COLORS },
+                    "phase": {
+                        "type": "string",
+                        "enum": ["free", "preparation", "development", "validation", "postDelivery"],
+                        "description": tr(
+                            "Fase do agente na fila, que só confere a posição dele: free (em qualquer lugar; o padrão), \
+                             preparation (antes do Desenvolvedor), development (com o Desenvolvedor), validation (depois dele, com o \
+                             Testador e o Revisor) ou postDelivery (depois do Publicador).",
+                            "The agent's phase in a queue, which only checks its position: free (anywhere; the default), \
+                             preparation (before the Developer), development (with the Developer), validation (after it, with the \
+                             Tester and the Reviewer) or postDelivery (after the Publisher).",
+                        ),
+                    },
                 },
                 "required": ["name", "instructions"],
             }),
@@ -164,6 +179,27 @@ impl AppTool {
                              whenInDoubt (para só quando ele tem dúvidas) ou never (segue direto; o padrão de quem não aparece).",
                             "Result approval per agent, by id: always (the queue stops after each of its results), whenInDoubt \
                              (stops only when it has doubts) or never (goes straight on; the default for anyone not listed).",
+                        ),
+                    },
+                    "recovery": {
+                        "type": "string",
+                        "enum": ["orchestrator", "askFirst"],
+                        "description": tr(
+                            "Quando um agente reprova ou bloqueia: orchestrator (o Orquestrador lê o motivo e escolhe quem refaz; o \
+                             padrão) ou askFirst (o Orquestrador sugere e o usuário decide).",
+                            "When an agent rejects or is blocked: orchestrator (the Orchestrator reads the reason and picks who redoes \
+                             the work; the default) or askFirst (the Orchestrator suggests and the user decides).",
+                        ),
+                    },
+                    "maxUnattendedReturns": {
+                        "type": "integer",
+                        "minimum": UNATTENDED_RETURNS_RANGE.start(),
+                        "maximum": UNATTENDED_RETURNS_RANGE.end(),
+                        "description": tr(
+                            "Com recovery orchestrator, quantas voltas seguidas (reprovações e bloqueios) a fila dá sem o usuário antes \
+                             de parar e esperar a decisão dele (padrão: 3).",
+                            "With recovery orchestrator, how many rounds in a row (rejections and blockers) the queue goes without the \
+                             user before stopping to wait for their decision (default: 3).",
                         ),
                     },
                 },
@@ -212,6 +248,8 @@ struct CreateAgentArgs {
     instructions: String,
     glyph: Option<String>,
     color: Option<String>,
+    #[serde(default)]
+    phase: AgentPhase,
 }
 
 #[derive(Deserialize)]
@@ -225,6 +263,9 @@ struct CreateQueueArgs {
     publication: PublicationMode,
     #[serde(default)]
     step_policies: BTreeMap<String, ResultApproval>,
+    #[serde(default)]
+    recovery: RecoveryMode,
+    max_unattended_returns: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -284,7 +325,13 @@ impl AppTools {
             }
             AppTool::CreateQueue => {
                 let args: CreateQueueArgs = serde_json::from_value(arguments).map_err(invalid)?;
-                let flow = QueueFlow { plan_approval: args.plan_approval, publication: args.publication, step_policies: args.step_policies };
+                let flow = QueueFlow {
+                    plan_approval: args.plan_approval,
+                    publication: args.publication,
+                    step_policies: args.step_policies,
+                    recovery: args.recovery,
+                    max_unattended_returns: args.max_unattended_returns.unwrap_or(DEFAULT_UNATTENDED_RETURNS),
+                };
                 let draft = QueueDraft { name: args.name, agent_ids: args.agent_ids, flow };
                 let draft = self.agents.validated_queue(draft).map_err(describe)?;
                 let preview = text_preview(&draft.name, self.queue_details(&draft.agent_ids, &draft.flow));
@@ -359,6 +406,8 @@ impl AppTools {
             "planApproval": queue.flow.plan_approval,
             "publication": queue.flow.publication,
             "stepPolicies": queue.flow.step_policies,
+            "recovery": queue.flow.recovery,
+            "maxUnattendedReturns": queue.flow.max_unattended_returns,
         })
     }
 
@@ -376,11 +425,13 @@ impl AppTools {
             })
             .collect();
         let (plan_label, publication_label) = (tr("Aprovação do plano", "Plan approval"), tr("Publicação", "Publishing"));
+        let recovery_label = tr("Quando der errado", "When something goes wrong");
         format!(
-            "{}\n\n{plan_label}: {}\n{publication_label}: {}",
+            "{}\n\n{plan_label}: {}\n{publication_label}: {}\n{recovery_label}: {}",
             agents.join("\n"),
             plan_approval_label(flow.plan_approval),
-            publication_label_of(flow.publication)
+            publication_label_of(flow.publication),
+            recovery_label_of(flow)
         )
     }
 }
@@ -395,6 +446,7 @@ fn agent_draft(args: CreateAgentArgs) -> AgentDraft {
         appearance: AgentAppearance { glyph, color: color.unwrap_or_else(|| DEFAULT_COLOR.into()) },
         models: Vec::new(),
         model_source: ModelSource::Global,
+        phase: args.phase,
     }
 }
 
@@ -431,10 +483,22 @@ fn agent_details(draft: &AgentDraft) -> String {
         lines.push(draft.description.clone());
     }
     lines.push(format!("{}: {}", tr("LLM", "LLM"), tr("o global dos agentes", "the agents' global one")));
+    lines.push(format!("{}: {}", tr("Fase", "Phase"), phase_label(draft.phase)));
     lines.push(String::new());
     lines.push(tr("Instruções:", "Instructions:").to_string());
     lines.push(draft.system_prompt.clone());
     lines.join("\n")
+}
+
+/// A fase do agente por extenso, como no editor.
+fn phase_label(phase: AgentPhase) -> &'static str {
+    match phase {
+        AgentPhase::Free => tr("Livre", "Free"),
+        AgentPhase::Preparation => tr("Preparação", "Preparation"),
+        AgentPhase::Development => tr("Desenvolvimento", "Development"),
+        AgentPhase::Validation => tr("Validação", "Validation"),
+        AgentPhase::PostDelivery => tr("Pós-entrega", "Post-delivery"),
+    }
 }
 
 fn mcp_server_details(transport: &McpTransport) -> String {
@@ -508,6 +572,15 @@ fn publication_label_of(mode: PublicationMode) -> &'static str {
         PublicationMode::OnClick => tr("ao clicar em Publicar", "when clicking Publish"),
         PublicationMode::Automatic => tr("automática", "automatic"),
         PublicationMode::ApproveEachStep => tr("aprovando cada passo", "approving each step"),
+    }
+}
+
+fn recovery_label_of(flow: &QueueFlow) -> String {
+    let returns = flow.max_unattended_returns;
+    match (flow.recovery, locale()) {
+        (RecoveryMode::Orchestrator, Locale::PtBr) => format!("o Orquestrador resolve (vezes seguidas sem chamar você: até {returns})"),
+        (RecoveryMode::Orchestrator, Locale::En) => format!("the Orchestrator handles it (times in a row without calling you: up to {returns})"),
+        (RecoveryMode::AskFirst, _) => tr("perguntar antes de continuar", "ask before continuing").into(),
     }
 }
 

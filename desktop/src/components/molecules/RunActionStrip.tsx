@@ -16,8 +16,9 @@ import { canDeliver, currentAgentId } from '../../config/orchestration';
 import type { AgentProfile, BranchChoice, Run } from '../../core/types';
 import { useCurrentQueue } from '../../hooks/useCurrentQueue';
 import { useMessages } from '../../i18n';
-import { useCoreStore } from '../../stores/useCoreStore';
-import { AgentModelsRow } from './QueueModelsSummary';
+import { AgentContextRing } from './AgentContextRing';
+import { AgentModelTableRow } from './AgentModelTableRow';
+import { ModelTable } from './ModelTable';
 import { RunRepositories } from './RunRepositories';
 import classes from './RunActionStrip.module.css';
 
@@ -53,18 +54,19 @@ export function RunActionStrip(props: RunActionStripProps) {
 /** Troca do LLM do agente ali mesmo (gravada no agente, como na coluna da fila): para o LLM que falhou ou chegou ao limite. */
 function AgentModelButton({ agentId, agents }: { agentId: string; agents: AgentProfile[] }) {
   const m = useMessages();
-  const providers = useCoreStore((s) => s.providers);
   const agent = agents.find((a) => a.id === agentId);
   if (!agent) return null;
   return (
-    <Popover position="top-end" shadow="lg" radius="md" width={460} withinPortal>
+    <Popover position="top-end" shadow="lg" radius="md" width={560} withinPortal>
       <Popover.Target>
         <Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconCpu size={14} />} data-testid="failed-agent-model">
           {m.runs.actionStrip.changeModel}
         </Button>
       </Popover.Target>
-      <Popover.Dropdown p="xs">
-        <AgentModelsRow agent={agent} providers={providers} />
+      <Popover.Dropdown p={0}>
+        <ModelTable isPanel>
+          <AgentModelTableRow agent={agent} nameAside={<AgentContextRing agent={agent} />} withinPortal={false} showsGlobalName />
+        </ModelTable>
       </Popover.Dropdown>
     </Popover>
   );

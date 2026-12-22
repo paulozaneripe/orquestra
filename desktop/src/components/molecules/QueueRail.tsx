@@ -23,14 +23,14 @@ interface QueueRailProps {
   queueAgentIds: string[];
 }
 
-/** Volta ao Desenvolvedor em andamento, ex.: "1/2" (só depois da primeira). */
+/** Volta ao Desenvolvedor em andamento, ex.: "2" (só depois da primeira). */
 function RoundPill({ run }: { run: Run }) {
   const m = useMessages();
   if (run.developerReturns === 0) return null;
   return (
     <Tooltip label={m.runs.queueRail.roundTooltip} openDelay={300}>
       <span className={classes.round} data-testid="queue-rail-round">
-        {run.developerReturns}/{run.maxDeveloperReturns}
+        {run.developerReturns}
       </span>
     </Tooltip>
   );
@@ -102,7 +102,7 @@ export function QueueRail({ run, agents, messages, queueName, publishAgentIds, q
             {run.blockerReturns > 0 && (
               <Tooltip label={m.runs.queueRail.blockersTooltip} openDelay={300}>
                 <Badge size="sm" variant="light" tt="none" color="orange" data-testid="run-blockers">
-                  {m.runs.counters.blocker(run.blockerReturns, run.maxBlockerReturns)}
+                  {m.runs.counters.blocker(run.blockerReturns)}
                 </Badge>
               </Tooltip>
             )}

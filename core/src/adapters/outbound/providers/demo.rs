@@ -6,6 +6,7 @@ use crate::application::ports::{
     ActivityKind, CancelSignal, ChatActivity, ChatOutcome, ChatRequest, ContentBlock, LlmProvider, StopReason, TokenSink, TokenUsage,
 };
 use crate::application::intent_router::{ROUTER_HEADING, ROUTER_HEADING_EN};
+use crate::application::recovery_advisor::{RECOVERY_HEADING, RECOVERY_HEADING_EN};
 use crate::application::orchestration_prompt::{ORCHESTRATION_HEADING, ORCHESTRATION_HEADING_EN, YOUR_TURN, YOUR_TURN_EN};
 use crate::domain::attachment::AttachmentKind;
 use crate::domain::locale::{locale, tr, Locale};
@@ -150,6 +151,9 @@ fn compose_reply(request: &ChatRequest) -> String {
     if request.system_prompt.as_deref().is_some_and(|p| p.starts_with(ROUTER_HEADING) || p.starts_with(ROUTER_HEADING_EN)) {
         return route_reply(last_user_text(request));
     }
+    if request.system_prompt.as_deref().is_some_and(|p| p.starts_with(RECOVERY_HEADING) || p.starts_with(RECOVERY_HEADING_EN)) {
+        return recovery_reply(last_user_text(request));
+    }
     if let Some(system) = request.system_prompt.as_deref().filter(|p| is_orchestration(p)) {
         return orchestration_reply(request, system);
     }
@@ -190,6 +194,29 @@ fn route_reply(prompt: &str) -> String {
         }
     }
     r#"{"kind":"wholeQueue","reason":"Eco: um pedido de trabalho completo."}"#.into()
+}
+
+/// A decisão do Eco quando algo dá errado, previsível pelas palavras do pedido (o último bloco do texto): falha simulada,
+/// pedir o usuário, replanejar com o Planejador ou, senão, o Desenvolvedor (o primeiro que pode receber, sem ele).
+fn recovery_reply(prompt: &str) -> String {
+    let request = prompt.rsplit("\n\n").next().unwrap_or(prompt).to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| request.contains(word));
+    let candidates: Vec<&str> = prompt.lines().filter_map(|line| line.strip_prefix("- agentId \"")?.split('"').next()).collect();
+    if has(&["falhe a recuperação", "fail the recovery"]) {
+        return tr("Não sei dizer.", "I can't tell.").into();
+    }
+    if has(&["pergunte ao usuário", "ask the user"]) {
+        return r#"{"kind":"askUser","reason":"Eco: falta uma decisão sua."}"#.into();
+    }
+    let target = if has(&["replaneje", "replan"]) && candidates.contains(&"planner") {
+        "planner"
+    } else if candidates.contains(&"developer") {
+        "developer"
+    } else {
+        candidates.first().copied().unwrap_or("developer")
+    };
+    let reason = if target == "planner" { "Eco: o problema é do plano." } else { "Eco: o problema é da implementação." };
+    format!(r#"{{"kind":"sendTo","agentId":"{target}","reason":"{reason}"}}"#)
 }
 
 /// Prefixos com que o histórico envia um arquivo de texto anexado (em português e em inglês).

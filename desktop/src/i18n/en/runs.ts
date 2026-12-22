@@ -31,12 +31,14 @@ export const runs: typeof Source = {
     awaitingBlockerAnswer: 'Blocker awaiting your answer',
     blocked: 'Blocked',
     awaitingStepApproval: 'Result awaiting approval',
+    awaitingRecovery: 'Awaiting your decision on the problem',
   },
   awaitingPublication: 'Ready to publish',
   statusText: {
     acting: (name: string) => `${name} working`,
     awaitsYourAnswer: (name: string) => `${name} awaits your answer`,
     awaitsYourApproval: (name: string) => `${name} awaits your approval`,
+    awaitsYourDecision: 'The Orchestrator awaits your decision',
   },
 
   agentProgress: {
@@ -45,7 +47,7 @@ export const runs: typeof Source = {
     awaitsPlanApproval: 'awaiting plan approval',
     awaitsBlockerAnswer: 'awaiting your answer to the blocker',
     awaitsResultApproval: 'awaiting approval of the result',
-    rejectedAtLimit: 'rejected at the round limit',
+    awaitsRecovery: 'awaiting your decision on who redoes it',
     stoppedAtBlocker: 'stopped at a blocker',
     failed: 'failed',
     notReached: 'not reached',
@@ -81,14 +83,14 @@ export const runs: typeof Source = {
   },
 
   counters: {
-    round: (count: number, max: number) => `round ${count}/${max}`,
-    blocker: (count: number, max: number) => `blocker ${count}/${max}`,
+    round: (count: number) => `round ${count}`,
+    blocker: (count: number) => `blocker ${count}`,
   },
 
   queueRail: {
     ariaLabel: 'Conversation queue',
-    roundTooltip: 'Rounds back to the Developer after a rejection',
-    blockersTooltip: 'Blockers the Developer sent back (they do not use up the rounds)',
+    roundTooltip: 'Rounds to redo the work after a rejection',
+    blockersTooltip: 'Blockers the Developer sent back',
     openDetails: 'Show queue details',
     closeDetails: 'Hide queue details',
   },
@@ -206,19 +208,18 @@ export const runs: typeof Source = {
 
   queueFlow: {
     planApprovalLabel: 'Plan approval',
-    publicationLabel: 'Publishing',
     planApproval: {
       never: {
         label: 'Never request',
-        description: "When in doubt, the Developer follows the Planner's recommendation",
+        description: (next: string) => `The Planner settles the plan's doubts and moves on to ${next}`,
       },
       whenInDoubt: {
         label: 'Request when in doubt',
-        description: 'With no doubts, the Developer starts on its own',
+        description: (next: string) => `Only waits for you if there are doubts; otherwise, moves on to ${next}`,
       },
       always: {
         label: 'Always request',
-        description: 'The queue waits for you after each plan',
+        description: (next: string) => `Waits for your OK before moving on to ${next}`,
       },
     },
     planApprovalSentence: {
@@ -227,30 +228,77 @@ export const runs: typeof Source = {
       always: 'You approve the plan before implementation',
     },
     publication: {
-      automatic: { label: 'Automatic', description: 'Starts and publishes on its own' },
+      automatic: { label: 'Automatic', description: () => "Doesn't wait for you to start publishing" },
       onClick: {
         label: 'On clicking Publish',
-        description: 'Waits for the button, then publishes on its own',
+        description: () => 'Waits for your click before publishing',
       },
       approveEachStep: {
         label: 'Approve each step',
-        description: 'Starts on its own and asks before the MR and the comment',
+        description: (commentsOnTask: boolean) =>
+          commentsOnTask ? 'The MR and the comment only go out after your OK' : 'The MR only goes out after your OK',
       },
     },
-    publicationNote: 'Outside "Approve each step", opening the MR and commenting on YouTrack follow the conversation\'s permission mode.',
-    resultApprovalLabel: 'Result approval',
+    publicationNote: (commentsOnTask: boolean) =>
+      commentsOnTask
+        ? 'Outside "Approve each step", opening the MR and commenting on YouTrack follow the conversation\'s permission mode.'
+        : 'Outside "Approve each step", opening the MR follows the conversation\'s permission mode.',
     resultApprovalNote:
-      'Applies after an approved verdict; a rejection goes back to the Developer on its own. Tool permissions still apply.',
+      'Applies when the agent finishes well or with doubts; rejections and blockers follow "When something goes wrong". Tool permissions still apply.',
     resultApproval: {
-      never: { label: 'Never request', description: 'The next agent starts without waiting for you' },
+      never: {
+        label: 'Never request',
+        description: (next: string | null) => (next ? `Goes straight to ${next}, even with doubts` : 'Ends the run, even with doubts'),
+      },
       whenInDoubt: {
         label: 'Request when in doubt',
-        description: 'Without doubts, the next agent starts on its own; with a doubt, the queue waits for your answer',
+        description: (next: string | null) =>
+          next
+            ? `Only waits for you if there are doubts; otherwise, moves on to ${next}`
+            : 'Only waits for you if there are doubts; otherwise, ends the run',
       },
-      always: { label: 'Always request', description: 'The queue waits for you after each result' },
+      always: {
+        label: 'Always request',
+        description: (next: string | null) =>
+          next ? `Waits for your OK before moving on to ${next}` : 'Waits for your OK before ending the run',
+      },
     },
-    resultApprovalShort: { never: 'approval: never', whenInDoubt: 'approval: when in doubt', always: 'approval: always' },
-    resultApprovalToggle: (name: string) => `Result approval of ${name}`,
+    recoveryNote:
+      "Applies when an agent rejects or is blocked. When it finishes well or with doubts, each agent's result approval applies.",
+    /** What the queue does when something goes wrong: the name and the supporting sentence, with an example. */
+    recovery: {
+      orchestrator: {
+        label: 'Let the Orchestrator handle it',
+        description:
+          'It reads the reason and picks who redoes the work. E.g.: the Reviewer rejects the architecture and the work goes back to the Planner.',
+      },
+      askFirst: {
+        label: 'Ask before continuing',
+        description: 'It suggests who redoes the work and the queue waits for you to decide.',
+      },
+    },
+    unattendedReturns: {
+      label: 'How many times to redo without calling you',
+      description: 'Counts rejections and blockers in a row. Starts over when you take part.',
+      decrease: 'Decrease',
+      increase: 'Increase',
+      redo: 'Redo',
+      youDecide: 'You decide',
+    },
+  },
+
+  /** Card of the problem the queue awaits ("When something goes wrong"), right below the rejection or the blocker. */
+  recoveryDecision: {
+    title: 'Waiting for your decision',
+    rejected: (name: string) => `${name} rejected.`,
+    blocked: (name: string) => `${name} found a blocker.`,
+    suggests: (name: string) => `The Orchestrator suggests: ${name}`,
+    noSuggestion: 'The Orchestrator suggested no one',
+    followSuggestion: (name: string) => `Follow the suggestion (${name})`,
+    chooseAnother: 'Pick another agent',
+    chooseAgent: 'Pick who redoes it',
+    end: 'End',
+    hint: (name: string) => `Or write below to guide ${name}.`,
   },
 
   stepDecision: {
@@ -267,18 +315,15 @@ export const runs: typeof Source = {
     sourceSpecific: 'Specific',
     sourceUseGlobal: 'Use the global',
     modelOf: (name: string) => `LLM of ${name}`,
-    sourceOf: (name: string) => `Where the LLM of ${name} comes from`,
     changeError: (name: string) => `Could not change the LLM of ${name}`,
-    changeGlobalError: 'Could not change the global LLM',
-    globalMissingNoReply: 'Global LLM not set: the queue does not reply',
-    missingNoReply: 'LLM not set: the queue does not reply',
     removeJudge: 'Remove judge',
     removeJudgeAria: (index: number, name: string) => `Remove judge ${index} of ${name}`,
-    judge: 'Judge',
+    addJudge: 'Add judge',
     judges: 'Judges',
     globalModel: 'Global LLM',
     agentsModels: (count: number) => (count === 1 ? "Agent's LLM" : `LLMs of the ${count} agents`),
-    summaryTitle: 'Each agent uses the global LLM or a specific one',
+    queueAgents: 'Queue agents',
+    globalNamed: (label: string) => `Global · ${label}`,
     noEffortAdjust: 'No adjustment',
     chooseModel: 'Choose the LLM',
     effort: 'Effort',
@@ -297,7 +342,6 @@ export const runs: typeof Source = {
     llm: 'LLM',
     globalSummary: (label: string) => `Global LLM, ${label}.`,
     globalNotDefined: 'The global LLM is not set yet: choose it in Settings › Agents or use a specific one.',
-    globalDescription: 'The default for every agent; each one can use a specific one.',
   },
 
   agents: {
@@ -310,26 +354,20 @@ export const runs: typeof Source = {
     manyAgents: (names: string[]) => `of agents ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`,
   },
 
-  agentSummary: {
-    builtInBadge: 'default',
-    visualTesting: 'Visual testing in Chrome (Claude)',
-    globalPrefix: 'Global · ',
-    usesGlobalNotDefined: 'Uses the global LLM, not set yet',
-    notDefined: 'LLM not set',
-    judges: (names: string[]) => `${names.length} ${names.length === 1 ? 'judge' : 'judges'}: ${names.join(', ')}`,
-  },
-
   queueEditor: {
     nameAria: 'Queue name',
     namePlaceholder: 'Queue name',
     newNamePlaceholder: 'New queue name',
     lockedName: (name: string) => `${name} queue`,
     rename: 'Rename queue',
-    lockedNotice: 'The default queue is locked: only the stops can change (plan approval, result approvals and publishing).',
-    agentsAndStops: 'Agents and stops',
-    lockedHint: 'The Publisher only acts when publishing.',
+    lockedNotice: "The default queue's team and order are fixed. To change them, duplicate the queue.",
+    /** Editor tabs. */
+    tabs: { team: 'Team', stops: 'Stops', recovery: 'When something goes wrong' },
+    stopsHint: 'When the queue waits for you.',
+    noStops: 'This queue has no stops: it has no Planner, no agents with a result to approve and no Publisher.',
+    duplicate: 'Duplicate queue',
+    copyName: (name: string) => `${name} (copy)`,
     hint: 'Drag to reorder. The Publisher only acts when publishing, and the agents after it, only once the MR is confirmed.',
-    resolvesBlockers: (developer: string) => `resolves the ${developer}'s blockers`,
     addAgent: 'Add agent',
     allAgentsInQueue: 'All agents are already in the queue',
     createAgent: 'Create agent',
@@ -354,6 +392,15 @@ export const runs: typeof Source = {
     namePlaceholder: 'Documenter',
     description: 'Description',
     descriptionPlaceholder: 'Documents what was implemented',
+    phase: 'Phase',
+    phaseDescription: 'Only checks the position in the queue; what the agent does comes from its instructions.',
+    phases: {
+      free: { label: 'Free', description: 'Anywhere in the queue' },
+      preparation: { label: 'Preparation', description: 'Before development, like the Planner' },
+      development: { label: 'Development', description: 'Everything that involves implementation' },
+      validation: { label: 'Validation', description: 'Everything that checks what was implemented' },
+      postDelivery: { label: 'Post-delivery', description: 'After the Publisher, once the MR is confirmed' },
+    },
     instructions: 'Instructions',
     instructionsDescription: 'What the agent does and how it should act. Becomes the system instruction sent to the model.',
     instructionsPlaceholder: 'You are a technical writer: document what was implemented, with usage examples and impacts.',

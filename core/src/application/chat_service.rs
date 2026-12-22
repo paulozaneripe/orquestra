@@ -29,6 +29,7 @@ use crate::domain::agent::{AgentProfile, ModelRef};
 use crate::domain::effort::{Effort, PermissionMode};
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::orchestration::{AfterRecipient, RequestScope, Verdict};
+use crate::domain::recovery::OrchestratorLlm;
 use crate::domain::routing::RouteNote;
 use crate::domain::queue::{OrchestrationQueue, DEFAULT_QUEUE_ID};
 use crate::domain::provider::ModelInfo;
@@ -78,6 +79,9 @@ pub struct SendMessageCommand {
     pub read_only: bool,
     /// A escolha automática que levou a mensagem (só registro: o destino vem dos campos acima).
     pub routing: Option<RouteNote>,
+    /// Chat de fila, pedido novo: o LLM do Orquestrador das Configurações, que decide quando algo dá errado. Sem ele, o
+    /// padrão.
+    pub orchestrator: Option<OrchestratorLlm>,
 }
 
 #[derive(Debug, Serialize)]
@@ -670,6 +674,7 @@ mod tests {
             scope: None,
             read_only: false,
             routing: None,
+            orchestrator: None,
         }
     }
 
@@ -1135,9 +1140,12 @@ mod tests {
         service.agents.set_models("reviewer", judges.iter().map(|m| judge(m)).collect()).unwrap();
     }
 
+    /// Pedido na fila padrão, com o Eco como LLM do Orquestrador (ele decide pelas palavras do pedido).
     fn queue_command(conversation_id: Option<String>, content: &str) -> SendMessageCommand {
+        use crate::domain::recovery::{ModelChoice, OrchestratorLlm};
         let mut command = command(conversation_id, "demo", "demo-echo", content);
         command.queue_id = Some("default".into());
+        command.orchestrator = Some(OrchestratorLlm { model: Some(ModelChoice { provider_id: "demo".into(), model: "demo-echo".into() }), effort: None });
         command
     }
 
@@ -1205,8 +1213,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rejections_return_to_the_developer_until_the_limit() {
-        use crate::domain::orchestration::{RunStatus, MAX_DEVELOPER_RETURNS};
+    async fn rejections_return_until_the_queue_needs_the_user() {
+        use crate::domain::orchestration::RunStatus;
+        use crate::domain::queue::DEFAULT_UNATTENDED_RETURNS;
+        use crate::domain::recovery::RecoveryChoice;
         let service = queue_service();
         configure_queue(&service, "reprova", &["aprova"]);
 
@@ -1215,18 +1225,157 @@ mod tests {
         service.approve_plan(&receipt.conversation_id, &[]).await.unwrap();
         let conversation = settled_run(&service, &receipt.conversation_id).await;
         let run = conversation.run.as_ref().unwrap();
-        assert_eq!((run.status, run.developer_returns), (RunStatus::Rejected, MAX_DEVELOPER_RETURNS));
-        let attempts = usize::from(MAX_DEVELOPER_RETURNS) + 1;
+        assert_eq!((run.status, run.developer_returns), (RunStatus::AwaitingRecovery, DEFAULT_UNATTENDED_RETURNS));
+        let attempts = usize::from(DEFAULT_UNATTENDED_RETURNS) + 1;
         let count = |step: &str| steps(&conversation).iter().filter(|(s, _)| *s == step).count();
-        assert_eq!((count("implementation"), count("test")), (attempts, attempts));
+        // As notas do Orquestrador levam a etapa de quem reprovou.
+        assert_eq!((count("implementation"), count("test")), (attempts, attempts + usize::from(DEFAULT_UNATTENDED_RETURNS)));
         assert_eq!(count("judgeReview"), 0, "o Revisor não chega a atuar com o Testador reprovando");
 
-        // Depois de terminar, uma nova mensagem começa outra execução, do Planejador.
+        // Encerrada, uma nova mensagem começa outra execução, do Planejador.
+        service.resolve_recovery(&receipt.conversation_id, RecoveryChoice::End).await.unwrap();
         service.send(queue_command(Some(receipt.conversation_id.clone()), "tente de outro jeito")).unwrap();
         let conversation = settled_run(&service, &receipt.conversation_id).await;
         let new_run = conversation.run.as_ref().unwrap();
         assert_ne!(new_run.id, run.id);
         assert_eq!((new_run.status, new_run.developer_returns), (RunStatus::AwaitingPlanApproval, 0));
+    }
+
+    /// Fila padrão sem a parada do plano e com o "Quando der errado" pedido.
+    fn set_recovery(service: &ChatService, recovery: crate::domain::queue::RecoveryMode) {
+        use crate::domain::queue::{PlanApproval, QueueFlow};
+        service.agents.set_queue_flow("default", QueueFlow { plan_approval: PlanApproval::Never, recovery, ..QueueFlow::default() }).unwrap();
+    }
+
+    #[tokio::test]
+    async fn with_the_orchestrator_a_rejection_goes_to_whom_it_picks_and_after_some_rounds_the_queue_waits_for_the_user() {
+        use crate::domain::orchestration::RunStatus;
+        use crate::domain::queue::DEFAULT_UNATTENDED_RETURNS;
+        use crate::domain::queue::RecoveryMode;
+        use crate::domain::recovery::{RecoveryChoice, Trouble};
+        let service = queue_service();
+        configure_queue(&service, "reprova", &["aprova"]);
+        set_recovery(&service, RecoveryMode::Orchestrator);
+
+        // O Eco manda replanejar: cada reprovação do Testador volta ao Planejador, e o plano passa pela parada dele (aqui, nunca).
+        let receipt = service.send(queue_command(None, "crie a função e replaneje")).unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        let run = conversation.run.as_ref().unwrap();
+        assert_eq!((run.status, run.developer_returns), (RunStatus::AwaitingRecovery, DEFAULT_UNATTENDED_RETURNS));
+        let attempts = usize::from(DEFAULT_UNATTENDED_RETURNS) + 1;
+        let count = |step: (&str, &str)| steps(&conversation).iter().filter(|s| **s == step).count();
+        assert_eq!((count(("plan", "-")), count(("test", "rejected"))), (attempts, attempts), "{:?}", steps(&conversation));
+        let notes: Vec<&str> = conversation.messages.iter().map(|m| m.content.as_str()).filter(|c| c.starts_with("Orquestrador:")).collect();
+        assert_eq!(notes.len(), usize::from(DEFAULT_UNATTENDED_RETURNS), "{notes:?}");
+        assert!(notes[0].contains("Testador reprovou → Planejador") && notes[0].ends_with("(volta 1)"), "{}", notes[0]);
+
+        // Depois das voltas seguidas, a fila espera o usuário com o que o Orquestrador recomendaria e quem mais pode refazer.
+        let pending = run.pending_recovery.clone().unwrap();
+        assert_eq!((pending.trouble, pending.agent_id.as_str()), (Trouble::Rejected, "tester"));
+        assert_eq!(pending.suggestion.as_ref().map(|s| s.agent_id.as_str()), Some("planner"));
+        assert_eq!(pending.candidate_ids, ["planner", "developer"], "quem veio antes de quem reprovou");
+        assert_eq!(pending.reason, "O trabalho já foi refeito 3 vezes seguidas sem você.");
+
+        // O usuário decide: a contagem recomeça e a fila dá outras voltas antes de esperar de novo.
+        let to = |agent_id: &str| RecoveryChoice::SendTo { agent_id: agent_id.into() };
+        assert!(service.resolve_recovery(&receipt.conversation_id, to("reviewer")).await.is_err(), "quem não pode refazer");
+        service.resolve_recovery(&receipt.conversation_id, to("developer")).await.unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        let run = conversation.run.as_ref().unwrap();
+        assert_eq!((run.status, run.developer_returns), (RunStatus::AwaitingRecovery, 2 * DEFAULT_UNATTENDED_RETURNS + 1));
+
+        // Esperar sobrevive a reabrir; encerrar deixa a execução reprovada (o "Para:" continua dali).
+        service.close_interrupted_replies().unwrap();
+        let ended = service.resolve_recovery(&receipt.conversation_id, RecoveryChoice::End).await.unwrap();
+        assert_eq!((ended.status, ended.pending_recovery), (RunStatus::Rejected, None));
+        assert!(service.resolve_recovery(&receipt.conversation_id, RecoveryChoice::End).await.is_err(), "nada mais esperando");
+    }
+
+    #[tokio::test]
+    async fn asking_first_the_queue_waits_and_the_user_follows_the_suggestion_or_writes_to_whom_redoes() {
+        use crate::domain::orchestration::RunStatus;
+        use crate::domain::queue::RecoveryMode;
+        use crate::domain::recovery::RecoveryChoice;
+        let service = queue_service();
+        configure_queue(&service, "reprova", &["aprova"]);
+        set_recovery(&service, RecoveryMode::AskFirst);
+
+        let receipt = service.send(queue_command(None, "crie a função")).unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        let run = conversation.run.as_ref().unwrap();
+        assert_eq!((run.status, run.developer_returns), (RunStatus::AwaitingRecovery, 0), "a primeira reprovação já espera");
+        let pending = run.pending_recovery.as_ref().unwrap();
+        assert_eq!(pending.suggestion.as_ref().map(|s| (s.agent_id.as_str(), s.reason.as_str())), Some(("developer", "Eco: o problema é da implementação.")));
+        let rejection = conversation.messages.iter().find(|m| m.id == pending.message_id).unwrap();
+        assert_eq!(rejection.agent_id.as_deref(), Some("tester"), "o cartão fica abaixo da reprovação");
+
+        // Uma mensagem orienta quem refaz (o sugerido): conta uma volta e a fila espera de novo na próxima reprovação.
+        service.send(queue_command(Some(receipt.conversation_id.clone()), "corrija a validação")).unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        let run = conversation.run.as_ref().unwrap();
+        assert_eq!((run.status, run.developer_returns, run.id.as_str()), (RunStatus::AwaitingRecovery, 1, receipt_run(&conversation)));
+
+        // Escolher no cartão também conta uma volta, e a próxima reprovação ainda espera.
+        let to = |agent_id: &str| RecoveryChoice::SendTo { agent_id: agent_id.into() };
+        service.resolve_recovery(&receipt.conversation_id, to("developer")).await.unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        assert_eq!(conversation.run.as_ref().unwrap().developer_returns, 2);
+        service.resolve_recovery(&receipt.conversation_id, to("planner")).await.unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        let run = conversation.run.as_ref().unwrap();
+        assert_eq!((run.status, run.developer_returns), (RunStatus::AwaitingRecovery, 3));
+        let implementations = steps(&conversation).iter().filter(|(s, _)| *s == "implementation").count();
+        assert_eq!(implementations, 4);
+    }
+
+    fn receipt_run(conversation: &Conversation) -> &str {
+        conversation.run.as_ref().unwrap().id.as_str()
+    }
+
+    #[tokio::test]
+    async fn without_an_answer_from_the_orchestrator_the_queue_waits_and_a_message_goes_to_the_developer() {
+        use crate::domain::orchestration::RunStatus;
+        let service = queue_service();
+        configure_queue(&service, "reprova", &["aprova"]);
+        set_recovery(&service, crate::domain::queue::RecoveryMode::Orchestrator);
+
+        let receipt = service.send(queue_command(None, "crie a função e falhe a recuperação")).unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        let run = conversation.run.as_ref().unwrap();
+        assert_eq!((run.status, run.developer_returns), (RunStatus::AwaitingRecovery, 0));
+        let pending = run.pending_recovery.as_ref().unwrap();
+        assert_eq!((pending.suggestion.clone(), pending.message_target()), (None, Some("developer")));
+        assert!(pending.reason.contains("fora do formato"), "o motivo da falha aparece: {}", pending.reason);
+
+        service.send(queue_command(Some(receipt.conversation_id.clone()), "corrija e falhe a recuperação")).unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        assert_eq!(steps(&conversation).iter().filter(|(step, _)| *step == "implementation").count(), 2);
+    }
+
+    #[tokio::test]
+    async fn with_the_orchestrator_a_blocker_goes_to_whom_it_picks_and_ending_leaves_the_run_blocked() {
+        use crate::domain::orchestration::RunStatus;
+        use crate::domain::queue::DEFAULT_UNATTENDED_RETURNS;
+        use crate::domain::queue::RecoveryMode;
+        use crate::domain::recovery::{RecoveryChoice, Trouble};
+        let service = queue_service();
+        configure_queue(&service, "aprova", &["aprova"]);
+        service.agents.set_models("planner", vec![judge("resolve")]).unwrap();
+        service.agents.set_models("developer", vec![judge("bloqueia")]).unwrap();
+        set_recovery(&service, RecoveryMode::Orchestrator);
+
+        let receipt = service.send(queue_command(None, "liste os fornecedores")).unwrap();
+        let conversation = settled_run(&service, &receipt.conversation_id).await;
+        let run = conversation.run.as_ref().unwrap();
+        assert_eq!((run.status, run.blocker_returns), (RunStatus::AwaitingRecovery, DEFAULT_UNATTENDED_RETURNS), "{:?}", steps(&conversation));
+        let resolutions = steps(&conversation).iter().filter(|(s, _)| *s == "blockerResolution").count();
+        assert_eq!(resolutions, usize::from(DEFAULT_UNATTENDED_RETURNS));
+        assert!(conversation.messages.iter().any(|m| m.content.starts_with("Orquestrador: o bloqueio de Desenvolvedor vai a Planejador")));
+        let pending = run.pending_recovery.as_ref().unwrap();
+        assert_eq!((pending.trouble, pending.agent_id.as_str()), (Trouble::Blocked, "developer"));
+
+        let ended = service.resolve_recovery(&receipt.conversation_id, RecoveryChoice::End).await.unwrap();
+        assert_eq!(ended.status, RunStatus::Blocked);
     }
 
     #[tokio::test]
@@ -1243,7 +1392,11 @@ mod tests {
         let conversation = settled_run(&service, &receipt.conversation_id).await;
         let run = conversation.run.as_ref().unwrap();
         assert_eq!((run.status, run.blocker_returns, run.blocker_resolver_id.as_deref()), (RunStatus::AwaitingBlockerAnswer, 1, Some("planner")));
-        assert_eq!(steps(&conversation), vec![("plan", "-"), ("implementation", "-"), ("blockerResolution", "-")]);
+        assert_eq!(
+            steps(&conversation),
+            vec![("plan", "-"), ("implementation", "-"), ("implementation", "-"), ("blockerResolution", "-")],
+            "a nota do Orquestrador vem depois do bloqueio"
+        );
 
         // A pergunta espera a resposta mesmo depois de fechar o app.
         service.close_interrupted_replies().unwrap();
@@ -1256,7 +1409,7 @@ mod tests {
         assert_eq!(answered.id, run.id, "a resposta continua a mesma execução");
         assert_eq!((answered.status, answered.developer_returns, answered.has_open_blocker), (RunStatus::Approved, 0, false));
         assert_eq!(
-            steps(&conversation)[3..],
+            steps(&conversation)[4..],
             [("blockerResolution", "-"), ("implementation", "-"), ("test", "approved"), ("judgeReview", "approved"), ("verdict", "approved")]
         );
         assert!(service.dismiss_blocker(&receipt.conversation_id).await.is_err(), "não há bloqueio esperando");
@@ -1291,8 +1444,8 @@ mod tests {
         let opened: Vec<String> = workspace.opened.lock().unwrap().iter().map(|(repository, _, _)| repository.clone()).collect();
         assert_eq!(opened.len(), 2, "a cópia nova abriu, e a do caixa não abriu de novo: {opened:?}");
         assert_eq!(
-            steps(&conversation)[..4],
-            [("plan", "-"), ("implementation", "-"), ("blockerResolution", "-"), ("implementation", "-")],
+            steps(&conversation)[..5],
+            [("plan", "-"), ("implementation", "-"), ("implementation", "-"), ("blockerResolution", "-"), ("implementation", "-")],
             "depois da resolução, o Desenvolvedor retoma já com a cópia nova"
         );
         let _ = std::fs::remove_dir_all(&root);
@@ -1318,8 +1471,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn blockers_stop_at_their_limit_and_a_waiting_blocker_can_be_dismissed() {
-        use crate::domain::orchestration::{RunStatus, MAX_BLOCKER_RETURNS};
+    async fn repeated_blockers_need_the_user_and_a_waiting_blocker_can_be_dismissed() {
+        use crate::domain::orchestration::RunStatus;
+        use crate::domain::queue::DEFAULT_UNATTENDED_RETURNS;
         let service = queue_service();
         configure_queue(&service, "aprova", &["aprova"]);
         service.agents.set_models("planner", vec![judge("resolve")]).unwrap();
@@ -1330,10 +1484,10 @@ mod tests {
         service.approve_plan(&receipt.conversation_id, &[]).await.unwrap();
         let conversation = settled_run(&service, &receipt.conversation_id).await;
         let run = conversation.run.as_ref().unwrap();
-        assert_eq!((run.status, run.blocker_returns), (RunStatus::Blocked, MAX_BLOCKER_RETURNS));
+        assert_eq!((run.status, run.blocker_returns), (RunStatus::AwaitingRecovery, DEFAULT_UNATTENDED_RETURNS));
         let implementations = steps(&conversation).iter().filter(|(step, _)| *step == "implementation").count();
-        assert_eq!(implementations, usize::from(MAX_BLOCKER_RETURNS) + 2, "três avisos de bloqueio e a nota do limite");
-        assert!(conversation.messages.last().unwrap().content.contains("além do limite de 2"));
+        assert_eq!(implementations, 2 * usize::from(DEFAULT_UNATTENDED_RETURNS) + 1, "quatro avisos de bloqueio e três notas do Orquestrador");
+        service.resolve_recovery(&receipt.conversation_id, crate::domain::recovery::RecoveryChoice::End).await.unwrap();
 
         // Com quem pergunta, a execução parada pode ser encerrada pelo usuário.
         service.agents.set_models("planner", vec![judge("decide")]).unwrap();
@@ -1347,8 +1501,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn past_the_blocker_limit_the_user_chooses_who_resolves_even_the_publisher() {
-        use crate::domain::orchestration::{RunStatus, StepKind, MAX_BLOCKER_RETURNS};
+    async fn in_an_ended_blocker_the_user_chooses_who_resolves_even_the_publisher() {
+        use crate::domain::orchestration::{RunStatus, StepKind};
         let service = queue_service();
         configure_queue(&service, "aprova", &["aprova"]);
         service.agents.set_models("planner", vec![judge("resolve")]).unwrap();
@@ -1357,7 +1511,8 @@ mod tests {
         let receipt = service.send(queue_command(None, "liste os fornecedores")).unwrap();
         settled_run(&service, &receipt.conversation_id).await;
         service.approve_plan(&receipt.conversation_id, &[]).await.unwrap();
-        let blocked = settled_run(&service, &receipt.conversation_id).await.run.unwrap();
+        settled_run(&service, &receipt.conversation_id).await;
+        let blocked = service.resolve_recovery(&receipt.conversation_id, crate::domain::recovery::RecoveryChoice::End).await.unwrap();
         assert_eq!(blocked.status, RunStatus::Blocked);
         assert!(!blocked.agent_ids.iter().any(|id| id == "publisher"), "o Publicador não está no pedido");
 
@@ -1377,7 +1532,7 @@ mod tests {
         assert_eq!(run.status, RunStatus::Approved, "{:?}", conversation.messages.last().map(|m| &m.content));
         assert_eq!(run.id, blocked.id, "a mesma execução continua");
         assert_eq!((run.chosen_resolver_id.as_deref(), run.has_open_blocker), (None, false));
-        assert_eq!(run.blocker_returns, MAX_BLOCKER_RETURNS, "a escolha do usuário não conta no limite");
+        assert_eq!(run.blocker_returns, blocked.blocker_returns, "a escolha do usuário não conta como volta");
         let resolution = conversation.messages.iter().rev().find(|m| m.step == Some(StepKind::BlockerResolution)).unwrap();
         assert_eq!(resolution.agent_id.as_deref(), Some("publisher"));
         let all_steps = steps(&conversation);
@@ -1425,7 +1580,7 @@ mod tests {
         // Juiz único: sem debate; "muda" reprova na avaliação e o painel reprova.
         let judged: Vec<_> = steps(&conversation).into_iter().filter(|(s, _)| s.starts_with("judge") || *s == "verdict").collect();
         assert_eq!(judged[..2], [("judgeReview", "rejected"), ("verdict", "rejected")]);
-        assert_eq!(conversation.run.unwrap().developer_returns, crate::domain::orchestration::MAX_DEVELOPER_RETURNS);
+        assert_eq!(conversation.run.unwrap().developer_returns, crate::domain::queue::DEFAULT_UNATTENDED_RETURNS);
     }
 
     fn streaming_messages(conversation: &Conversation) -> usize {
@@ -1754,7 +1909,8 @@ mod tests {
         configure_queue(&service, "aprova", &["aprova"]);
         let set_policies = |policies: &[(&str, ResultApproval)]| {
             let step_policies = policies.iter().map(|(id, approval)| (id.to_string(), *approval)).collect();
-            service.agents.set_queue_flow("default", QueueFlow { plan_approval: PlanApproval::Never, step_policies, ..QueueFlow::default() }).unwrap();
+            let flow = QueueFlow { plan_approval: PlanApproval::Never, step_policies, ..QueueFlow::default() };
+            service.agents.set_queue_flow("default", flow).unwrap();
         };
         let run_of = |conversation: &Conversation| conversation.run.clone().unwrap();
 
@@ -1803,11 +1959,11 @@ mod tests {
         service.approve_step(&conversation_id, &run.awaiting_step.unwrap().message_id).unwrap();
         assert_eq!(run_of(&settled_run(&service, &conversation_id).await).status, RunStatus::Approved);
 
-        // A reprovação não para: volta ao Desenvolvedor como sempre, mesmo com o Revisor em "sempre".
+        // A reprovação não é um resultado a aprovar: segue "Quando der errado", mesmo com o Revisor em "sempre".
         configure_queue(&service, "aprova", &["reprova"]);
         service.send(queue_command(Some(conversation_id.clone()), "revise")).unwrap();
         let conversation = settled_run(&service, &conversation_id).await;
-        assert_eq!(run_of(&conversation).status, RunStatus::Rejected, "{:?}", steps(&conversation));
+        assert_eq!(run_of(&conversation).status, RunStatus::AwaitingRecovery, "{:?}", steps(&conversation));
 
         // Encerrar ou aprovar sem nada esperando é recusado.
         assert!(matches!(service.discard_step(&conversation_id).await, Err(AppError::RuleViolated(_))));
@@ -1902,6 +2058,7 @@ mod tests {
                 appearance: AgentAppearance { glyph: "book".into(), color: "#BF3989".into() },
                 models: vec![judge("confere")],
                 model_source: ModelSource::Specific,
+                phase: crate::domain::agent::AgentPhase::Free,
             })
             .unwrap();
         service.agents.update_queue(&queue_id, draft([request.clone(), vec![helper.id.clone()]].concat())).unwrap();

@@ -1,14 +1,25 @@
-import type { AgentRole, PlanApproval, PublicationMode, QueueFlow, ResultApproval } from '../core/types';
+import type { AgentPhase, AgentRole, PlanApproval, PublicationMode, QueueFlow, RecoveryMode, ResultApproval } from '../core/types';
 import { messages } from '../i18n';
 
-/** Escolha da fila: o nome e a frase de apoio, nas paradas da linha do tempo do editor. */
+/** Escolha da fila: o nome, nas paradas do editor. */
 export interface QueueFlowChoice {
   label: string;
-  description: string;
 }
 
+/** Voltas seguidas sem o usuário, quando a fila não diz (`DEFAULT_UNATTENDED_RETURNS` no núcleo). */
+const DEFAULT_UNATTENDED_RETURNS = 3;
+
+/** Limites de voltas seguidas que uma fila aceita (`UNATTENDED_RETURNS_RANGE` no núcleo). */
+export const MIN_UNATTENDED_RETURNS = 1;
+export const MAX_UNATTENDED_RETURNS = 10;
+
 /** Padrões de uma fila nova, os mesmos do núcleo: pedir a aprovação do plano e esperar o botão Publicar. */
-export const DEFAULT_QUEUE_FLOW: QueueFlow = { planApproval: 'always', publication: 'onClick' };
+export const DEFAULT_QUEUE_FLOW: QueueFlow = {
+  planApproval: 'always',
+  publication: 'onClick',
+  recovery: 'orchestrator',
+  maxUnattendedReturns: DEFAULT_UNATTENDED_RETURNS,
+};
 
 /** Opções de aprovação do plano, na ordem do editor (do menos ao mais controle); nomes e frases em `runs.queueFlow`. */
 export const PLAN_APPROVAL_ORDER: PlanApproval[] = ['never', 'whenInDoubt', 'always'];
@@ -40,6 +51,18 @@ export function stepPoliciesFor(policies: Record<string, ResultApproval> | undef
 
 /** Opções de publicação, na ordem do editor; nomes e frases em `runs.queueFlow`. */
 export const PUBLICATION_ORDER: PublicationMode[] = ['automatic', 'onClick', 'approveEachStep'];
+
+/** Fases de um agente personalizado, na ordem do editor (a da fila); nomes e frases em `runs.agentEditor.phases`. */
+export const AGENT_PHASE_ORDER: AgentPhase[] = ['free', 'preparation', 'development', 'validation', 'postDelivery'];
+
+/** Opções de "Quando der errado", na ordem do editor; nomes e frases em `runs.queueFlow.recovery`. */
+export const RECOVERY_ORDER: RecoveryMode[] = ['orchestrator', 'askFirst'];
+
+/** O que a fila faz quando algo dá errado (sem o campo, o Orquestrador resolve, como o núcleo). */
+export const recoveryOf = (flow: QueueFlow): RecoveryMode => flow.recovery ?? 'orchestrator';
+
+/** Quantas voltas seguidas a fila dá sem o usuário antes de esperar a decisão dele. */
+export const unattendedReturnsOf = (flow: QueueFlow) => flow.maxUnattendedReturns ?? DEFAULT_UNATTENDED_RETURNS;
 
 /** Escrever no GitLab e no YouTrack pede aprovação em qualquer modo. Mesma regra de `PublicationMode::publishing_approval` no núcleo. */
 export const asksBeforeEachPublication = (publication: PublicationMode) => publication === 'approveEachStep';

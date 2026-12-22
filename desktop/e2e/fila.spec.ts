@@ -35,13 +35,17 @@ test('a fila Padrão para no plano, segue com a aprovação e aparece concluída
   await expect(queueRail(page)).toHaveAttribute('data-status', 'approved');
 });
 
-test('a reprovação volta ao Desenvolvedor até o limite e a conversa fica entre as paradas', async ({ orquestra: { page } }) => {
+test('a reprovação volta ao Desenvolvedor até a fila esperar você e, encerrada, a conversa fica entre as paradas', async ({
+  orquestra: { page },
+}) => {
   test.setTimeout(180_000);
   // O Eco reprova sempre que o pedido diz isso.
   await sendMessage(page, 'Crie a validação de CPF e reprove sempre');
   await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingPlanApproval');
   await page.getByTestId('approve-plan').click();
-  await expect(queueRail(page)).toHaveAttribute('data-status', 'rejected', { timeout: 150_000 });
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingRecovery', { timeout: 150_000 });
+  await page.getByTestId('recovery-end').click();
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'rejected');
   await expect(page.getByTestId('queue-rail-round')).toBeVisible();
 
   await page.getByTestId('open-run-overview').click();
@@ -49,7 +53,7 @@ test('a reprovação volta ao Desenvolvedor até o limite e a conversa fica entr
   const row = page.getByTestId('run-overview-row');
   await expect(row).toHaveCount(1);
   await expect(row).toHaveAttribute('data-activity', 'stopped');
-  await expect(row).toContainText('volta 2/2');
+  await expect(row).toContainText('volta 3');
 });
 
 test('o agente escolhido no "Para:" fica gravado na conversa para as próximas mensagens', async ({ orquestra: { app, page }, dataDir }) => {
@@ -60,7 +64,7 @@ test('o agente escolhido no "Para:" fica gravado na conversa para as próximas m
   await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
 
   const recipient = page.getByTestId('message-target');
-  await expect(recipient).toHaveText('Para: Fila inteira');
+  await expect(recipient).toHaveText('Para: Automático');
   await recipient.click();
   await page.getByTestId('resume-recipient-reviewer').click();
   await recipient.click();
@@ -113,18 +117,21 @@ test('mensagem na fila de mensagens espera a aprovação do plano e sai quando a
 
 test('parado num bloqueio, o "Para:" deixa o Publicador resolver e o Desenvolvedor retoma', async ({ orquestra: { page } }) => {
   test.setTimeout(150_000);
-  // Sem ninguém antes do Desenvolvedor, o primeiro bloqueio já para a execução.
+  // Perguntando antes, o primeiro bloqueio espera você; encerrado, a execução fica bloqueada.
   await invokeCore(page, 'agents.configureBuiltIn', { id: 'publisher', modelSource: 'global', models: [], extraInstructions: '' });
   const queues = await invokeCore<{ id: string; name: string }[]>(page, 'queues.create', {
     name: 'Sem quem resolva',
     agentIds: ['developer', 'tester', 'reviewer', 'publisher'],
+    recovery: 'askFirst',
   });
   const queue = queues.find((candidate) => candidate.name === 'Sem quem resolva')!;
   await page.reload();
   await skipSetup(page);
   await page.getByTestId(`queue-${queue.id}`).click();
   await sendMessage(page, 'Crie a função e simule um bloqueio');
-  await expect(queueRail(page)).toHaveAttribute('data-status', 'blocked', { timeout: 60_000 });
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingRecovery', { timeout: 60_000 });
+  await page.getByTestId('recovery-end').click();
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'blocked');
 
   const recipient = page.getByTestId('message-target');
   await recipient.click();

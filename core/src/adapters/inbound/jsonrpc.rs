@@ -26,11 +26,12 @@ use crate::application::run_overview_service::RunOverviewService;
 use crate::application::task_service::TaskService;
 use crate::application::tool_hub::ToolHub;
 use crate::application::agent_service::BuiltInSettings;
-use crate::domain::agent::{AgentAppearance, AgentDraft, ModelRef, ModelSource};
+use crate::domain::agent::{AgentAppearance, AgentDraft, AgentPhase, ModelRef, ModelSource};
 use crate::domain::agents_md::AgentsMdSource;
 use crate::domain::changes::ChangesRange;
 use crate::domain::conversation::ConversationCursor;
 use crate::domain::orchestration::{AfterRecipient, RequestScope, RunActivity};
+use crate::domain::recovery::{OrchestratorLlm, RecoveryChoice};
 use crate::domain::routing::RouteNote;
 use crate::domain::merge_request::JobAction;
 use crate::domain::effort::{Effort, PermissionMode};
@@ -247,6 +248,17 @@ struct ChatSendParams {
     /// A escolha automática que levou a mensagem: fica registrada nela.
     #[serde(default)]
     routing: Option<RouteNote>,
+    /// O LLM do Orquestrador das Configurações (decide quando algo dá errado); ausente = o padrão.
+    #[serde(default)]
+    orchestrator: Option<OrchestratorLlm>,
+}
+
+/// A decisão do usuário sobre o problema que espera ("Quando der errado").
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ResolveRecoveryParams {
+    conversation_id: String,
+    choice: RecoveryChoice,
 }
 
 #[derive(Deserialize)]
@@ -279,6 +291,8 @@ struct AgentDraftParams {
     /// Sem o campo (clientes anteriores): quem tem LLM fica com ele, quem não tem usa o global.
     #[serde(default)]
     model_source: Option<ModelSource>,
+    #[serde(default)]
+    phase: AgentPhase,
 }
 
 impl From<AgentDraftParams> for AgentDraft {
@@ -291,6 +305,7 @@ impl From<AgentDraftParams> for AgentDraft {
             appearance: p.appearance,
             models: p.models,
             model_source,
+            phase: p.phase,
         }
     }
 }
@@ -715,6 +730,7 @@ impl JsonRpcServer {
                     scope: p.scope,
                     read_only: p.read_only,
                     routing: p.routing,
+                    orchestrator: p.orchestrator,
                 })?)
             }
             "orchestration.approvePlan" => {
@@ -732,6 +748,10 @@ impl JsonRpcServer {
             "orchestration.discardStep" => {
                 let p: ConversationIdParams = parse(params)?;
                 to_json(self.chat.discard_step(&p.conversation_id).await?)
+            }
+            "orchestration.resolveRecovery" => {
+                let p: ResolveRecoveryParams = parse(params)?;
+                to_json(self.chat.resolve_recovery(&p.conversation_id, p.choice).await?)
             }
             "orchestration.dismissBlocker" => {
                 let p: ConversationIdParams = parse(params)?;

@@ -13,6 +13,7 @@ export const chat: typeof Source = {
       planApproval: 'Write an adjustment to the plan (or approve above)',
       blockerAnswer: 'Answer the blocker (or end it above)',
       stepApproval: 'Write an adjustment (or approve above)',
+      recovery: 'Guide whoever redoes it (or decide above)',
       recipientReturns: (name: string) => `Write to ${name}: only they act, then the queue goes back to where it was`,
       recipientResolves: (name: string) => `Tell ${name} what clears the blocker: then the Developer resumes`,
       recipientFollows: (name: string) => `Write to ${name}: the queue continues from them onward, with the context so far`,
@@ -137,6 +138,8 @@ export const chat: typeof Source = {
     unknownWindow: (used: string) => `${used} tokens · model window not reported`,
     measuredEachResponse: 'Measured on each model response.',
     measuredLastResponse: 'Measured on the last response.',
+    byJudge: 'Context of each judge',
+    fullestJudge: 'The ring shows the judge with the most context used.',
   },
   tokens: {
     thousands: (value: string) => `${value}K`,

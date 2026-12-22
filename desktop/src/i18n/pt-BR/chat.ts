@@ -13,6 +13,7 @@ export const chat = {
       planApproval: 'Escreva um ajuste no plano (ou aprove acima)',
       blockerAnswer: 'Responda ao bloqueio (ou encerre acima)',
       stepApproval: 'Escreva um ajuste (ou aprove acima)',
+      recovery: 'Oriente quem refaz (ou decida acima)',
       recipientReturns: (name: string) => `Escreva para ${name}: só ele atua e a fila volta a onde estava`,
       recipientResolves: (name: string) => `Escreva para ${name} o que destrava o bloqueio: depois o Desenvolvedor retoma`,
       recipientFollows: (name: string) => `Escreva para ${name}: a fila segue dele em diante, com o contexto até aqui`,
@@ -142,6 +143,8 @@ export const chat = {
     unknownWindow: (used: string) => `${used} tokens · janela do modelo não informada`,
     measuredEachResponse: 'Medido a cada resposta do modelo.',
     measuredLastResponse: 'Medido na última resposta.',
+    byJudge: 'Contexto de cada juiz',
+    fullestJudge: 'O anel mostra o juiz com mais contexto usado.',
   },
   tokens: {
     thousands: (value: string) => `${value} mil`,

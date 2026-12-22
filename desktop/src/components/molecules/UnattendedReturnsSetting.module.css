@@ -1,0 +1,40 @@
+/* Ajuste dentro do cartão do Orquestrador, alinhado ao texto da opção. */
+.setting {
+  margin: 0 12px 0 44px;
+  padding: 12px 0;
+  border-top: 1px solid var(--o-border);
+}
+
+.trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 12px;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.attempt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--o-border);
+  border-radius: 50%;
+  background: var(--o-main-bg);
+  color: var(--o-text);
+}
+
+.decision {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 14px;
+
+  /* Fundo opaco: transparente, o amarelo se misturava ao azul do cartão escolhido e sumia no tema claro. */
+  background: color-mix(in srgb, var(--mantine-color-yellow-filled) 22%, var(--o-surface));
+  color: color-mix(in srgb, var(--mantine-color-yellow-text) 80%, var(--o-text));
+}

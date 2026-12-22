@@ -15,8 +15,9 @@ use crate::domain::agent::{
 };
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::queue::{
-    migrate_legacy_order, validate_agent_ids, validate_sequence, validate_step_policies, OrchestrationQueue, QueueDraft, QueueFlow,
-    default_queue_name, migrated_queue_name, DEFAULT_QUEUE_ID,
+    default_queue_name, migrated_queue_name, migrate_legacy_order, sequence_problem, validate_agent_ids,
+    validate_sequence, validate_step_policies, validate_unattended_returns, OrchestrationQueue, OrderProblem, QueueDraft, QueueFlow,
+    DEFAULT_QUEUE_ID,
 };
 
 const CUSTOM_AGENT_ID_PREFIX: &str = "custom-";
@@ -193,6 +194,7 @@ impl AgentService {
             capabilities: vec![],
             max_models: 0,
             stage: None,
+            phase: draft.phase,
             is_built_in: false,
             is_orchestrated: AgentRole::Custom.is_orchestrated(),
         };
@@ -217,6 +219,7 @@ impl AgentService {
             agent.description = draft.description;
             agent.system_prompt = draft.system_prompt;
             agent.appearance = draft.appearance;
+            agent.phase = draft.phase;
             store_model_choice(state, agent_id, draft.model_source, draft.models);
             Ok(())
         })?;
@@ -343,6 +346,7 @@ impl AgentService {
     /// Onde a fila para e espera o usuário: em qualquer fila, inclusive na padrão (que só muda nisso).
     pub fn set_queue_flow(&self, queue_id: &str, flow: QueueFlow) -> Result<Vec<OrchestrationQueue>, AppError> {
         let queue = self.find_queue(queue_id).ok_or_else(|| queue_not_found(queue_id))?;
+        validate_unattended_returns(flow.max_unattended_returns).map_err(AppError::RuleViolated)?;
         validate_step_policies(&flow.step_policies, &self.queue_agents(&queue.agent_ids)?).map_err(AppError::RuleViolated)?;
         self.update_state(|state| {
             if queue.is_built_in {
@@ -364,11 +368,11 @@ impl AgentService {
         Ok(self.list_queues())
     }
 
-    /// Composição da fila: não vazia, sem repetição, agentes existentes e ordem coerente com as etapas.
-    /// Usada também pelo editor para avisar enquanto o usuário arrasta.
-    pub fn validate_queue_order(&self, agent_ids: &[String]) -> Result<(), AppError> {
+    /// Composição da fila para o editor, que avisa enquanto o usuário arrasta: não vazia, sem repetição e com agentes
+    /// existentes (senão, erro). O problema de ordem volta como resultado, com o agente, para o editor destacar a linha dele.
+    pub fn validate_queue_order(&self, agent_ids: &[String]) -> Result<Option<OrderProblem>, AppError> {
         let agents = self.queue_agents(agent_ids)?;
-        validate_sequence(&agents).map_err(AppError::RuleViolated)
+        Ok(sequence_problem(&agents))
     }
 
     /// Agentes da fila, na ordem: não vazia, sem repetição e todos existentes.
@@ -382,6 +386,7 @@ impl AgentService {
         let draft = draft.normalized().map_err(AppError::RuleViolated)?;
         let agents = self.queue_agents(&draft.agent_ids)?;
         validate_sequence(&agents).map_err(AppError::RuleViolated)?;
+        validate_unattended_returns(draft.flow.max_unattended_returns).map_err(AppError::RuleViolated)?;
         validate_step_policies(&draft.flow.step_policies, &agents).map_err(AppError::RuleViolated)?;
         Ok(draft)
     }
@@ -456,7 +461,7 @@ impl AgentService {
         }
         agent.capabilities = agent.role.capabilities(&agent.models);
         agent.max_models = agent.role.max_models();
-        agent.stage = agent.role.stage();
+        agent.stage = agent.queue_stage();
         Some(agent)
     }
 
@@ -522,6 +527,7 @@ mod tests {
             appearance: AgentAppearance { glyph: "book".into(), color: "#bf3989".into() },
             models: vec![],
             model_source: ModelSource::Global,
+            phase: crate::domain::agent::AgentPhase::Free,
         }
     }
 
@@ -574,8 +580,11 @@ mod tests {
         assert!(service.create_queue(queue("Com Assistente", &["assistant", "developer"])).is_err());
         assert!(service.create_queue(queue("Fantasma", &["nao-existe"])).is_err());
         assert!(service.create_queue(queue("Vazia", &[])).is_err());
-        let order_error = service.validate_queue_order(&["tester".into(), "planner".into()]).unwrap_err();
-        assert!(matches!(order_error, AppError::RuleViolated(ref m) if m == "Planejador precisa vir antes de Testador."));
+        let order_problem = service.validate_queue_order(&["tester".into(), "planner".into()]).unwrap();
+        let expected = OrderProblem { agent_id: "planner".into(), message: "Planejador precisa vir antes de Testador.".into() };
+        assert_eq!(order_problem, Some(expected), "o problema aponta o agente fora do lugar");
+        assert_eq!(service.validate_queue_order(&["planner".into(), "tester".into()]).unwrap(), None);
+        assert!(service.validate_queue_order(&[]).is_err());
 
         let reloaded = service_with(repository);
         assert_eq!(reloaded.list_queues().len(), 2);
@@ -605,7 +614,7 @@ mod tests {
 
     #[test]
     fn flow_changes_in_any_queue_and_persists_while_the_default_composition_stays_locked() {
-        use crate::domain::queue::{PlanApproval, PublicationMode, ResultApproval};
+        use crate::domain::queue::{PlanApproval, PublicationMode, RecoveryMode, ResultApproval};
         let repository = Arc::new(InMemoryAgentRepository::default());
         let service = service_with(repository.clone());
         let initial = service.find_queue(DEFAULT_QUEUE_ID).unwrap().flow;
@@ -615,6 +624,8 @@ mod tests {
             plan_approval: PlanApproval::Never,
             publication: PublicationMode::Automatic,
             step_policies: [("tester".to_string(), ResultApproval::Always)].into(),
+            recovery: RecoveryMode::Orchestrator,
+            max_unattended_returns: 10,
         };
         service.set_queue_flow(DEFAULT_QUEUE_ID, quick.clone()).unwrap();
         let mut custom = queue("Revisada", &["developer", "reviewer"]);
@@ -622,6 +633,8 @@ mod tests {
             plan_approval: PlanApproval::WhenInDoubt,
             publication: PublicationMode::ApproveEachStep,
             step_policies: [("developer".to_string(), ResultApproval::WhenInDoubt)].into(),
+            recovery: RecoveryMode::AskFirst,
+            ..QueueFlow::default()
         };
         let custom_id = service.create_queue(custom.clone()).unwrap().pop().unwrap().id;
 
@@ -632,6 +645,13 @@ mod tests {
         reloaded.set_queue_flow(&custom_id, QueueFlow::default()).unwrap();
         assert_eq!(reloaded.find_queue(&custom_id).unwrap().flow, QueueFlow::default());
         assert!(matches!(reloaded.set_queue_flow("sumiu", quick), Err(AppError::NotFound(_))));
+        for max_unattended_returns in [0, 11] {
+            let out_of_range = QueueFlow { max_unattended_returns, ..QueueFlow::default() };
+            assert!(matches!(reloaded.set_queue_flow(DEFAULT_QUEUE_ID, out_of_range.clone()), Err(AppError::RuleViolated(_))));
+            let mut unlimited = queue("Sem fim", &["developer"]);
+            unlimited.flow = out_of_range;
+            assert!(matches!(reloaded.create_queue(unlimited), Err(AppError::RuleViolated(_))));
+        }
         // O mesmo agente pode ter outra regra em outra fila; regra de quem não está na fila (ou do Planejador) é recusada.
         let outside = QueueFlow { step_policies: [("tester".to_string(), ResultApproval::Always)].into(), ..QueueFlow::default() };
         assert!(matches!(reloaded.set_queue_flow(&custom_id, outside), Err(AppError::RuleViolated(_))));

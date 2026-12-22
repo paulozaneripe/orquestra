@@ -12,6 +12,7 @@ pub mod merge_request;
 pub mod orchestration;
 pub mod provider;
 pub mod queue;
+pub mod recovery;
 pub mod repository;
 pub mod routing;
 pub mod run_overview;

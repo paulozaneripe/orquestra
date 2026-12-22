@@ -1,6 +1,6 @@
-import { ActionIcon, Text, Tooltip } from '@mantine/core';
-import { IconGripVertical, IconPencil } from '@tabler/icons-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { ActionIcon, Group, Text, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconGripVertical, IconPencil } from '@tabler/icons-react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import type { AgentProfile } from '../../core/types';
 import { useMessages } from '../../i18n';
@@ -18,30 +18,10 @@ const KEY_STEPS: Record<string, number> = { ArrowUp: -1, ArrowDown: 1 };
 
 const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
 
-/** Bloco fixo entre dois agentes (ex.: onde a fila para e espera o usuário), preso a uma posição da ordem atual. */
-export interface ListStop {
-  key: string;
-  /** Fica logo depois do agente nesta posição. */
-  afterIndex: number;
-  /** Altura do bloco, já com o espaço até o próximo agente. */
-  height: number;
-  node: ReactNode;
-}
-
-/** Topo de cada posição e de cada bloco: as linhas mais os blocos entre elas, na ordem em que vieram. */
-function listLayout(count: number, stops: ListStop[]) {
-  const tops: number[] = [];
-  const stopTops = new Map<string, number>();
-  let y = 0;
-  for (let index = 0; index < count; index++) {
-    tops.push(y);
-    y += ROW_STRIDE;
-    for (const stop of stops.filter((s) => s.afterIndex === index)) {
-      stopTops.set(stop.key, y);
-      y += stop.height;
-    }
-  }
-  return { tops, stopTops, height: Math.max(y - ROW_GAP, 0) };
+/** Topo de cada posição e a altura da lista. */
+function listLayout(count: number) {
+  const tops = Array.from({ length: count }, (_, index) => index * ROW_STRIDE);
+  return { tops, height: Math.max(count * ROW_STRIDE - ROW_GAP, 0) };
 }
 
 const nearestIndex = (tops: number[], top: number) =>
@@ -63,12 +43,8 @@ interface SortableAgentListProps {
   onEdit: (agentId: string) => void;
   /** Composição travada (fila padrão): sem arrastar nem remover; o editor do agente continua. */
   isLocked?: boolean;
-  /** Blocos entre os agentes, calculados sobre a ordem atual: acompanham o agente enquanto ele é arrastado. */
-  stops?: ListStop[];
-  /** Observação curta ao lado do nome (ex.: quem resolve os bloqueios). */
-  rowNote?: (agent: AgentProfile) => string | undefined;
-  /** Controle no fim da linha, antes de editar (ex.: a aprovação do resultado do agente, que abre a parada dele). */
-  rowAction?: (agent: AgentProfile) => ReactNode;
+  /** O problema na ordem da fila: a linha do agente dele fica destacada, com o aviso ao lado do nome. */
+  problem?: { agentId: string; message: string } | null;
 }
 
 interface DragState {
@@ -79,16 +55,7 @@ interface DragState {
 }
 
 /** Lista reordenável (como faixas de uma playlist): arraste pela alça ou use as setas; os vizinhos abrem espaço. */
-export function SortableAgentList({
-  agents,
-  onReorder,
-  onRemove,
-  onEdit,
-  isLocked = false,
-  stops = [],
-  rowNote,
-  rowAction,
-}: SortableAgentListProps) {
+export function SortableAgentList({ agents, onReorder, onRemove, onEdit, isLocked = false, problem }: SortableAgentListProps) {
   const t = useMessages().runs.queueEditor;
   const listRef = useRef<HTMLDivElement>(null);
   const grabOffset = useRef(0);
@@ -100,7 +67,7 @@ export function SortableAgentList({
   };
   const ids = agents.map((a) => a.id);
   const lastIndex = agents.length - 1;
-  const layout = listLayout(agents.length, stops);
+  const layout = listLayout(agents.length);
   // Valores atuais para os ouvintes da janela, registrados uma vez por arraste.
   const latest = useRef({ ids, onReorder, tops: layout.tops });
   latest.current = { ids, onReorder, tops: layout.tops };
@@ -152,23 +119,20 @@ export function SortableAgentList({
 
   return (
     <div ref={listRef} className={classes.list} style={{ height: layout.height }} data-testid="queue-agents">
-      {stops.map((stop) => (
-        <div key={stop.key} className={classes.stop} style={{ top: layout.stopTops.get(stop.key), height: stop.height - ROW_GAP }}>
-          {stop.node}
-        </div>
-      ))}
       {(drag?.renderOrder ?? ids).map((agentId) => {
         const index = ids.indexOf(agentId);
         const agent = agents[index];
         if (!agent) return null;
         const isDragging = drag?.agentId === agent.id;
-        const note = rowNote?.(agent);
+        const rowProblem = problem?.agentId === agent.id ? problem.message : undefined;
         return (
           <div
             key={agent.id}
             className={classes.row}
             style={{ top: isDragging ? drag.top : layout.tops[index], height: ROW_HEIGHT }}
             data-dragging={isDragging || undefined}
+            data-problem={rowProblem ? true : undefined}
+            data-testid={`queue-agent-${agent.id}`}
           >
             {!isLocked && (
               <span
@@ -189,10 +153,18 @@ export function SortableAgentList({
             <Text size="sm" truncate="end">
               {agent.name}
             </Text>
-            <Text size="xs" c="dimmed" truncate="end" style={{ flex: 1 }}>
-              {note}
-            </Text>
-            {rowAction?.(agent)}
+            {rowProblem ? (
+              <Tooltip label={rowProblem} multiline w={260} openDelay={200}>
+                <Group gap={4} wrap="nowrap" c="yellow" style={{ flex: 1, minWidth: 0 }} data-testid="queue-agent-problem">
+                  <IconAlertTriangle size={14} style={{ flexShrink: 0 }} />
+                  <Text size="xs" truncate="end">
+                    {rowProblem}
+                  </Text>
+                </Group>
+              </Tooltip>
+            ) : (
+              <div style={{ flex: 1 }} />
+            )}
             <Tooltip label={agentEditLabel(agent)} openDelay={300}>
               <ActionIcon
                 variant="subtle"

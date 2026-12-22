@@ -40,9 +40,3 @@ export function agentEditLabel(agent: AgentProfile): string {
   const t = messages().runs.agents;
   return agent.isBuiltIn ? t.configure : t.edit;
 }
-
-/** Quem resolve os bloqueios do Desenvolvedor: o agente logo antes dele (mesma regra de `blocker_resolver` no núcleo). */
-export function blockerResolver(queueAgents: AgentProfile[]): AgentProfile | null {
-  const developerIndex = queueAgents.findIndex((a) => a.role === 'developer');
-  return developerIndex > 0 ? queueAgents[developerIndex - 1] : null;
-}

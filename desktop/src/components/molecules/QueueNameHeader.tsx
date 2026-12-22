@@ -1,5 +1,5 @@
 import { ActionIcon, CloseButton, Group, Text, TextInput, Tooltip } from '@mantine/core';
-import { IconPencil } from '@tabler/icons-react';
+import { IconLock, IconPencil } from '@tabler/icons-react';
 import { useState, type KeyboardEvent } from 'react';
 
 import { useMessages } from '../../i18n';
@@ -12,7 +12,7 @@ interface QueueNameHeaderProps {
   onChange: (name: string) => void;
   /** Nome gravado: um nome apagado volta para ele. Ausente numa fila nova, que já abre com o campo. */
   savedName?: string;
-  /** Fila padrão: o nome não muda (o aviso de trava explica), sem lápis. */
+  /** Fila padrão: o nome não muda e, no lugar do lápis, um cadeado explica a trava. */
   isLocked: boolean;
   onClose: () => void;
 }
@@ -61,7 +61,11 @@ export function QueueNameHeader({ name, onChange, savedName, isLocked, onClose }
           <Text className={classes.name} truncate="end" data-testid="queue-name">
             {isLocked ? t.lockedName(name) : name}
           </Text>
-          {!isLocked && (
+          {isLocked ? (
+            <Tooltip label={t.lockedNotice} multiline w={260} openDelay={200}>
+              <IconLock size={15} className={classes.lock} role="img" aria-label={t.lockedNotice} data-testid="queue-locked" />
+            </Tooltip>
+          ) : (
             <Tooltip label={t.rename} openDelay={300}>
               <ActionIcon variant="subtle" color="gray" size="sm" onClick={() => setIsEditing(true)} aria-label={t.rename}>
                 <IconPencil size={15} />

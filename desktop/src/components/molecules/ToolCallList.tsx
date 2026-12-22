@@ -66,6 +66,8 @@ function queueDraftOf(call: ToolActivity): QueueDraft {
     planApproval: args.planApproval ?? DEFAULT_QUEUE_FLOW.planApproval,
     publication: args.publication ?? DEFAULT_QUEUE_FLOW.publication,
     stepPolicies: args.stepPolicies ?? {},
+    recovery: args.recovery ?? DEFAULT_QUEUE_FLOW.recovery,
+    maxUnattendedReturns: args.maxUnattendedReturns ?? DEFAULT_QUEUE_FLOW.maxUnattendedReturns,
   };
 }
 

@@ -12,10 +12,8 @@ const STORAGE_KEY = 'orquestra.settings';
 /** O que vai na próxima mensagem; ao abrir uma conversa, passa a ser o dela. */
 type ChatSelection = Pick<ConversationSummary, 'queueId' | 'providerId' | 'model' | 'effort' | 'permissionMode'>;
 
-/** Orquestração inteligente (aba Orquestração das Configurações). */
+/** O LLM do Orquestrador (aba Agentes das Configurações). */
 export interface OrchestrationSettings {
-  /** "Automático" no "Para:": o LLM do Orquestrador escolhe quem atende cada pedido. */
-  isAutoRouting: boolean;
   /** O LLM do Orquestrador escolhido; nulo = o modelo pequeno do provedor do LLM global. */
   routerModel: { providerId: string; model: string } | null;
   /** Esforço do LLM do Orquestrador (só os níveis baixos são oferecidos). */
@@ -23,7 +21,6 @@ export interface OrchestrationSettings {
 }
 
 export const DEFAULT_ORCHESTRATION_SETTINGS: OrchestrationSettings = {
-  isAutoRouting: true,
   routerModel: null,
   routerEffort: 'low',
 };
@@ -189,7 +186,7 @@ export const useSettingsStore = create<SettingsState>()(
         orchestration,
         freeChatChoice,
       }),
-      // Gravações anteriores à orquestração inteligente ficam com os padrões (Automático ligado).
+      // Gravações anteriores à orquestração inteligente ficam com os padrões.
       merge: (persisted, current) => {
         const saved = persisted as Partial<SettingsState> | undefined;
         return { ...current, ...saved, orchestration: { ...DEFAULT_ORCHESTRATION_SETTINGS, ...saved?.orchestration } };

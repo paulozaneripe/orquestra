@@ -33,12 +33,14 @@ export const runs = {
     awaitingBlockerAnswer: 'Bloqueio aguardando sua resposta',
     blocked: 'Bloqueada',
     awaitingStepApproval: 'Resultado aguardando aprovação',
+    awaitingRecovery: 'Aguardando sua decisão sobre o problema',
   },
   awaitingPublication: 'Pronta para publicar',
   statusText: {
     acting: (name: string) => `${name} atuando`,
     awaitsYourAnswer: (name: string) => `${name} aguarda sua resposta`,
     awaitsYourApproval: (name: string) => `${name} aguarda sua aprovação`,
+    awaitsYourDecision: 'O Orquestrador aguarda sua decisão',
   },
 
   /** O que cada agente fez na execução, por extenso. */
@@ -48,7 +50,7 @@ export const runs = {
     awaitsPlanApproval: 'aguarda a aprovação do plano',
     awaitsBlockerAnswer: 'aguarda sua resposta ao bloqueio',
     awaitsResultApproval: 'aguarda a aprovação do resultado',
-    rejectedAtLimit: 'reprovou no limite de voltas',
+    awaitsRecovery: 'aguarda sua decisão sobre quem refaz',
     stoppedAtBlocker: 'parou num bloqueio',
     failed: 'falhou',
     notReached: 'não chegou',
@@ -86,14 +88,14 @@ export const runs = {
   },
 
   counters: {
-    round: (count: number, max: number) => `volta ${count}/${max}`,
-    blocker: (count: number, max: number) => `bloqueio ${count}/${max}`,
+    round: (count: number) => `volta ${count}`,
+    blocker: (count: number) => `bloqueio ${count}`,
   },
 
   queueRail: {
     ariaLabel: 'Fila da conversa',
-    roundTooltip: 'Voltas ao Desenvolvedor depois de uma reprovação',
-    blockersTooltip: 'Bloqueios que o Desenvolvedor mandou para trás (não gastam as voltas)',
+    roundTooltip: 'Voltas para refazer depois de uma reprovação',
+    blockersTooltip: 'Bloqueios que o Desenvolvedor mandou para trás',
     openDetails: 'Ver os detalhes da fila',
     closeDetails: 'Fechar os detalhes da fila',
   },
@@ -214,20 +216,19 @@ export const runs = {
 
   queueFlow: {
     planApprovalLabel: 'Aprovação do plano',
-    publicationLabel: 'Publicação',
     /** Opções de aprovação do plano: o nome e a frase de apoio. */
     planApproval: {
       never: {
         label: 'Nunca solicitar',
-        description: 'Com dúvidas, o Desenvolvedor segue a recomendação do Planejador',
+        description: (next: string) => `O próprio Planejador resolve as dúvidas do plano e segue para ${next}`,
       },
       whenInDoubt: {
         label: 'Solicitar se houver dúvidas',
-        description: 'Sem dúvidas, o Desenvolvedor começa sozinho',
+        description: (next: string) => `Só espera você se houver dúvidas; senão, segue para ${next}`,
       },
       always: {
         label: 'Sempre solicitar',
-        description: 'A fila espera você depois de cada plano',
+        description: (next: string) => `Espera o seu OK antes de seguir para ${next}`,
       },
     },
     /** A aprovação do plano numa frase, para a apresentação da fila na conversa vazia. */
@@ -237,32 +238,80 @@ export const runs = {
       always: 'Você aprova o plano antes da implementação',
     },
     publication: {
-      automatic: { label: 'Automática', description: 'Começa e publica sozinha' },
+      automatic: { label: 'Automática', description: () => 'Não espera você para começar a publicar' },
       onClick: {
         label: 'Ao clicar em Publicar',
-        description: 'Espera o botão e depois publica sozinha',
+        description: () => 'Espera o seu clique antes de publicar',
       },
       approveEachStep: {
         label: 'Aprovar cada passo',
-        description: 'Começa sozinha e pergunta antes do MR e do comentário',
+        /** Sem o YouTrack conectado não há comentário na tarefa: a frase fala só do MR. */
+        description: (commentsOnTask: boolean): string =>
+          commentsOnTask ? 'O MR e o comentário só saem depois do seu OK' : 'O MR só sai depois do seu OK',
       },
     },
-    publicationNote: 'Fora de "Aprovar cada passo", abrir o MR e comentar no YouTrack seguem o modo de permissão da conversa.',
-    resultApprovalLabel: 'Aprovação do resultado',
+    publicationNote: (commentsOnTask: boolean): string =>
+      commentsOnTask
+        ? 'Fora de "Aprovar cada passo", abrir o MR e comentar no YouTrack seguem o modo de permissão da conversa.'
+        : 'Fora de "Aprovar cada passo", abrir o MR segue o modo de permissão da conversa.',
     resultApprovalNote:
-      'Vale depois de um veredito aprovado; uma reprovação volta sozinha ao Desenvolvedor. As permissões das ferramentas continuam valendo.',
+      'Vale quando o agente termina bem ou com dúvidas; reprovação e bloqueio seguem "Quando der errado". As permissões das ferramentas continuam valendo.',
     /** Opções de aprovação do resultado de um agente: o nome e a frase de apoio. */
     resultApproval: {
-      never: { label: 'Nunca solicitar', description: 'O próximo agente começa sem esperar você' },
+      never: {
+        label: 'Nunca solicitar',
+        description: (next: string | null) =>
+          next ? `Segue direto para ${next}, mesmo com dúvidas` : 'Termina a execução, mesmo com dúvidas',
+      },
       whenInDoubt: {
         label: 'Solicitar se houver dúvidas',
-        description: 'Sem dúvidas, o próximo agente começa sozinho; com dúvida, a fila espera a sua resposta',
+        description: (next: string | null) =>
+          next
+            ? `Só espera você se houver dúvidas; senão, segue para ${next}`
+            : 'Só espera você se houver dúvidas; senão, termina a execução',
       },
-      always: { label: 'Sempre solicitar', description: 'A fila espera você depois de cada resultado' },
+      always: {
+        label: 'Sempre solicitar',
+        description: (next: string | null) =>
+          next ? `Espera o seu OK antes de seguir para ${next}` : 'Espera o seu OK antes de terminar a execução',
+      },
     },
-    /** A regra do agente, curta, na linha dele no editor. */
-    resultApprovalShort: { never: 'aprovação: nunca', whenInDoubt: 'aprovação: com dúvidas', always: 'aprovação: sempre' },
-    resultApprovalToggle: (name: string) => `Aprovação do resultado de ${name}`,
+    recoveryNote:
+      'Vale quando um agente reprova ou bloqueia. Quando ele termina bem ou com dúvidas, vale a aprovação do resultado de cada agente.',
+    /** O que a fila faz quando algo dá errado: o nome e a frase de apoio, com um exemplo. */
+    recovery: {
+      orchestrator: {
+        label: 'Deixar o Orquestrador resolver',
+        description: 'Ele lê o motivo e escolhe quem refaz. Ex.: o Revisor reprova a arquitetura e o trabalho volta ao Planejador.',
+      },
+      askFirst: {
+        label: 'Perguntar antes de continuar',
+        description: 'Ele sugere quem refaz e a fila espera você decidir.',
+      },
+    },
+    /** Quantas vezes o Orquestrador manda refazer sem o usuário, com a trilha até a fila esperar por ele. */
+    unattendedReturns: {
+      label: 'Quantas vezes refazer sem chamar você',
+      description: 'Conta as reprovações e os bloqueios seguidos. Recomeça quando você participa.',
+      decrease: 'Diminuir',
+      increase: 'Aumentar',
+      redo: 'Refaz',
+      youDecide: 'Você decide',
+    },
+  },
+
+  /** Cartão do problema que a fila espera ("Quando der errado"), logo abaixo da reprovação ou do bloqueio. */
+  recoveryDecision: {
+    title: 'Aguardando sua decisão',
+    rejected: (name: string) => `${name} reprovou.`,
+    blocked: (name: string) => `${name} encontrou um bloqueio.`,
+    suggests: (name: string) => `O Orquestrador sugere: ${name}`,
+    noSuggestion: 'O Orquestrador não sugeriu ninguém',
+    followSuggestion: (name: string) => `Seguir a sugestão (${name})`,
+    chooseAnother: 'Escolher outro agente',
+    chooseAgent: 'Escolher quem refaz',
+    end: 'Encerrar',
+    hint: (name: string) => `Ou escreva abaixo para orientar ${name}.`,
   },
 
   /** Cartão da decisão sobre um resultado que a fila espera, logo abaixo dele na conversa. */
@@ -281,18 +330,15 @@ export const runs = {
     sourceSpecific: 'Específico',
     sourceUseGlobal: 'Usar o global',
     modelOf: (name: string) => `LLM de ${name}`,
-    sourceOf: (name: string) => `De onde vem o LLM de ${name}`,
     changeError: (name: string) => `Não foi possível trocar o LLM de ${name}`,
-    changeGlobalError: 'Não foi possível trocar o LLM global',
-    globalMissingNoReply: 'LLM global não definido: a fila não responde',
-    missingNoReply: 'LLM não definido: a fila não responde',
     removeJudge: 'Remover juiz',
     removeJudgeAria: (index: number, name: string) => `Remover o juiz ${index} de ${name}`,
-    judge: 'Juiz',
+    addJudge: 'Adicionar juiz',
     judges: 'Juízes',
     globalModel: 'LLM global',
     agentsModels: (count: number) => (count === 1 ? 'LLM do agente' : `LLMs dos ${count} agentes`),
-    summaryTitle: 'Cada agente usa o LLM global ou um específico',
+    queueAgents: 'Agentes da fila',
+    globalNamed: (label: string) => `Global · ${label}`,
     noEffortAdjust: 'Sem ajuste',
     chooseModel: 'Escolha o LLM',
     effort: 'Esforço',
@@ -311,7 +357,6 @@ export const runs = {
     llm: 'LLM',
     globalSummary: (label: string) => `LLM global, ${label}.`,
     globalNotDefined: 'O LLM global ainda não foi definido: escolha em Configurações › Agentes ou use um específico.',
-    globalDescription: 'O padrão de todo agente; cada um pode usar um específico.',
   },
 
   agents: {
@@ -325,26 +370,20 @@ export const runs = {
     manyAgents: (names: string[]) => `dos agentes ${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`,
   },
 
-  agentSummary: {
-    builtInBadge: 'padrão',
-    visualTesting: 'Teste visual no Chrome (Claude)',
-    globalPrefix: 'Global · ',
-    usesGlobalNotDefined: 'Usa o LLM global, ainda não definido',
-    notDefined: 'LLM não definido',
-    judges: (names: string[]) => `${names.length} ${names.length === 1 ? 'juiz' : 'juízes'}: ${names.join(', ')}`,
-  },
-
   queueEditor: {
     nameAria: 'Nome da fila',
     namePlaceholder: 'Nome da fila',
     newNamePlaceholder: 'Nome da nova fila',
     lockedName: (name: string) => `Fila ${name}`,
     rename: 'Renomear fila',
-    lockedNotice: 'A fila padrão é travada: mudam só as paradas (aprovação do plano, dos resultados e a publicação).',
-    agentsAndStops: 'Agentes e paradas',
-    lockedHint: 'O Publicador só atua ao publicar.',
+    lockedNotice: 'A equipe e a ordem da fila padrão são fixas. Para mudar, duplique a fila.',
+    /** Abas do editor. */
+    tabs: { team: 'Equipe', stops: 'Paradas', recovery: 'Quando der errado' },
+    stopsHint: 'Quando a fila espera você.',
+    noStops: 'Esta fila não tem paradas: ela não tem Planejador, agentes com resultado para aprovar nem Publicador.',
+    duplicate: 'Duplicar fila',
+    copyName: (name: string) => `${name} (cópia)`,
     hint: 'Arraste para ordenar. O Publicador só atua ao publicar, e quem vem depois dele, só com o MR confirmado.',
-    resolvesBlockers: (developer: string) => `resolve os bloqueios do ${developer}`,
     addAgent: 'Adicionar agente',
     allAgentsInQueue: 'Todos os agentes já estão na fila',
     createAgent: 'Criar agente',
@@ -370,6 +409,15 @@ export const runs = {
     namePlaceholder: 'Documentador',
     description: 'Descrição',
     descriptionPlaceholder: 'Documenta o que foi implementado',
+    phase: 'Fase',
+    phaseDescription: 'Só confere a posição na fila; o que o agente faz vem das instruções.',
+    phases: {
+      free: { label: 'Livre', description: 'Em qualquer lugar da fila' },
+      preparation: { label: 'Preparação', description: 'Antes do desenvolvimento, como o Planejador' },
+      development: { label: 'Desenvolvimento', description: 'Tudo que envolve implementação' },
+      validation: { label: 'Validação', description: 'Tudo que confere o que foi implementado' },
+      postDelivery: { label: 'Pós-entrega', description: 'Depois do Publicador, com o MR confirmado' },
+    },
     instructions: 'Instruções',
     instructionsDescription: 'O que o agente faz e como deve agir. Vira a instrução de sistema enviada ao modelo.',
     instructionsPlaceholder: 'Você é um redator técnico: documente o que foi implementado, com exemplos de uso e impactos.',

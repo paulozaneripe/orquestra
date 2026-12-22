@@ -5,6 +5,7 @@ import {
   Group,
   Modal,
   Paper,
+  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -13,11 +14,12 @@ import {
   Tooltip,
   UnstyledButton,
 } from '@mantine/core';
-import { IconBrandChrome, IconTrash } from '@tabler/icons-react';
+import { IconBrandChrome, IconInfoCircle, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { AGENT_COLORS, AGENT_GLYPHS, DEFAULT_AGENT_APPEARANCE } from '../../config/agentAppearance';
-import type { AgentAppearance, AgentProfile, ModelRef, ModelSource } from '../../core/types';
+import { AGENT_PHASE_ORDER } from '../../config/queueFlow';
+import type { AgentAppearance, AgentPhase, AgentProfile, ModelRef, ModelSource } from '../../core/types';
 import { useSubmission } from '../../hooks/useSubmission';
 import { useMessages } from '../../i18n';
 import { useCoreStore } from '../../stores/useCoreStore';
@@ -51,6 +53,7 @@ function AgentForm({ editing, onDone }: AgentFormProps) {
   const [appearance, setAppearance] = useState<AgentAppearance>(editing?.appearance ?? DEFAULT_AGENT_APPEARANCE);
   const [modelSource, setModelSource] = useState<ModelSource>(savedModelSource(editing));
   const [models, setModels] = useState<ModelRef[]>(editing?.ownModels ?? []);
+  const [phase, setPhase] = useState<AgentPhase>(editing?.phase ?? 'free');
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const { isSaving, error, run } = useSubmission(onDone);
 
@@ -59,7 +62,7 @@ function AgentForm({ editing, onDone }: AgentFormProps) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!canSubmit) return;
-    const draft = { name, description, systemPrompt, appearance, modelSource, models: modelSource === 'global' ? [] : models };
+    const draft = { name, description, systemPrompt, appearance, modelSource, models: modelSource === 'global' ? [] : models, phase };
     void run(() => (editing ? updateAgent(editing.id, draft) : createAgent(draft)));
   };
 
@@ -78,6 +81,31 @@ function AgentForm({ editing, onDone }: AgentFormProps) {
           maxLength={40}
           required
           style={{ flex: 1, minWidth: 0 }}
+        />
+        <Select
+          label={
+            <Group gap={4} wrap="nowrap" component="span">
+              {t.phase}
+              <Tooltip label={t.phaseDescription} multiline w={240} openDelay={200}>
+                <IconInfoCircle size={14} color="var(--o-text-dimmed)" aria-label={t.phaseDescription} />
+              </Tooltip>
+            </Group>
+          }
+          data={AGENT_PHASE_ORDER.map((value) => ({ value, label: t.phases[value].label }))}
+          value={phase}
+          onChange={(value) => value && setPhase(value as AgentPhase)}
+          allowDeselect={false}
+          w={200}
+          renderOption={({ option }) => (
+            <div>
+              <Text size="sm">{option.label}</Text>
+              <Text size="xs" c="dimmed">
+                {t.phases[option.value as AgentPhase].description}
+              </Text>
+            </div>
+          )}
+          comboboxProps={{ withinPortal: true, width: 300, position: 'bottom-end' }}
+          data-testid="agent-phase"
         />
       </Group>
       <TextInput

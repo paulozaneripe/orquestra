@@ -7,16 +7,8 @@ use crate::domain::agent::{AgentProfile, AgentRole};
 use crate::domain::conversation::new_id;
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::queue::QueueFlow;
+use crate::domain::recovery::{no_recovery_awaiting, OrchestratorLlm, PendingRecovery, Trouble};
 use crate::domain::repository::{BranchChoice, RunRepository, WorkCopyState};
-
-/// Quantas vezes uma reprovação (do Testador ou do Revisor) devolve a implementação ao Desenvolvedor.
-/// Esgotadas as voltas, a execução termina reprovada.
-/// Execuções gravadas antes guardam o limite com que começaram (era 3).
-pub const MAX_DEVELOPER_RETURNS: u8 = 2;
-
-/// Quantas vezes o Desenvolvedor pode mandar um bloqueio para trás numa execução. A contagem é própria: bloqueio não
-/// gasta as voltas de reprovação. Passado o limite, a execução para bloqueada.
-pub const MAX_BLOCKER_RETURNS: u8 = 2;
 
 /// Linha que o Testador e cada juiz escrevem no fim da resposta (as instruções e o leitor usam a mesma). Estas são as
 /// palavras em português; as em inglês estão em `VERDICT_MARKERS`.
@@ -277,15 +269,19 @@ pub enum RunStatus {
     Delivered,
     /// O agente que resolve bloqueios precisa do usuário: a execução espera a resposta no chat.
     AwaitingBlockerAnswer,
-    /// O Desenvolvedor ficou bloqueado sem ter a quem mandar o bloqueio (ou passou do limite de bloqueios).
+    /// O Desenvolvedor ficou bloqueado e o usuário encerrou o problema no cartão.
     Blocked,
     /// Um agente terminou e a fila pede ao usuário a aprovação do resultado dele (`ResultApproval`): aprovar segue a fila,
     /// uma mensagem pede ajuste (ele refaz) e encerrar cancela.
     AwaitingStepApproval,
+    /// Um agente reprovou ou bloqueou e a fila espera o usuário decidir quem refaz (`PendingRecovery`): no "Quando der
+    /// errado" que pergunta antes, ou com o Orquestrador pedindo o usuário, sem resposta ou depois de
+    /// algumas voltas seguidas.
+    AwaitingRecovery,
 }
 
 impl RunStatus {
-    pub const ALL: [RunStatus; 11] = [
+    pub const ALL: [RunStatus; 12] = [
         RunStatus::Running,
         RunStatus::AwaitingPlanApproval,
         RunStatus::Approved,
@@ -297,6 +293,7 @@ impl RunStatus {
         RunStatus::AwaitingBlockerAnswer,
         RunStatus::Blocked,
         RunStatus::AwaitingStepApproval,
+        RunStatus::AwaitingRecovery,
     ];
 
     pub fn key(self) -> &'static str {
@@ -312,6 +309,7 @@ impl RunStatus {
             RunStatus::AwaitingBlockerAnswer => "awaitingBlockerAnswer",
             RunStatus::Blocked => "blocked",
             RunStatus::AwaitingStepApproval => "awaitingStepApproval",
+            RunStatus::AwaitingRecovery => "awaitingRecovery",
         }
     }
 
@@ -613,14 +611,14 @@ pub struct Run {
     pub agent_ids: Vec<String>,
     /// Posição (em `agent_ids`) do próximo agente a atuar.
     pub next_index: usize,
-    /// Quantas vezes a implementação já voltou ao Desenvolvedor.
+    /// Quantas vezes uma reprovação já fez alguém refazer o trabalho.
     pub developer_returns: u8,
-    pub max_developer_returns: u8,
     /// Quantos bloqueios o Desenvolvedor já mandou para trás nesta execução.
     pub blocker_returns: u8,
-    pub max_blocker_returns: u8,
-    /// Quem resolve os bloqueios do Desenvolvedor (o agente antes dele na fila, guardado no início). `None` = ninguém: um
-    /// bloqueio para a execução.
+    /// Voltas seguidas (reprovações e bloqueios) desde a última participação do usuário (o limite é
+    /// `QueueFlow::max_unattended_returns`).
+    pub unattended_returns: u8,
+    /// Quem costuma resolver os bloqueios do Desenvolvedor (o agente antes dele na fila, guardado no início).
     pub blocker_resolver_id: Option<String>,
     /// Há um bloqueio em análise: a próxima vez de quem resolve é a resolução dele (e não a etapa do papel).
     pub has_open_blocker: bool,
@@ -628,6 +626,10 @@ pub struct Run {
     /// `blocker_resolver_id`. Pode estar fora do pedido (o Publicador ou quem vem depois dele): atua sem ocupar a vez do
     /// Desenvolvedor, que retoma depois.
     pub chosen_resolver_id: Option<String>,
+    /// `chosen_resolver_id` veio do Orquestrador ("Quando der errado"), não do usuário: quem resolve recebe a tarefa comum
+    /// de resolução. Não é gravado: uma execução em andamento vira cancelada ao reabrir o app.
+    #[serde(skip)]
+    pub orchestrator_chose_resolver: bool,
     /// Repositórios da tarefa (escolhidos no plano ou herdados da execução anterior), cada um com a sua cópia isolada.
     pub repositories: Vec<RunRepository>,
     /// Na publicação: o núcleo confirmou o MR de cada repositório depois do Publicador. Daí em diante atuam os agentes
@@ -650,6 +652,10 @@ pub struct Run {
     /// sem publicar.
     #[serde(default)]
     pub read_only: bool,
+    /// O problema que espera o usuário decidir quem refaz (`RunStatus::AwaitingRecovery`).
+    pub pending_recovery: Option<PendingRecovery>,
+    /// O LLM do Orquestrador do pedido (o das Configurações quando ele começou): é ele quem decide quando algo dá errado.
+    pub orchestrator: Option<OrchestratorLlm>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -664,12 +670,12 @@ impl Run {
             agent_ids,
             next_index: 0,
             developer_returns: 0,
-            max_developer_returns: MAX_DEVELOPER_RETURNS,
             blocker_returns: 0,
-            max_blocker_returns: MAX_BLOCKER_RETURNS,
+            unattended_returns: 0,
             blocker_resolver_id: None,
             has_open_blocker: false,
             chosen_resolver_id: None,
+            orchestrator_chose_resolver: false,
             repositories: Vec::new(),
             is_published: false,
             return_point: None,
@@ -679,6 +685,8 @@ impl Run {
             awaiting_step: None,
             scope: None,
             read_only: false,
+            pending_recovery: None,
+            orchestrator: None,
             created_at: now,
             updated_at: now,
         }
@@ -901,27 +909,13 @@ impl Run {
         Ok(())
     }
 
-    /// Reprovação: volta ao Desenvolvedor enquanto houver voltas; senão a execução termina reprovada.
-    /// Devolve se voltou.
-    pub fn return_to_developer(&mut self, developer_index: Option<usize>) -> bool {
-        match developer_index {
-            Some(index) if self.developer_returns < self.max_developer_returns => {
-                self.developer_returns += 1;
-                self.next_index = index;
-                self.updated_at = Utc::now();
-                true
-            }
-            _ => {
-                self.set_status(RunStatus::Rejected);
-                false
-            }
-        }
-    }
-
-    /// Parada esperando o usuário (aprovar o plano ou um resultado, ou responder ao bloqueio): as cópias isoladas continuam
-    /// abertas.
+    /// Parada esperando o usuário (aprovar o plano ou um resultado, responder ao bloqueio ou decidir quem refaz): as cópias
+    /// isoladas continuam abertas.
     pub fn is_waiting_for_user(&self) -> bool {
-        matches!(self.status, RunStatus::AwaitingPlanApproval | RunStatus::AwaitingBlockerAnswer | RunStatus::AwaitingStepApproval)
+        matches!(
+            self.status,
+            RunStatus::AwaitingPlanApproval | RunStatus::AwaitingBlockerAnswer | RunStatus::AwaitingStepApproval | RunStatus::AwaitingRecovery
+        )
     }
 
     /// Parada sem esperar o usuário (terminou, foi reprovada, cancelada, bloqueada ou falhou): uma mensagem pode ir a um
@@ -947,23 +941,70 @@ impl Run {
         }
     }
 
-    /// Bloqueio avisado pelo Desenvolvedor: vai para quem resolve, dentro do limite de bloqueios; sem quem resolva (ou
-    /// passado o limite), a execução para bloqueada. Devolve se foi para trás.
-    pub fn send_blocker_back(&mut self) -> bool {
-        let resolver_index = self.blocker_resolver_id.as_ref().and_then(|id| self.agent_ids.iter().position(|agent_id| agent_id == id));
-        match resolver_index {
-            Some(index) if self.blocker_returns < self.max_blocker_returns => {
-                self.blocker_returns += 1;
-                self.has_open_blocker = true;
+    /// A fila já deu as voltas seguidas que pode dar sem o usuário: a próxima espera ele decidir.
+    pub fn needs_the_user_to_return(&self) -> bool {
+        self.unattended_returns >= self.flow.max_unattended_returns
+    }
+
+    /// O usuário participou (decidiu, aprovou ou escreveu): as voltas seguidas contam de novo.
+    pub fn attended_by_user(&mut self) {
+        self.unattended_returns = 0;
+    }
+
+    /// O trabalho reprovado volta para a posição `index` (o Desenvolvedor, o Planejador...) e a fila segue dali.
+    pub fn send_back_to(&mut self, index: usize) {
+        self.developer_returns = self.developer_returns.saturating_add(1);
+        self.unattended_returns = self.unattended_returns.saturating_add(1);
+        self.next_index = index;
+        self.updated_at = Utc::now();
+    }
+
+    /// O bloqueio vai a `resolver_id` (que pode não ser quem costuma resolver). Resolvido, o Desenvolvedor retoma
+    /// (`resume_after_blocker`).
+    pub fn send_blocker_to(&mut self, resolver_id: &str) {
+        self.blocker_returns = self.blocker_returns.saturating_add(1);
+        self.unattended_returns = self.unattended_returns.saturating_add(1);
+        self.has_open_blocker = true;
+        // Quem costuma resolver atua na posição dele (a vez passa a ele); outro agente entra no lugar dele só neste bloqueio.
+        let position = self.agent_ids.iter().position(|id| id == resolver_id);
+        match position.filter(|_| self.blocker_resolver_id.as_deref() == Some(resolver_id)) {
+            Some(index) => {
+                self.chosen_resolver_id = None;
+                self.orchestrator_chose_resolver = false;
                 self.next_index = index;
-                self.updated_at = Utc::now();
-                true
             }
-            _ => {
-                self.set_status(RunStatus::Blocked);
-                false
+            None => {
+                self.chosen_resolver_id = Some(resolver_id.to_string());
+                self.orchestrator_chose_resolver = true;
             }
         }
+        self.updated_at = Utc::now();
+    }
+
+    /// A fila para e espera o usuário decidir quem refaz; a vez fica em quem reprovou ou bloqueou.
+    pub fn wait_for_recovery(&mut self, pending: PendingRecovery) {
+        self.pending_recovery = Some(pending);
+        self.set_status(RunStatus::AwaitingRecovery);
+    }
+
+    /// O usuário decidiu no cartão (ou escreveu a quem refaz): o problema sai da espera e a execução volta a andar. Quem
+    /// chama manda o trabalho com `send_back_to` ou `send_blocker_to`.
+    pub fn take_pending_recovery(&mut self) -> Result<PendingRecovery, String> {
+        let pending = self.pending_recovery.take().filter(|_| self.status == RunStatus::AwaitingRecovery);
+        let pending = pending.ok_or_else(|| no_recovery_awaiting().to_string())?;
+        self.set_status(RunStatus::Running);
+        Ok(pending)
+    }
+
+    /// O usuário encerrou no cartão: a execução termina reprovada ou bloqueada, e o "Para:"
+    /// ainda continua dali.
+    pub fn end_recovery(&mut self) -> Result<(), String> {
+        let pending = self.take_pending_recovery()?;
+        self.set_status(match pending.trouble {
+            Trouble::Rejected => RunStatus::Rejected,
+            Trouble::Blocked => RunStatus::Blocked,
+        });
+        Ok(())
     }
 
     /// Quem resolve precisa do usuário: a execução espera a resposta no chat (quem resolve atua de novo com ela).
@@ -984,6 +1025,7 @@ impl Run {
     pub fn resume_after_blocker(&mut self, developer_index: Option<usize>) {
         self.has_open_blocker = false;
         self.chosen_resolver_id = None;
+        self.orchestrator_chose_resolver = false;
         match developer_index {
             Some(index) => {
                 self.next_index = index;
@@ -1006,12 +1048,13 @@ impl Run {
 
     /// Pedido parado num bloqueio do Desenvolvedor: `resolver_id` (escolhido pelo usuário) resolve o bloqueio com a mensagem
     /// e, resolvido, o Desenvolvedor retoma. Na fila do pedido (`index`), a vez passa a ele; fora dela, ele atua sem tirar a
-    /// vez do Desenvolvedor. Não conta no limite de bloqueios: a escolha é do usuário.
+    /// vez do Desenvolvedor. Não conta como volta: a escolha é do usuário.
     pub fn resolve_blocker_with(&mut self, resolver_id: &str, index: Option<usize>) -> Result<(), String> {
         if self.kind != RunKind::Task || self.status != RunStatus::Blocked {
             return Err(no_developer_blocker().into());
         }
         self.chosen_resolver_id = Some(resolver_id.to_string());
+        self.orchestrator_chose_resolver = false;
         self.has_open_blocker = true;
         self.return_point = None;
         self.reopen_copies();
@@ -1105,11 +1148,13 @@ impl Run {
 
     pub fn cancel(&mut self) {
         self.awaiting_step = None;
+        self.pending_recovery = None;
         self.set_status(RunStatus::Cancelled);
     }
 
     pub fn fail(&mut self) {
         self.awaiting_step = None;
+        self.pending_recovery = None;
         self.set_status(RunStatus::Failed);
     }
 }
@@ -1276,20 +1321,22 @@ mod tests {
     }
 
     #[test]
-    fn rejection_returns_to_the_developer_up_to_the_limit() {
+    fn returns_in_a_row_need_the_user_until_they_take_part() {
         let mut run = run();
-        run.next_index = 2;
-        for attempt in 1..=MAX_DEVELOPER_RETURNS {
-            assert!(run.return_to_developer(Some(1)));
-            assert_eq!((run.developer_returns, run.current_agent_id()), (attempt, Some("developer")));
-            run.next_index = 3;
-        }
-        assert!(!run.return_to_developer(Some(1)));
-        assert_eq!(run.status, RunStatus::Rejected);
-
-        let mut without_developer = Run::new(vec!["tester".into()]);
-        assert!(!without_developer.return_to_developer(None));
-        assert_eq!(without_developer.status, RunStatus::Rejected);
+        run.blocker_resolver_id = Some("planner".into());
+        run.send_back_to(1);
+        assert_eq!((run.current_agent_id(), run.developer_returns), (Some("developer"), 1));
+        run.send_blocker_to("planner");
+        assert!(!run.needs_the_user_to_return(), "duas voltas");
+        run.send_back_to(0);
+        assert!(run.needs_the_user_to_return(), "reprovações e bloqueios contam juntos");
+        run.attended_by_user();
+        assert!(!run.needs_the_user_to_return());
+        assert_eq!((run.developer_returns, run.blocker_returns), (2, 1), "o total da execução continua");
+        // O limite é o da fila.
+        run.flow.max_unattended_returns = 1;
+        run.send_back_to(1);
+        assert!(run.needs_the_user_to_return());
     }
 
     #[test]
@@ -1389,7 +1436,7 @@ mod tests {
         let mut finished = run();
         finished.repositories = vec![RunRepository { copy_state: WorkCopyState::Removed, ..repository() }];
         finished.next_index = 4;
-        finished.developer_returns = MAX_DEVELOPER_RETURNS;
+        finished.developer_returns = 2;
         finished.complete(true);
 
         let mut follow = finished.clone();
@@ -1535,11 +1582,11 @@ mod tests {
     }
 
     #[test]
-    fn blocker_goes_to_the_resolver_and_back_to_the_developer_up_to_its_own_limit() {
+    fn a_blocker_goes_to_the_resolver_and_back_to_the_developer() {
         let mut run = run();
         run.blocker_resolver_id = Some("planner".into());
         run.next_index = 1;
-        assert!(run.send_blocker_back());
+        run.send_blocker_to("planner");
         assert_eq!((run.current_agent_id(), run.blocker_returns), (Some("planner"), 1));
         assert_eq!(run.step_for("planner", StepKind::Plan), StepKind::BlockerResolution);
         assert_eq!(run.step_for("developer", StepKind::Implementation), StepKind::Implementation);
@@ -1553,14 +1600,11 @@ mod tests {
         assert_eq!(run.step_for("planner", StepKind::Plan), StepKind::Plan);
         assert_eq!(run.developer_returns, 0, "bloqueio não gasta as voltas");
 
-        assert!(run.send_blocker_back());
+        // Outro agente resolve no lugar de quem costuma, e o Desenvolvedor retoma.
+        run.send_blocker_to("tester");
+        assert_eq!((run.current_agent_id(), run.resolver_of_open_blocker()), (Some("tester"), Some("tester")));
         run.resume_after_blocker(Some(1));
-        assert!(!run.send_blocker_back(), "passou do limite");
-        assert_eq!((run.status, run.blocker_returns), (RunStatus::Blocked, MAX_BLOCKER_RETURNS));
-
-        let mut without_resolver = Run::new(vec!["developer".into()]);
-        assert!(!without_resolver.send_blocker_back());
-        assert_eq!(without_resolver.status, RunStatus::Blocked);
+        assert_eq!((run.current_agent_id(), run.blocker_returns), (Some("developer"), 2));
     }
 
     #[test]
@@ -1569,7 +1613,7 @@ mod tests {
         run.blocker_resolver_id = Some("planner".into());
         assert!(run.dismiss_blocker().is_err());
         assert!(run.answer_blocker().is_err());
-        run.send_blocker_back();
+        run.send_blocker_to("planner");
         run.wait_for_blocker_answer();
         run.dismiss_blocker().unwrap();
         assert_eq!((run.status, run.has_open_blocker), (RunStatus::Cancelled, false));

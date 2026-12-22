@@ -5,11 +5,11 @@ import { expect, invokeCore, launchOrquestra, sendMessage, skipSetup, test, useD
 /** Situação da execução na coluna da fila (`RunStatus`). */
 const queueRail = (page: Page) => page.getByTestId('queue-rail');
 
-/** Aprovação do resultado de um agente na fila Padrão, pelo editor (a linha do agente abre a parada dele). */
+/** Aprovação do resultado de um agente na fila Padrão, pelo editor (aba Paradas). */
 async function setResultApproval(page: Page, agentId: string, label: string) {
   await page.getByRole('button', { name: 'Editar fila Padrão' }).click();
-  await page.getByTestId(`queue-result-toggle-${agentId}`).click();
-  await page.getByTestId('queue-result-approval').getByText(label).click();
+  await page.getByTestId('queue-tab-stops').click();
+  await page.getByTestId(`queue-result-approval-${agentId}`).getByRole('radio', { name: label }).click();
   await page.getByTestId('queue-editor-submit').click();
   await expect(page.getByTestId('queue-editor')).toHaveCount(0);
 }
@@ -28,13 +28,12 @@ test('"Sempre solicitar" para no resultado do Desenvolvedor; ajuste refaz só el
 }) => {
   test.setTimeout(180_000);
   await setResultApproval(page, 'developer', 'Sempre solicitar');
-  const toggle = page.getByTestId('queue-result-toggle-developer');
   await page.getByRole('button', { name: 'Editar fila Padrão' }).click();
-  await expect(toggle).toHaveAttribute('data-value', 'always');
-  await expect(toggle).toHaveText(/aprovação: sempre/);
+  await page.getByTestId('queue-tab-stops').click();
+  await expect(page.getByTestId('queue-result-approval-developer')).toHaveAttribute('data-value', 'always');
   // O Planejador e o Publicador têm as paradas deles: sem a aprovação do resultado.
-  await expect(page.getByTestId('queue-result-toggle-planner')).toHaveCount(0);
-  await expect(page.getByTestId('queue-result-toggle-publisher')).toHaveCount(0);
+  await expect(page.getByTestId('queue-result-approval-planner')).toHaveCount(0);
+  await expect(page.getByTestId('queue-result-approval-publisher')).toHaveCount(0);
   await page.getByTestId('queue-editor-close').click();
 
   await page.getByTestId('queue-default').click();
@@ -116,10 +115,12 @@ test('em inglês, a parada e o cartão aparecem com os textos do idioma', async 
     await page.reload();
     await skipSetup(page);
     await page.getByRole('button', { name: 'Edit queue Default' }).click();
-    await expect(page.getByTestId('queue-result-toggle-reviewer')).toHaveText(/approval: always/);
-    await page.getByTestId('queue-result-toggle-reviewer').click();
-    await expect(page.getByTestId('queue-result-approval')).toContainText('Result approval · Reviewer');
-    await expect(page.getByTestId('queue-result-approval')).toContainText('The queue waits for you after each result');
+    await page.getByTestId('queue-tab-stops').click();
+    const reviewer = page.getByTestId('queue-result-approval-reviewer');
+    await expect(reviewer).toHaveAttribute('data-value', 'always');
+    await expect(reviewer).toContainText('Reviewer');
+    await expect(reviewer.getByRole('radio', { name: 'Always request' })).toHaveAttribute('aria-checked', 'true');
+    await expect(reviewer).toContainText('Waits for your OK before ending the run');
     await page.getByTestId('queue-editor-close').click();
 
     await page.getByTestId('queue-default').click();

@@ -21,7 +21,7 @@ test('"Para:" num pedido novo: só o Testador (com o Planejador antes) e depois 
   test.setTimeout(180_000);
   await page.getByTestId('queue-default').click();
   const chip = page.getByTestId('message-target');
-  await expect(chip).toHaveText('Para: Fila inteira');
+  await expect(chip).toHaveText('Para: Automático');
 
   // Só o Testador: a conversa ainda não tem onde trabalhar, então o Planejador vai antes; ninguém mais atua.
   await chip.click();
@@ -35,8 +35,8 @@ test('"Para:" num pedido novo: só o Testador (com o Planejador antes) e depois 
   await expect(repliesOf(page, 'Testador')).toHaveCount(1);
   await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
   await expect(repliesOf(page, 'Revisor')).toHaveCount(0);
-  // Depois do envio, o próximo pedido volta para a fila inteira.
-  await expect(chip).toHaveText('Para: Fila inteira');
+  // Depois do envio, o próximo pedido volta ao Automático.
+  await expect(chip).toHaveText('Para: Automático');
 
   // Até o Desenvolvedor: a fila anda do início até ele e para, sem o Testador nem o Revisor.
   await chip.click();
@@ -87,7 +87,7 @@ test('Um só "Para:" com a execução parada: continuar com um agente dela ou um
   const reviews = await repliesOf(page, 'Revisor').count();
   const target = page.getByTestId('message-target');
   await expect(target).toHaveCount(1);
-  await expect(target).toHaveText('Para: Fila inteira');
+  await expect(target).toHaveText('Para: Automático');
 
   // Continuar com o Revisor da execução parada; depois, trocar para um pedido novo só do Testador.
   await target.click();

@@ -25,7 +25,7 @@ use crate::domain::conversation::{
 };
 
 /// Migrações em ordem; a versão aplicada fica em `PRAGMA user_version`. Nunca editar uma já publicada: criar a próxima.
-const MIGRATIONS: &[(&str, &str)] = &[("0001_conversas_mensagens_busca", MIGRATION_0001), ("0002_anexos", MIGRATION_0002), ("0003_esforco_permissao_contexto", MIGRATION_0003), ("0004_orquestracao", MIGRATION_0004), ("0005_repositorios_da_execucao", MIGRATION_0005), ("0006_tipo_da_execucao", MIGRATION_0006), ("0007_bloqueios_da_execucao", MIGRATION_0007), ("0008_publicacao_confirmada", MIGRATION_0008), ("0009_volta_depois_do_agente", MIGRATION_0009), ("0010_fila_que_publica", MIGRATION_0010), ("0011_chamadas_de_ferramenta", MIGRATION_0011), ("0012_servidor_da_chamada", MIGRATION_0012), ("0013_publicacao_anterior_do_pedido", MIGRATION_0013), ("0014_quem_resolve_escolhido", MIGRATION_0014), ("0015_fluxo_e_resultado_aguardando", MIGRATION_0015), ("0016_escopo_do_pedido", MIGRATION_0016), ("0017_pedido_so_de_consulta", MIGRATION_0017)];
+const MIGRATIONS: &[(&str, &str)] = &[("0001_conversas_mensagens_busca", MIGRATION_0001), ("0002_anexos", MIGRATION_0002), ("0003_esforco_permissao_contexto", MIGRATION_0003), ("0004_orquestracao", MIGRATION_0004), ("0005_repositorios_da_execucao", MIGRATION_0005), ("0006_tipo_da_execucao", MIGRATION_0006), ("0007_bloqueios_da_execucao", MIGRATION_0007), ("0008_publicacao_confirmada", MIGRATION_0008), ("0009_volta_depois_do_agente", MIGRATION_0009), ("0010_fila_que_publica", MIGRATION_0010), ("0011_chamadas_de_ferramenta", MIGRATION_0011), ("0012_servidor_da_chamada", MIGRATION_0012), ("0013_publicacao_anterior_do_pedido", MIGRATION_0013), ("0014_quem_resolve_escolhido", MIGRATION_0014), ("0015_fluxo_e_resultado_aguardando", MIGRATION_0015), ("0016_escopo_do_pedido", MIGRATION_0016), ("0017_pedido_so_de_consulta", MIGRATION_0017), ("0018_quando_der_errado", MIGRATION_0018), ("0019_voltas_sem_o_usuario", MIGRATION_0019)];
 
 /// `seq INTEGER PRIMARY KEY` é o rowid estável que o índice FTS usa (um VACUUM não o renumera); `id` é o UUID público.
 /// Datas em microssegundos UTC. A busca usa índices FTS5 de conteúdo externo, mantidos por triggers.
@@ -240,6 +240,20 @@ ALTER TABLE runs ADD COLUMN scope TEXT;
 const MIGRATION_0017: &str = r#"
 ALTER TABLE runs ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE messages ADD COLUMN routing TEXT;
+"#;
+
+/// "Quando der errado" (21/12): o problema que espera o usuário decidir quem refaz (`PendingRecovery`, em JSON) e o LLM do
+/// Orquestrador do pedido (`OrchestratorLlm`, em JSON). As execuções gravadas antes ficam sem os dois: não esperavam isso e
+/// usam o Orquestrador padrão.
+const MIGRATION_0018: &str = r#"
+ALTER TABLE runs ADD COLUMN pending_recovery TEXT;
+ALTER TABLE runs ADD COLUMN orchestrator TEXT;
+"#;
+
+/// Voltas seguidas sem o usuário participar (`Run::unattended_returns`, 21/12). Os limites por fila saíram: `max_developer_returns`
+/// (obrigatória, gravada como zero) e `max_blocker_returns` ficam na tabela sem uso.
+const MIGRATION_0019: &str = r#"
+ALTER TABLE runs ADD COLUMN unattended_returns INTEGER NOT NULL DEFAULT 0;
 "#;
 
 /// Marcadores que o `snippet()` do FTS5 põe em volta dos termos encontrados (caracteres de controle, nunca digitados).
@@ -824,19 +838,25 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
     let awaiting_step =
         run.awaiting_step.as_ref().map(serde_json::to_string).transpose().map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
     let scope = run.scope.as_ref().map(serde_json::to_string).transpose().map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+    let pending_recovery =
+        run.pending_recovery.as_ref().map(serde_json::to_string).transpose().map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+    let orchestrator =
+        run.orchestrator.as_ref().map(serde_json::to_string).transpose().map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
     connection
         .prepare_cached(
             "INSERT INTO runs (id, conversation_id, status, agent_ids, next_index, developer_returns, max_developer_returns,
-                created_at, updated_at, repositories, kind, blocker_returns, max_blocker_returns, blocker_resolver_id, has_open_blocker,
+                created_at, updated_at, repositories, kind, blocker_returns, unattended_returns, blocker_resolver_id, has_open_blocker,
                 published, return_index, return_status, publishes, previous_publication, chosen_resolver_id, flow, awaiting_step,
-                scope, read_only)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
+                scope, read_only, pending_recovery, orchestrator)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25,
+                ?26, ?27)
              ON CONFLICT (id) DO UPDATE SET status = excluded.status, agent_ids = excluded.agent_ids, next_index = excluded.next_index,
                 developer_returns = excluded.developer_returns, updated_at = excluded.updated_at,
                 repositories = excluded.repositories, blocker_returns = excluded.blocker_returns,
                 has_open_blocker = excluded.has_open_blocker, published = excluded.published,
                 return_index = excluded.return_index, return_status = excluded.return_status,
-                chosen_resolver_id = excluded.chosen_resolver_id, awaiting_step = excluded.awaiting_step",
+                chosen_resolver_id = excluded.chosen_resolver_id, awaiting_step = excluded.awaiting_step,
+                pending_recovery = excluded.pending_recovery, unattended_returns = excluded.unattended_returns",
         )?
         .execute(params![
             run.id,
@@ -845,13 +865,13 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
             agent_ids,
             run.next_index as i64,
             run.developer_returns,
-            run.max_developer_returns,
+            0,
             micros(run.created_at),
             micros(run.updated_at),
             repositories,
             run.kind.key(),
             run.blocker_returns,
-            run.max_blocker_returns,
+            run.unattended_returns,
             run.blocker_resolver_id,
             run.has_open_blocker,
             run.is_published,
@@ -864,17 +884,19 @@ fn write_run(connection: &Connection, conversation_id: &str, run: &Run) -> rusql
             awaiting_step,
             scope,
             run.read_only,
+            pending_recovery,
+            orchestrator,
         ])?;
     Ok(())
 }
 
 /// Colunas de uma execução, na ordem que `run_from_row` lê.
-const RUN_COLUMNS: &str = "r.id, r.status, r.agent_ids, r.next_index, r.developer_returns, r.max_developer_returns, r.created_at,
-    r.updated_at, r.repositories, r.kind, r.blocker_returns, r.max_blocker_returns, r.blocker_resolver_id, r.has_open_blocker,
+const RUN_COLUMNS: &str = "r.id, r.status, r.agent_ids, r.next_index, r.developer_returns, r.unattended_returns, r.created_at,
+    r.updated_at, r.repositories, r.kind, r.blocker_returns, r.orchestrator, r.blocker_resolver_id, r.has_open_blocker,
     r.published, r.return_index, r.return_status, r.publishes, r.previous_publication, r.chosen_resolver_id, r.flow, r.awaiting_step,
-    r.scope, r.read_only";
+    r.scope, r.read_only, r.pending_recovery";
 /// Quantas colunas `RUN_COLUMNS` tem (as que vêm depois na consulta começam aqui).
-const RUN_COLUMN_COUNT: usize = 24;
+const RUN_COLUMN_COUNT: usize = 25;
 
 /// Execução mais recente da conversa (a que a tela mostra e que uma nova mensagem continua ou substitui).
 fn read_latest_run(connection: &Connection, conversation_id: &str) -> rusqlite::Result<Option<Run>> {
@@ -895,6 +917,8 @@ fn run_from_row(row: &Row, first: usize) -> rusqlite::Result<Run> {
     let flow: Option<String> = row.get(column(20))?;
     let awaiting_step: Option<String> = row.get(column(21))?;
     let scope: Option<String> = row.get(column(22))?;
+    let pending_recovery: Option<String> = row.get(column(24))?;
+    let orchestrator: Option<String> = row.get(column(11))?;
     Ok(Run {
         id: row.get(column(0))?,
         kind: parse_key(row, column(9), RunKind::from_key)?,
@@ -902,12 +926,12 @@ fn run_from_row(row: &Row, first: usize) -> rusqlite::Result<Run> {
         agent_ids: serde_json::from_str(&agent_ids).map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(2), Type::Text, e.into()))?,
         next_index: row.get::<_, i64>(column(3))?.max(0) as usize,
         developer_returns: row.get(column(4))?,
-        max_developer_returns: row.get(column(5))?,
+        unattended_returns: row.get(column(5))?,
         blocker_returns: row.get(column(10))?,
-        max_blocker_returns: row.get(column(11))?,
         blocker_resolver_id: row.get(column(12))?,
         has_open_blocker: row.get(column(13))?,
         chosen_resolver_id: row.get(column(19))?,
+        orchestrator_chose_resolver: false,
         is_published: row.get(column(14))?,
         // Para onde a execução volta depois do agente da mensagem com volta (as duas colunas vêm juntas ou nenhuma).
         return_point: return_index
@@ -935,6 +959,14 @@ fn run_from_row(row: &Row, first: usize) -> rusqlite::Result<Run> {
             .transpose()
             .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(22), Type::Text, e.into()))?,
         read_only: row.get(column(23))?,
+        pending_recovery: pending_recovery
+            .map(|json| serde_json::from_str(&json))
+            .transpose()
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(24), Type::Text, e.into()))?,
+        orchestrator: orchestrator
+            .map(|json| serde_json::from_str(&json))
+            .transpose()
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column(11), Type::Text, e.into()))?,
         created_at: timestamp(row, column(6))?,
         updated_at: timestamp(row, column(7))?,
     })
@@ -1304,6 +1336,44 @@ mod tests {
         repository.save(&conversation).unwrap();
         let loaded = repository.get(&conversation.id).unwrap().unwrap().run.unwrap();
         assert_eq!((loaded.status, loaded.awaiting_step, loaded.next_index), (RunStatus::Running, None, 1));
+    }
+
+    #[test]
+    fn the_problem_awaiting_the_user_and_the_orchestrator_llm_survive_reopening() {
+        use crate::domain::effort::Effort;
+        use crate::domain::orchestration::{Run, RunStatus};
+        use crate::domain::recovery::{ModelChoice, OrchestratorLlm, PendingRecovery, RecoverySuggestion, Trouble};
+        let repository = SqliteConversationRepository::open_in_memory();
+        let mut conversation = conversation_with(&["pedido"]);
+        let mut run = Run::new(vec!["planner".into(), "developer".into(), "reviewer".into()]);
+        run.orchestrator =
+            Some(OrchestratorLlm { model: Some(ModelChoice { provider_id: "demo".into(), model: "demo-echo".into() }), effort: Some(Effort::low()) });
+        run.next_index = 2;
+        let pending = PendingRecovery {
+            trouble: Trouble::Rejected,
+            agent_id: "reviewer".into(),
+            message_id: "m2".into(),
+            suggestion: Some(RecoverySuggestion { agent_id: "planner".into(), reason: "a arquitetura mudou".into() }),
+            reason: "a arquitetura mudou".into(),
+            candidate_ids: vec!["planner".into(), "developer".into()],
+            fallback_agent_id: Some("developer".into()),
+        };
+        run.wait_for_recovery(pending.clone());
+        conversation.run = Some(run.clone());
+        repository.save(&conversation).unwrap();
+        repository.close_interrupted_replies().unwrap();
+
+        let mut loaded = repository.get(&conversation.id).unwrap().unwrap().run.unwrap();
+        assert_eq!((loaded.status, loaded.pending_recovery.clone()), (RunStatus::AwaitingRecovery, Some(pending.clone())));
+        assert_eq!(loaded.orchestrator, run.orchestrator);
+
+        assert_eq!(loaded.take_pending_recovery(), Ok(pending));
+        loaded.send_back_to(0);
+        conversation.run = Some(loaded);
+        repository.save(&conversation).unwrap();
+        let loaded = repository.get(&conversation.id).unwrap().unwrap().run.unwrap();
+        assert_eq!((loaded.status, loaded.pending_recovery, loaded.next_index), (RunStatus::Running, None, 0));
+        assert_eq!((loaded.developer_returns, loaded.unattended_returns), (1, 1));
     }
 
     #[test]

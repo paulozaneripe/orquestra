@@ -5,7 +5,6 @@ export const settings = {
     tabs: {
       general: 'Geral',
       agents: 'Agentes',
-      orchestration: 'Orquestração',
       appearance: 'Aparência',
       notifications: 'Notificações',
       providers: 'Provedores',
@@ -22,15 +21,19 @@ export const settings = {
   },
   agents: {
     title: 'Agentes',
-    description:
-      'Nos agentes padrão mudam o LLM e as instruções adicionais; os seus podem ser editados e excluídos. A ordem de atuação é definida em cada fila.',
+    description: 'Escolha o LLM de cada um. "Global" segue a primeira linha; o lápis abre as instruções do agente.',
     create: 'Criar agente',
+    who: 'Quem',
+    queueAgents: 'Agentes das filas',
   },
   orchestration: {
-    title: 'Orquestração',
-    description: 'Como cada pedido numa fila encontra quem atende.',
-    autoRouting: 'Escolha automática',
-    autoRoutingDescription: 'O LLM do Orquestrador decide quem atende. Escolher no "Para:" ou citar @Agente vale só para aquele pedido.',
+    orchestrator: 'Orquestrador',
+    seeExamples: 'Ver exemplos',
+    autoRouting: 'Escolhe quem atende cada pedido',
+    autoRoutingDescription: 'Quer escolher você? Use o "Para:" ou @Agente. Vale só para aquele pedido.',
+    recovery: 'Resolve quando algo dá errado',
+    recoveryDescription:
+      'Se um agente reprova ou trava, ele escolhe quem refaz. Prefere decidir você? Mude na aba "Quando der errado" da fila.',
     youAsk: 'Você pede',
     whoHandles: 'Quem atende',
     /** Pedidos de exemplo e para onde a escolha automática os levaria. */
@@ -40,15 +43,11 @@ export const settings = {
       { request: 'Implemente o cadastro', target: 'Fila inteira' },
     ],
     routerModel: 'LLM do Orquestrador',
-    routerModelDescription: 'Só os modelos pequenos e baratos.',
     defaultModel: (name: string) => `${name} · padrão`,
     defaultOption: 'Padrão',
     defaultOptionDescription: (name: string) => `O modelo pequeno e barato do LLM global: ${name}`,
     effort: 'Esforço',
-    consumption: 'Uma chamada curta por pedido, na sua assinatura do provedor.',
-    askModeNote: 'No modo de permissão "Perguntar sempre", um pedido que altera arquivos mostra quem vai atender e espera o seu OK.',
-    noModel: 'Sem LLM do Orquestrador: defina o LLM global dos agentes, numa conta conectada.',
-    openAgents: 'Abrir Agentes',
+    noModel: 'Sem LLM: defina o LLM global, numa conta conectada.',
   },
   appearance: {
     lightTitle: 'Tema claro',

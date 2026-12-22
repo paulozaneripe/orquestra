@@ -1,5 +1,5 @@
-/* Painel escuro (o fundo da conversa): o switch claro por cima, com a opção escolhida escura. Em coluna: com a altura
-   limitada pela janela, só a lista dos agentes encolhe e rola; o título e o LLM global ficam fixos. */
+/* Painel escuro (o fundo da conversa). Em coluna: com a altura limitada pela janela, só a lista dos agentes encolhe e rola; o
+   cabeçalho, o LLM global e o Orquestrador ficam fixos. */
 .dropdown {
   display: flex;
   flex-direction: column;
@@ -13,63 +13,10 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  border-top: 1px solid var(--o-border);
 }
 
 .agentListViewport {
   flex: 1 1 auto;
   min-height: 0;
-}
-
-/* Ícone do agente num círculo mais claro que o painel. */
-.avatar {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--o-surface-hover);
-}
-
-.source {
-  flex-shrink: 0;
-  padding: 2px;
-  background: var(--o-surface-hover);
-}
-
-.sourceIndicator {
-  background: var(--o-main-bg);
-}
-
-.sourceLabel {
-  padding: 0 8px;
-  font-size: 11px;
-  line-height: 20px;
-  color: var(--o-text-dimmed);
-
-  &[data-active] {
-    color: var(--o-text);
-  }
-}
-
-/* Colunas iguais em todas as linhas do painel: o switch (vazio nas linhas seguintes dos juízes) e a ação da linha. O
-   switch fica mais perto do anel que dos campos: os 4px do respiro do anel passam para o lado dos campos. */
-.sourceSlot {
-  flex-shrink: 0;
-  width: 118px;
-  margin-left: 4px;
-}
-
-.ring {
-  display: flex;
-  margin-left: -4px;
-}
-
-.actionSlot {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
 }

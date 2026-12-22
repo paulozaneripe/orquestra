@@ -1,0 +1,18 @@
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  border: 1px dashed var(--o-border);
+  border-radius: var(--mantine-radius-default);
+  color: var(--o-text-dimmed);
+  font-size: 12px;
+
+  &:hover {
+    border-color: var(--o-text-dimmed);
+    background: var(--o-surface-hover);
+    color: var(--o-text);
+  }
+}

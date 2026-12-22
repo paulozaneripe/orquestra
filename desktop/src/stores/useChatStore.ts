@@ -10,6 +10,7 @@ import type {
   CoreEvent,
   Message,
   OrchestrationQueue,
+  RecoveryChoice,
   Run,
   SendMessageParams,
   SendReceipt,
@@ -78,6 +79,8 @@ interface ChatState {
   approveStep: (messageId: string) => Promise<void>;
   /** Encerra a execução parada à espera da aprovação de um resultado. */
   discardStep: () => Promise<void>;
+  /** Decide o problema que a fila da conversa aberta espera: mandar a um agente (o sugerido ou outro) ou encerrar. */
+  resolveRecovery: (choice: RecoveryChoice) => Promise<void>;
   /** "Continuar" depois de uma falha: o agente que falhou atua de novo. */
   resumeRun: () => Promise<void>;
   /** Commit, push e MR do trabalho aprovado, pelo Desenvolvedor da fila. */
@@ -305,7 +308,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
     sendMessage: async (content, attachments = [], target = {}) => {
       const text = content.trim();
       if (!text && attachments.length === 0) return false;
-      const { providerId, model, effort, permissionMode } = useSettingsStore.getState();
+      const { providerId, model, effort, permissionMode, orchestration } = useSettingsStore.getState();
       const conversationId = get().activeConversationId ?? undefined;
       // Conversa existente já tem a sua fila; o núcleo só usa queueId ao criar uma.
       const queueId = conversationId ? null : get().newChatQueueId;
@@ -322,6 +325,8 @@ export const useChatStore = create<ChatState>()((set, get) => {
           attachmentIds,
           effort,
           permissionMode,
+          // No chat de fila, quem decide quando algo dá errado é o LLM do Orquestrador das Configurações.
+          orchestrator: { model: orchestration.routerModel, effort: orchestration.routerEffort },
           ...target,
         });
       } catch (error) {
@@ -390,6 +395,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
     dismissBlocker: () => decideRun(coreClient.dismissBlocker),
     approveStep: (messageId) => decideRun((conversationId) => coreClient.approveStep(conversationId, messageId)),
     discardStep: () => decideRun(coreClient.discardStep),
+    resolveRecovery: (choice) => decideRun((conversationId) => coreClient.resolveRecovery(conversationId, choice)),
     resumeRun: () => decideRun(coreClient.resumeRun),
     deliver: () => decideRun(coreClient.deliver),
 

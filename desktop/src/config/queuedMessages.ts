@@ -4,7 +4,7 @@ import type { Message, RunStatus } from '../core/types';
  * Por que as mensagens da fila não saem sozinhas agora:
  * - `busy`: a IA está respondendo (chat livre) ou a fila de agentes está rodando;
  * - `awaitingReply`: a última mensagem enviada ainda não tem resposta (ex.: a fila começando);
- * - `decision`: a execução parou esperando o usuário (plano, bloqueio, reprovação no limite);
+ * - `decision`: a execução parou esperando o usuário (plano, bloqueio, reprovação);
  * - `interrupted`: a resposta foi interrompida;
  * - `failed`: a resposta falhou.
  * Nas três últimas, só o "Enviar agora" manda: a mensagem não vira, sem querer, a resposta ao plano ou ao bloqueio.

@@ -903,7 +903,12 @@ mod tests {
         let (hub, agents, events) = hub_with_app_tools();
         let session = hub.open_session(free_chat(PermissionMode::Ask));
         let token = session.endpoint().unwrap().token;
-        let arguments = json!({ "name": "Revisor de layout", "description": "Confere o layout", "instructions": "Compare com o design." });
+        let arguments = json!({
+            "name": "Revisor de layout",
+            "description": "Confere o layout",
+            "instructions": "Compare com o design.",
+            "phase": "validation"
+        });
         let call = tokio::spawn({
             let (hub, token, arguments) = (hub.clone(), token.clone(), arguments.clone());
             async move { hub.call_tool(&token, "orquestra_create_agent", arguments).await.unwrap() }
@@ -918,7 +923,9 @@ mod tests {
         assert_eq!((activity.family, activity.tool.as_str()), (ToolFamily::Orquestra, "create_agent"));
         let preview = activity.preview.expect("o cartão mostra o agente");
         assert_eq!(preview.summary, "Revisor de layout");
-        assert!(preview.content.unwrap().contains("Compare com o design."), "as instruções completas vão ao cartão");
+        let content = preview.content.unwrap();
+        assert!(content.contains("Compare com o design."), "as instruções completas vão ao cartão");
+        assert!(content.contains("Fase: Validação"), "o cartão mostra a fase escolhida: {content}");
         assert!(agents.list().iter().all(|a| a.name != "Revisor de layout"), "nada é criado antes da aprovação");
 
         assert!(hub.resolve_approval(&activity.call_id, true));
@@ -926,6 +933,7 @@ mod tests {
         assert!(!output.is_error && first_text(&output.content).contains("custom-"), "devolve o id: {output:?}");
         let created = agents.list().into_iter().find(|a| a.name == "Revisor de layout").expect("criado");
         assert_eq!((created.appearance.glyph.as_str(), created.appearance.color.as_str()), ("bolt", "#1B7C83"), "aparência padrão");
+        assert_eq!((created.phase, created.stage), (crate::domain::agent::AgentPhase::Validation, Some(3)), "a fase confere a ordem");
         assert_eq!(*events.2.lock().unwrap(), [crate::application::events::ConfigurationArea::Agents], "a interface relê os agentes");
 
         let plan = hub.open_session(free_chat(PermissionMode::Plan));
@@ -944,7 +952,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_queue_the_user_adjusted_in_the_editor_is_the_one_created() {
-        use crate::domain::queue::ResultApproval;
+        use crate::domain::queue::{RecoveryMode, ResultApproval};
         let (hub, agents, events) = hub_with_app_tools();
         let session = hub.open_session(free_chat(PermissionMode::Ask));
         let token = session.endpoint().unwrap().token;
@@ -959,17 +967,27 @@ mod tests {
             }
             tokio::task::yield_now().await;
         };
-        assert!(activity.preview.unwrap().content.unwrap().contains("2. Desenvolvedor (aprovação do resultado: sempre)"));
+        let preview = activity.preview.unwrap().content.unwrap();
+        assert!(preview.contains("2. Desenvolvedor (aprovação do resultado: sempre)"), "{preview}");
+        assert!(preview.ends_with("Quando der errado: o Orquestrador resolve (vezes seguidas sem chamar você: até 3)"), "{preview}");
 
         // Ajuste inválido (regra para o Planejador): recusado, e a chamada continua esperando o usuário corrigir.
         let invalid = json!({ "name": "Rápida", "agentIds": ["planner", "developer"], "stepPolicies": { "planner": "always" } });
         assert!(hub.approve_with_arguments(&activity.call_id, invalid).is_err());
-        let edited = json!({ "name": "Rápida", "agentIds": ["planner", "developer", "tester"], "stepPolicies": { "tester": "whenInDoubt" } });
+        let edited = json!({
+            "name": "Rápida",
+            "agentIds": ["planner", "developer", "tester"],
+            "stepPolicies": { "tester": "whenInDoubt" },
+            "recovery": "askFirst",
+            "maxUnattendedReturns": 5
+        });
         assert_eq!(hub.approve_with_arguments(&activity.call_id, edited.clone()), Ok(true));
         let output = call.await.unwrap();
         assert!(!output.is_error && first_text(&output.content).contains("3. Testador (aprovação do resultado: só com dúvidas)"), "{output:?}");
         let queue = agents.list_queues().into_iter().find(|q| q.name == "Rápida").expect("criada");
         assert_eq!(queue.flow.step_policies, [("tester".to_string(), ResultApproval::WhenInDoubt)].into());
+        assert_eq!((queue.flow.recovery, queue.flow.max_unattended_returns), (RecoveryMode::AskFirst, 5));
+        assert!(first_text(&output.content).contains("Quando der errado: perguntar antes de continuar"), "{output:?}");
         assert_eq!(events.0.lock().unwrap().last().map(|a| a.arguments.clone()), Some(edited), "o histórico mostra o que o usuário aprovou");
         assert_eq!(hub.approve_with_arguments(&activity.call_id, json!({})), Ok(false), "cada aprovação vale uma vez");
     }

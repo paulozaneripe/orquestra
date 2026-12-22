@@ -24,6 +24,40 @@ fn general_uses_composer_model() -> String {
 /// Provedor cujo modelo dá ao Testador o teste visual no navegador (Claude usando o Chrome).
 const VISUAL_TESTING_PROVIDER: &str = "anthropic";
 
+/// Fase de um agente personalizado na fila: só confere a posição dele (o comportamento segue as instruções do agente).
+/// As chaves são persistidas: não renomear. `Free` (o padrão) fica em qualquer lugar, como antes desta escolha existir.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentPhase {
+    #[default]
+    Free,
+    /// Antes do desenvolvimento, como o Planejador.
+    Preparation,
+    /// Com o Desenvolvedor.
+    Development,
+    /// Depois do desenvolvimento, com o Testador e o Revisor.
+    Validation,
+    /// Depois do Publicador: atua com o MR confirmado.
+    PostDelivery,
+}
+
+impl AgentPhase {
+    fn is_free(&self) -> bool {
+        *self == AgentPhase::Free
+    }
+
+    /// Etapa na fila, na mesma escala de `AgentRole::stage` (a pós-entrega vem depois do Publicador).
+    pub fn stage(self) -> Option<u8> {
+        match self {
+            AgentPhase::Free => None,
+            AgentPhase::Preparation => Some(1),
+            AgentPhase::Development => Some(2),
+            AgentPhase::Validation => Some(3),
+            AgentPhase::PostDelivery => Some(5),
+        }
+    }
+}
+
 /// Papel do agente. Define se ele entra na fila, quantos LLMs aceita e que poderes extras ganha.
 /// Os valores serializados são contrato persistido: não renomear.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,6 +287,9 @@ pub struct AgentProfile {
     /// Etapa na fila (derivada do papel, nunca gravada); ver `AgentRole::stage`.
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub stage: Option<u8>,
+    /// Fase na fila de um agente personalizado (os padrão têm a etapa do papel). Gravada; sem ela, `Free`.
+    #[serde(default, skip_serializing_if = "AgentPhase::is_free")]
+    pub phase: AgentPhase,
     /// Agentes padrão (sementes do app) não podem ser editados nem excluídos.
     #[serde(default)]
     pub is_built_in: bool,
@@ -262,6 +299,11 @@ pub struct AgentProfile {
 }
 
 impl AgentProfile {
+    /// Etapa na fila: a do papel nos agentes padrão, a da fase nos personalizados; `None` = em qualquer lugar.
+    pub fn queue_stage(&self) -> Option<u8> {
+        self.role.stage().or_else(|| self.phase.stage())
+    }
+
     /// Instruções do agente no prompt: as do papel e, depois delas, as adicionais do usuário.
     pub fn instructions(&self) -> String {
         match self.extra_instructions.trim() {
@@ -302,6 +344,7 @@ pub struct AgentDraft {
     /// LLM do agente personalizado (no máximo um; vazio = ainda não definido) e se ele usa o global.
     pub models: Vec<ModelRef>,
     pub model_source: ModelSource,
+    pub phase: AgentPhase,
 }
 
 impl AgentDraft {
@@ -334,6 +377,7 @@ impl AgentDraft {
             appearance: AgentAppearance { glyph, color },
             models: self.models,
             model_source: self.model_source,
+            phase: self.phase,
         })
     }
 }
@@ -350,6 +394,7 @@ mod tests {
             appearance: AgentAppearance { glyph: glyph.into(), color: color.into() },
             models: vec![],
             model_source: ModelSource::Global,
+            phase: AgentPhase::Free,
         }
     }
 

@@ -1,0 +1,52 @@
+/* Painel de cada aba: a mesma altura mínima nas três, para o modal não pular ao trocar de aba. */
+.panel {
+  min-height: 300px;
+  /* Com a margem das abas, dá o mesmo espaço que há entre elas e o título. */
+  padding-top: 10px;
+
+  /* Equipe travada: a lista não cresce, então o painel termina nela. */
+  &[data-locked] {
+    min-height: 0;
+    /* Começa direto na lista, sem o respiro da linha de texto. */
+    padding-top: 14px;
+  }
+}
+
+/* As paradas da fila numa lista só (o plano, o resultado de cada agente, a publicação), uma por linha. */
+.stops {
+  padding: 0 10px;
+  border: 1px solid var(--o-border);
+  border-radius: 10px;
+  background: var(--o-main-bg);
+}
+
+/* Opção de "Quando der errado": o mesmo cartão das perguntas na conversa. */
+.option {
+  border: 1px solid var(--o-border);
+  border-radius: 10px;
+  background: var(--o-main-bg);
+  color: var(--o-text);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--o-accent) 55%, var(--o-border));
+  }
+
+  &[data-checked] {
+    border-color: var(--o-accent);
+    background: color-mix(in srgb, var(--o-accent) 12%, var(--o-main-bg));
+  }
+}
+
+/* A escolha em si; o ajuste da opção marcada fica embaixo, no mesmo cartão. */
+.optionChoice {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+}

@@ -1,5 +1,4 @@
 import {
-  Button,
   CloseButton,
   Combobox,
   Group,
@@ -13,9 +12,10 @@ import {
   Stack,
   Text,
   Tooltip,
+  UnstyledButton,
   type SelectProps,
 } from '@mantine/core';
-import { IconCpu, IconLock, IconPlus } from '@tabler/icons-react';
+import { IconCheck, IconCpu, IconLock } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 
 import { effectiveEffort, effortLabel, effortTextColor } from '../../config/chatSettings';
@@ -25,6 +25,7 @@ import { useMessages } from '../../i18n';
 import { findModelName, findProvider, useCoreStore } from '../../stores/useCoreStore';
 import { modelsForSource, sameModelRef as sameRef } from '../../utils/agents';
 import { errorMessage } from '../../utils/errors';
+import { DashedAddButton } from '../atoms/DashedAddButton';
 import { EffortName } from '../atoms/EffortName';
 import classes from './AgentModelFields.module.css';
 import { ModelCascade } from './ModelCascade';
@@ -49,7 +50,7 @@ interface ModelPickerPopoverProps {
 }
 
 /** Posição do menu de um campo: fixa na janela quando fora de um portal (ver `ModelPickerPopoverProps.withinPortal`). */
-const nestedFloatingStrategy = (withinPortal: boolean) => (withinPortal ? 'absolute' : 'fixed');
+export const nestedFloatingStrategy = (withinPortal: boolean) => (withinPortal ? 'absolute' : 'fixed');
 
 /** Campo que abre o menu em cascata dos modelos dos provedores reais (os não conectados ficam desabilitados). */
 export function ModelPickerPopover({
@@ -89,6 +90,36 @@ export function ModelPickerPopover({
         />
       </Popover.Dropdown>
     </Popover>
+  );
+}
+
+/** Opção fixa no topo do menu de modelos, que não é um modelo (ex.: "Global" ou "Padrão"). */
+export interface PinnedModelOption {
+  label: string;
+  /** Texto do campo com ela escolhida; sem ele, o rótulo. */
+  fieldLabel?: string;
+  description: string;
+  isSelected: boolean;
+  onPick: () => void;
+}
+
+export function PinnedOptionButton({ option, close }: { option: PinnedModelOption; close: () => void }) {
+  const pick = () => {
+    option.onPick();
+    close();
+  };
+  return (
+    <UnstyledButton className={classes.pinnedOption} onClick={pick} data-testid="model-pinned-option">
+      <span className={classes.pinnedText}>
+        <Text size="13px" lh="20px">
+          {option.label}
+        </Text>
+        <Text size="xs" c="dimmed">
+          {option.description}
+        </Text>
+      </span>
+      {option.isSelected && <IconCheck size={16} />}
+    </UnstyledButton>
   );
 }
 
@@ -196,6 +227,8 @@ interface AgentModelSelectProps {
   blocked?: ModelRef[];
   /** Só exibe (ex.: o LLM global como primeiro juiz, trocado em outro lugar). */
   isDisabled?: boolean;
+  /** Opção fixa no topo do menu; escolhida, o campo mostra o nome dela e o esforço (o de `value`) fica só para leitura. */
+  pinnedOption?: PinnedModelOption;
 }
 
 /**
@@ -213,6 +246,7 @@ export function AgentModelSelect({
   withinPortal = true,
   blocked = [],
   isDisabled = false,
+  pinnedOption,
 }: AgentModelSelectProps) {
   const t = useMessages().runs.models;
   const modelName = useModelName();
@@ -223,9 +257,10 @@ export function AgentModelSelect({
   return (
     <>
       <ModelPickerPopover
-        value={value}
+        value={pinnedOption?.isSelected ? [] : value}
         closeOnPick
         withinPortal={withinPortal}
+        header={pinnedOption && ((close) => <PinnedOptionButton option={pinnedOption} close={close} />)}
         isBlocked={(ref) => blocked.some((b) => sameRef(b, ref))}
         // Trocar de modelo mantém o esforço escolhido (o núcleo ajusta se o novo modelo não o aceitar).
         onPick={(ref) => onChange([{ ...ref, effort: current?.effort ?? ref.effort }])}
@@ -261,7 +296,13 @@ export function AgentModelSelect({
             style={{ flex: 1, minWidth: 0 }}
             data-testid="agent-model-select"
           >
-            {current ? modelName(current) : <Input.Placeholder>{t.notDefinedYet}</Input.Placeholder>}
+            {pinnedOption?.isSelected ? (
+              (pinnedOption.fieldLabel ?? pinnedOption.label)
+            ) : current ? (
+              modelName(current)
+            ) : (
+              <Input.Placeholder>{t.notDefinedYet}</Input.Placeholder>
+            )}
           </InputBase>
         )}
       />
@@ -273,7 +314,7 @@ export function AgentModelSelect({
         w={isCompact ? 92 : 150}
         leftSectionWidth={isCompact ? 20 : undefined}
         rightSectionWidth={isCompact ? 20 : undefined}
-        disabled={isDisabled}
+        disabled={isDisabled || pinnedOption?.isSelected}
         style={{ flexShrink: 0 }}
         model={current}
         onChange={(effort) => current && onChange([{ ...current, effort }])}
@@ -354,7 +395,7 @@ interface AddModelButtonProps {
   withinPortal?: boolean;
 }
 
-/** Botão compacto que abre o menu de modelos e soma o escolhido (ex.: mais um juiz no painel do Revisor). */
+/** Botão tracejado que abre o menu de modelos e soma o escolhido (ex.: mais um juiz no painel do Revisor). */
 export function AddModelButton({ label, blocked, onPick, withinPortal = true }: AddModelButtonProps) {
   return (
     <ModelPickerPopover
@@ -363,18 +404,7 @@ export function AddModelButton({ label, blocked, onPick, withinPortal = true }: 
       withinPortal={withinPortal}
       isBlocked={(ref) => blocked.some((b) => sameRef(b, ref))}
       onPick={onPick}
-      target={(toggle) => (
-        <Button
-          variant="subtle"
-          color="gray"
-          size="compact-xs"
-          leftSection={<IconPlus size={12} />}
-          onClick={toggle}
-          data-testid="add-model-button"
-        >
-          {label}
-        </Button>
-      )}
+      target={(toggle) => <DashedAddButton label={label} onClick={toggle} data-testid="add-model-button" />}
     />
   );
 }
@@ -450,8 +480,8 @@ export function AgentModelChoice({ source, onSourceChange, models, onModelsChang
   );
 }
 
-/** LLM e esforço globais dos agentes: gravados na hora, valem para todo agente que usa o global. */
-export function GlobalModelField() {
+/** LLM e esforço globais dos agentes (sem rótulo: a linha da tabela já os nomeia): gravados na hora, valem para quem usa o global. */
+export function GlobalModelField({ isClearable = true, withinPortal = true }: Pick<AgentModelSelectProps, 'isClearable' | 'withinPortal'>) {
   const t = useMessages().runs.models;
   const globalModel = useCoreStore((s) => s.globalModel);
   const setGlobalModel = useCoreStore((s) => s.setGlobalModel);
@@ -461,13 +491,15 @@ export function GlobalModelField() {
     setGlobalModel(models[0] ?? null).catch((cause: unknown) => setError(errorMessage(cause)));
   };
   return (
-    <Stack gap={4} data-testid="global-model-field">
-      <Group gap="sm" wrap="nowrap" align="flex-end">
+    <Stack gap={4} style={{ flex: 1, minWidth: 0 }} data-testid="global-model-field">
+      <Group gap={8} wrap="nowrap">
         <AgentModelSelect
           value={globalModel ? [globalModel] : []}
           onChange={save}
-          label={t.globalModel}
-          description={t.globalDescription}
+          ariaLabel={t.globalModel}
+          size="compact"
+          isClearable={isClearable}
+          withinPortal={withinPortal}
         />
       </Group>
       {error && (

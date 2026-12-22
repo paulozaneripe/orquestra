@@ -31,12 +31,8 @@ pub struct ResumeOption {
     pub modes: Vec<AfterRecipient>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RouterModelChoice {
-    pub provider_id: String,
-    pub model: String,
-}
+/// O LLM do Orquestrador escolhido nas Configurações (o mesmo modelo decide quando algo dá errado).
+pub use crate::domain::recovery::ModelChoice as RouterModelChoice;
 
 /// Um modelo que pode ser o LLM do Orquestrador: só os pequenos e baratos das contas prontas.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -154,7 +150,7 @@ impl ChatService {
 
     /// O provedor, o modelo e o esforço da escolha: o escolhido nas Configurações, se ainda está entre os pequenos de uma
     /// conta pronta; senão, o padrão. O esforço é o mais próximo que o modelo aceita.
-    fn router_model(&self, choice: Option<&RouterModelChoice>, effort: Option<&Effort>) -> Result<RouterCall, AppError> {
+    pub(super) fn router_model(&self, choice: Option<&RouterModelChoice>, effort: Option<&Effort>) -> Result<RouterCall, AppError> {
         let available = self.router_models();
         let chosen = choice.and_then(|choice| available.iter().find(|m| m.provider_id == choice.provider_id && m.model == choice.model));
         let model = chosen.or_else(|| available.iter().find(|m| m.is_default)).ok_or_else(|| AppError::RuleViolated(no_router_model().into()))?;

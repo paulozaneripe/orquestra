@@ -250,11 +250,8 @@ pub struct StageContext<'a> {
     /// Posição do agente em `sequence`.
     pub position: usize,
     pub step: StepKind,
-    /// Voltas ao Desenvolvedor já feitas (na implementação, diz se é uma correção) e o limite da execução.
+    /// Voltas de reprovação já feitas (na implementação, diz se é uma correção).
     pub developer_returns: u8,
-    pub max_developer_returns: u8,
-    /// Nome de quem resolve os bloqueios do Desenvolvedor nesta execução (`None`: um bloqueio para a execução).
-    pub blocker_resolver: Option<&'a str>,
     /// Juízes do painel (avaliação e debate).
     pub judge_count: usize,
     /// Repositórios da execução: os do plano (ou herdados) para o Planejador; com a cópia aberta para os demais.
@@ -605,18 +602,12 @@ fn result_rule(approval: ResultApproval) -> String {
 }
 
 /// Como o Desenvolvedor manda um bloqueio para trás em vez de entregar pela metade (o Testador reprovaria toda volta).
-fn blocker_rule(context: &StageContext) -> String {
+fn blocker_rule() -> String {
     let BlockerMarker { prefix, found, .. } = blocker_marker();
-    let who_decides = match (context.blocker_resolver, locale()) {
-        (Some(resolver), Locale::PtBr) => {
-            format!("O {resolver} recebe o bloqueio e decide como seguir (pode perguntar ao usuário); depois a implementação volta para você.")
-        }
-        (Some(resolver), Locale::En) => {
-            format!("The {resolver} agent receives the blocker and decides how to proceed (it may ask the user); then the implementation comes back to you.")
-        }
-        (None, Locale::PtBr) => "A execução para e o usuário decide como seguir.".to_string(),
-        (None, Locale::En) => "The run stops and the user decides how to proceed.".to_string(),
-    };
+    let who_decides = tr(
+        "Outro agente recebe o bloqueio e decide como seguir (pode perguntar ao usuário); depois a implementação volta para você.",
+        "Another agent receives the blocker and decides how to proceed (it may ask the user); then the implementation comes back to you.",
+    );
     match locale() {
         Locale::PtBr => format!(
             "\n\n## Bloqueios\nSe descobrir algo que impede concluir a tarefa direito (ex.: falta uma informação, o plano não previu algo \
@@ -697,17 +688,17 @@ fn step_task(context: &StageContext, in_copies: bool) -> String {
         (StepKind::Implementation, Locale::PtBr) if context.developer_returns > 0 => {
             let delivery = if in_copies { "corrija os arquivos nas cópias e liste o que mudou" } else { "mostre o código corrigido completo e liste o que mudou" };
             format!(
-                "A implementação voltou para você (volta {} de {}): corrija todos os apontamentos do Testador e do Revisor nas \
+                "A implementação voltou para você (volta {}): corrija todos os apontamentos do Testador e do Revisor nas \
                  mensagens anteriores; {delivery}. {already_approved}",
-                context.developer_returns, context.max_developer_returns
+                context.developer_returns
             )
         }
         (StepKind::Implementation, Locale::En) if context.developer_returns > 0 => {
             let delivery = if in_copies { "fix the files in the copies and list what changed" } else { "show the complete fixed code and list what changed" };
             format!(
-                "The implementation came back to you (round {} of {}): address every point raised by the Tester and the Reviewer in \
+                "The implementation came back to you (round {}): address every point raised by the Tester and the Reviewer in \
                  the previous messages; {delivery}. {already_approved}",
-                context.developer_returns, context.max_developer_returns
+                context.developer_returns
             )
         }
         (StepKind::Implementation, Locale::PtBr) if in_copies => format!(
@@ -819,7 +810,7 @@ pub fn stage_brief(context: &StageContext) -> String {
         ),
     };
     let task = step_task(context, in_copies);
-    let blocker = if context.step == StepKind::Implementation { blocker_rule(context) } else { String::new() };
+    let blocker = if context.step == StepKind::Implementation { blocker_rule() } else { String::new() };
     let verdict = if context.step.expects_verdict() { verdict_rule(in_copies) } else { String::new() };
     // Depois do plano ninguém responde perguntas até a execução terminar (só quem resolve um bloqueio e quem tem o resultado
     // aprovado pelo usuário perguntam): vale sobre a instrução geral de perguntar.
@@ -1002,8 +993,6 @@ fn f() {{
             position,
             step,
             developer_returns: 0,
-            max_developer_returns: 2,
-            blocker_resolver: None,
             judge_count: 1,
             repositories: &[],
             local_projects: &[],
@@ -1031,11 +1020,11 @@ fn f() {{
     fn brief_asks_for_the_verdict_only_where_it_decides() {
         let sequence = ["Planejador".to_string(), "Desenvolvedor".to_string(), "Testador".to_string()];
         let brief = |step, developer_returns| {
-            stage_brief(&StageContext { developer_returns, blocker_resolver: Some("Planejador"), judge_count: 3, ..context(&sequence, 1, step) })
+            stage_brief(&StageContext { developer_returns, judge_count: 3, ..context(&sequence, 1, step) })
         };
         assert!(brief(StepKind::Test, 0).contains("VEREDITO: APROVADO"));
         assert!(!brief(StepKind::Plan, 0).contains(VERDICT_PREFIX));
-        assert!(brief(StepKind::Implementation, 2).contains("volta 2 de 2"));
+        assert!(brief(StepKind::Implementation, 2).contains("(volta 2)"));
         // Aprovar o plano não deixa mensagem: o Desenvolvedor precisa saber pelo brief, na primeira vez e nas voltas.
         assert!(
             brief(StepKind::Implementation, 0).contains(PLAN_ALREADY_APPROVED_PT_BR)
@@ -1067,12 +1056,11 @@ fn f() {{
     #[test]
     fn developer_learns_to_send_blockers_back_and_the_resolver_how_to_decide() {
         let sequence = ["Planejador".to_string(), "Desenvolvedor".to_string()];
-        let brief = |step, blocker_resolver| stage_brief(&StageContext { blocker_resolver, ..context(&sequence, 1, step) });
-        let implementation = brief(StepKind::Implementation, Some("Planejador"));
-        assert!(implementation.contains("`BLOQUEIO: ENCONTRADO`") && implementation.contains("O Planejador recebe o bloqueio"));
-        assert!(brief(StepKind::Implementation, None).contains("A execução para e o usuário decide"));
-        assert!(!brief(StepKind::Test, Some("Planejador")).contains(BLOCKER_PREFIX));
-        let resolution = brief(StepKind::BlockerResolution, Some("Planejador"));
+        let brief = |step| stage_brief(&context(&sequence, 1, step));
+        let implementation = brief(StepKind::Implementation);
+        assert!(implementation.contains("`BLOQUEIO: ENCONTRADO`") && implementation.contains("Outro agente recebe o bloqueio"));
+        assert!(!brief(StepKind::Test).contains(BLOCKER_PREFIX));
+        let resolution = brief(StepKind::BlockerResolution);
         assert!(resolution.contains(BLOCKER_RESOLVED_WORD) && resolution.contains(BLOCKER_ASK_WORD));
         assert!(!resolution.contains("não faça perguntas"), "quem resolve pode perguntar ao usuário");
     }
@@ -1081,14 +1069,14 @@ fn f() {{
     fn in_english_the_brief_asks_for_the_english_markers() {
         with_locale(Locale::En, || {
             let sequence = ["Planner".to_string(), "Developer".to_string(), "Tester".to_string()];
-            let brief = |step| stage_brief(&StageContext { blocker_resolver: Some("Planner"), ..context(&sequence, 1, step) });
+            let brief = |step| stage_brief(&context(&sequence, 1, step));
             let test = brief(StepKind::Test);
             assert!(test.starts_with("# Orchestration\nYou act in the queue \"Padrão\": Planner → Developer → Tester. You are step 2 of 3."));
             assert!(test.contains("`VERDICT: APPROVED` or `VERDICT: REJECTED`") && test.contains(NO_REPOSITORY_EN));
             assert!(test.contains("never for the lack of execution") && test.contains("don't ask them questions"));
             let implementation = brief(StepKind::Implementation);
             assert!(implementation.contains("## Blockers") && implementation.contains("`BLOCKER: FOUND`"));
-            assert!(implementation.contains("The Planner agent receives the blocker") && implementation.contains(PLAN_ALREADY_APPROVED_EN));
+            assert!(implementation.contains("Another agent receives the blocker") && implementation.contains(PLAN_ALREADY_APPROVED_EN));
             let resolution = brief(StepKind::BlockerResolution);
             assert!(resolution.contains("`BLOCKER: RESOLVED`") && resolution.contains("`BLOCKER: ASK`"));
             let in_doubt = stage_brief(&StageContext { plan_approval: PlanApproval::WhenInDoubt, ..context(&sequence, 0, StepKind::Plan) });

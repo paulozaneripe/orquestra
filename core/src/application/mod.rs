@@ -12,6 +12,7 @@ pub mod error;
 pub mod mcp_server_service;
 pub mod events;
 pub mod intent_router;
+pub mod recovery_advisor;
 pub mod merge_request_service;
 pub mod ports;
 pub mod preferences_service;

@@ -13,6 +13,7 @@ import { ProviderIcon } from '../atoms/ProviderIcon';
 import { MarkdownContent } from '../molecules/MarkdownContent';
 import { MessageAttachments } from '../molecules/MessageAttachments';
 import { MessageActions } from '../molecules/MessageActions';
+import { RecoveryDecisionCard } from '../molecules/RecoveryDecisionCard';
 import { StepDecisionCard } from '../molecules/StepDecisionCard';
 import { ToolCallList } from '../molecules/ToolCallList';
 import { RichBlockContext } from '../molecules/rich/RichBlockContext';
@@ -110,6 +111,16 @@ function AwaitingStepDecision({ message }: { message: Message }) {
   );
 }
 
+/** A reprovação ou o bloqueio desta mensagem espera a decisão do usuário ("Quando der errado"): o cartão vem logo abaixo. */
+function AwaitingRecoveryDecision({ message }: { message: Message }) {
+  const pending = useChatStore((s) => {
+    const run = selectActiveRun(s);
+    return run?.status === 'awaitingRecovery' ? run.pendingRecovery : null;
+  });
+  if (pending?.messageId !== message.id) return null;
+  return <RecoveryDecisionCard pending={pending} />;
+}
+
 function AssistantMessage({ message, isLatest }: { message: Message; isLatest: boolean }) {
   const m = useMessages();
   const sendMessage = useChatStore((s) => s.sendMessage);
@@ -158,6 +169,7 @@ function AssistantMessage({ message, isLatest }: { message: Message; isLatest: b
         </Box>
       )}
       {message.runId && <AwaitingStepDecision message={message} />}
+      {message.runId && <AwaitingRecoveryDecision message={message} />}
     </Box>
   );
 }

@@ -12,6 +12,11 @@
   color: var(--o-text);
 }
 
+.lock {
+  flex-shrink: 0;
+  color: var(--o-text-dimmed);
+}
+
 .input {
   flex: 1;
 }

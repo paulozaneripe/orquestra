@@ -3,17 +3,6 @@
   user-select: none;
 }
 
-/* Bloco entre agentes, ligado à linha do tempo por um tracejado à esquerda. */
-.stop {
-  position: absolute;
-  left: 20px;
-  right: 0;
-  padding: 2px 0 2px 16px;
-  border-left: 2px dashed var(--o-border);
-  border-radius: 0;
-  transition: top 160ms ease;
-}
-
 /* Posições absolutas com transição: os vizinhos deslizam para abrir espaço enquanto um agente é arrastado. */
 .row {
   position: absolute;
@@ -28,6 +17,11 @@
   background: var(--o-main-bg);
   color: var(--o-text);
   transition: top 160ms ease;
+
+  /* O agente fora do lugar: a borda avisa, e o aviso fica na própria linha. */
+  &[data-problem] {
+    border-color: var(--mantine-color-yellow-6);
+  }
 
   &[data-dragging] {
     transition: none;

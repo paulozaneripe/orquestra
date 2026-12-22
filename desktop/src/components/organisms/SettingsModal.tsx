@@ -11,9 +11,7 @@ import {
   IconListCheck,
   IconPalette,
   IconPlugConnected,
-  IconPlus,
   IconRobot,
-  IconRoute,
   IconSparkles,
   IconUserCheck,
 } from '@tabler/icons-react';
@@ -26,9 +24,11 @@ import { useSetupStore } from '../../stores/useSetupStore';
 import { useWhatsNewStore } from '../../stores/useWhatsNewStore';
 import { selectIsStackedEditorOpen, useUiStore, type SettingsTab } from '../../stores/useUiStore';
 import { THEMES } from '../../theme/themes';
+import { DashedAddButton } from '../atoms/DashedAddButton';
 import { Logo } from '../atoms/Logo';
-import { GlobalModelField } from '../molecules/AgentModelFields';
-import { AgentSummaryRow } from '../molecules/AgentSummaryRow';
+import { AgentModelTableRow, GlobalModelTableRow } from '../molecules/AgentModelTableRow';
+import { ModelTable, ModelTableFullRow } from '../molecules/ModelTable';
+import { OrchestratorModelRow } from '../molecules/OrchestratorModelRow';
 import { PILL_TABS_PROPS } from '../molecules/pillTabs';
 import { ThemeOption } from '../molecules/ThemeOption';
 import { AgentsMdSettings } from './AgentsMdSettings';
@@ -36,7 +36,6 @@ import { CustomMcpServers } from './CustomMcpServers';
 import { GitProfileForm } from './GitProfileForm';
 import { IntegrationConnections } from './IntegrationConnections';
 import { NotificationSettings } from './NotificationSettings';
-import { OrchestrationSettings } from './OrchestrationSettings';
 import { ToolCatalogError } from './IntegrationTools';
 import { ProviderConnections } from './ProviderConnections';
 import { RepositoryRoots } from './RepositoryRoots';
@@ -98,6 +97,7 @@ function GeneralPanel() {
   );
 }
 
+/** A aba Agentes: uma tabela com o LLM global, o do Orquestrador e o de cada agente, trocados na própria linha. */
 function AgentsPanel() {
   const agents = useCoreStore((s) => s.agents);
   const openAgentEditor = useUiStore((s) => s.openAgentEditor);
@@ -106,26 +106,25 @@ function AgentsPanel() {
   const orchestrated = agents.filter((a) => a.isOrchestrated);
   return (
     <Section title={m.settings.agents.title} description={m.settings.agents.description}>
-      <GlobalModelField />
-      <Group>
-        <Button leftSection={<IconPlus size={16} />} onClick={() => openAgentEditor({ mode: 'create' })} data-testid="create-agent">
-          {m.settings.agents.create}
-        </Button>
-      </Group>
-      <Stack gap="xs">
+      <ModelTable>
+        <GlobalModelTableRow />
+        <OrchestratorModelRow hasExamples />
+        <ModelTableFullRow>
+          <Text size="xs" c="dimmed">
+            {m.settings.agents.queueAgents}
+          </Text>
+        </ModelTableFullRow>
         {orchestrated.map((agent) => (
-          <AgentSummaryRow key={agent.id} agent={agent} onEdit={() => openAgentEditor({ mode: 'edit', agentId: agent.id })} />
+          <AgentModelTableRow key={agent.id} agent={agent} onEdit={() => openAgentEditor({ mode: 'edit', agentId: agent.id })} />
         ))}
-      </Stack>
-    </Section>
-  );
-}
-
-function OrchestrationPanel() {
-  const t = useMessages().settings.orchestration;
-  return (
-    <Section title={t.title} description={t.description}>
-      <OrchestrationSettings />
+        <ModelTableFullRow>
+          <DashedAddButton
+            label={m.settings.agents.create}
+            onClick={() => openAgentEditor({ mode: 'create' })}
+            data-testid="create-agent"
+          />
+        </ModelTableFullRow>
+      </ModelTable>
     </Section>
   );
 }
@@ -289,7 +288,6 @@ interface SettingsTabDefinition {
 const TABS: SettingsTabDefinition[] = [
   { value: 'general', icon: <IconAdjustments size={16} />, panel: GeneralPanel },
   { value: 'agents', icon: <IconRobot size={16} />, panel: AgentsPanel },
-  { value: 'orchestration', icon: <IconRoute size={16} />, panel: OrchestrationPanel },
   { value: 'appearance', icon: <IconPalette size={16} />, panel: AppearancePanel },
   { value: 'notifications', icon: <IconBell size={16} />, panel: NotificationsPanel },
   { value: 'providers', icon: <IconKey size={16} />, panel: ProvidersPanel, resetsOnLeave: true },

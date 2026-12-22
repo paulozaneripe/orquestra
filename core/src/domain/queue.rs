@@ -10,6 +10,15 @@ use crate::domain::tools::PublishingApproval;
 
 /// Id da fila padrão. Contrato persistido (conversas apontam para ele): não renomear.
 pub const DEFAULT_QUEUE_ID: &str = "default";
+/// Quantas voltas seguidas (reprovações e bloqueios) a fila dá sem o usuário, quando ela não diz outra coisa.
+pub const DEFAULT_UNATTENDED_RETURNS: u8 = 3;
+/// Os limites de voltas seguidas que uma fila aceita.
+pub const UNATTENDED_RETURNS_RANGE: std::ops::RangeInclusive<u8> = 1..=10;
+
+fn default_unattended_returns() -> u8 {
+    DEFAULT_UNATTENDED_RETURNS
+}
+
 /// Nome da fila padrão no idioma em uso (não é gravado: a fila é identificada pelo id).
 pub fn default_queue_name() -> &'static str {
     tr("Padrão", "Default")
@@ -98,8 +107,23 @@ impl ResultApproval {
     }
 }
 
-/// Onde a fila para e espera o usuário. É a única parte editável da fila padrão.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// O que a fila faz quando um agente reprova ou bloqueia ("Quando der errado"). As chaves são persistidas: não renomear. O
+/// padrão é `Orchestrator`. Uma falha técnica (a CLI caiu, sem resposta) fica fora: a execução para e oferece continuar, em
+/// qualquer escolha.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecoveryMode {
+    /// O Orquestrador lê o motivo e escolhe quem refaz (ou pausa para o usuário). Depois de `max_unattended_returns` voltas
+    /// seguidas sem o usuário, a fila o espera. A chave `queueRules` (a regra fixa que existiu até 21/12) lê como esta.
+    #[default]
+    #[serde(alias = "queueRules")]
+    Orchestrator,
+    /// O Orquestrador sugere quem refaz e a fila espera o usuário decidir.
+    AskFirst,
+}
+
+/// Onde a fila para e espera o usuário e o que ela faz quando algo dá errado. É a única parte editável da fila padrão.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueFlow {
     #[serde(default)]
@@ -109,6 +133,24 @@ pub struct QueueFlow {
     /// Aprovação do resultado de cada agente da fila, pelo id dele (único na fila). Agente sem entrada: `Never`.
     #[serde(default)]
     pub step_policies: BTreeMap<String, ResultApproval>,
+    #[serde(default)]
+    pub recovery: RecoveryMode,
+    /// Quantas voltas seguidas (reprovações e bloqueios) o Orquestrador resolve sem o usuário participar. Na próxima, a fila
+    /// para e o espera, para dois agentes não ficarem indo e voltando sem fim.
+    #[serde(default = "default_unattended_returns")]
+    pub max_unattended_returns: u8,
+}
+
+impl Default for QueueFlow {
+    fn default() -> Self {
+        QueueFlow {
+            plan_approval: PlanApproval::default(),
+            publication: PublicationMode::default(),
+            step_policies: BTreeMap::new(),
+            recovery: RecoveryMode::default(),
+            max_unattended_returns: DEFAULT_UNATTENDED_RETURNS,
+        }
+    }
 }
 
 impl QueueFlow {
@@ -120,6 +162,18 @@ impl QueueFlow {
         }
         self.step_policies.get(agent_id).copied().unwrap_or_default()
     }
+}
+
+/// O limite de voltas seguidas fica dentro de `UNATTENDED_RETURNS_RANGE`.
+pub fn validate_unattended_returns(max_returns: u8) -> Result<(), String> {
+    if UNATTENDED_RETURNS_RANGE.contains(&max_returns) {
+        return Ok(());
+    }
+    let (min, max) = (UNATTENDED_RETURNS_RANGE.start(), UNATTENDED_RETURNS_RANGE.end());
+    Err(match locale() {
+        Locale::PtBr => format!("A fila pode refazer de {min} a {max} vezes seguidas sem você."),
+        Locale::En => format!("The queue can redo the work {min} to {max} times in a row without you."),
+    })
 }
 
 /// Cada aprovação de resultado é de um agente da fila que aceita essa parada (`agents` = os agentes da fila, na ordem).
@@ -164,8 +218,8 @@ pub struct OrchestrationQueue {
     pub flow: QueueFlow,
 }
 
-/// Quem recebe os bloqueios do Desenvolvedor (`agents` = os agentes da fila, na ordem): o agente logo antes dele. Sem
-/// Desenvolvedor ou sem ninguém antes dele, um bloqueio para a execução.
+/// Quem costuma resolver os bloqueios do Desenvolvedor (`agents` = os agentes da fila, na ordem): o agente logo antes dele.
+/// O Orquestrador pode escolher outro.
 pub fn blocker_resolver(agents: &[AgentProfile]) -> Option<&AgentProfile> {
     let developer = agents.iter().position(|a| a.role == AgentRole::Developer)?;
     developer.checked_sub(1).map(|before| &agents[before])
@@ -208,21 +262,31 @@ pub fn validate_agent_ids(agent_ids: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// A ordem precisa fazer sentido: os agentes obrigatórios presentes seguem as etapas
-/// (Planejador → Desenvolvedor → Testador/Revisor); os personalizados entram em qualquer posição.
-pub fn validate_sequence(agents: &[AgentProfile]) -> Result<(), String> {
+/// O que está errado na ordem da fila e em qual agente (o editor destaca a linha dele).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderProblem {
+    pub agent_id: String,
+    pub message: String,
+}
+
+/// O primeiro problema na ordem da fila: um agente fora das filas, ou um agente de etapa anterior depois de outro de etapa
+/// posterior (Planejador → Desenvolvedor → Testador/Revisor → Publicador; nos personalizados, a fase). Os livres entram em
+/// qualquer posição.
+pub fn sequence_problem(agents: &[AgentProfile]) -> Option<OrderProblem> {
     let mut latest: Option<(&AgentProfile, u8)> = None;
     for agent in agents {
+        let problem = |message: String| Some(OrderProblem { agent_id: agent.id.clone(), message });
         if !agent.is_orchestrated {
-            return Err(match locale() {
+            return problem(match locale() {
                 Locale::PtBr => format!("{} não participa de filas de orquestração.", agent.name),
                 Locale::En => format!("{} does not take part in orchestration queues.", agent.name),
             });
         }
-        let Some(stage) = agent.role.stage() else { continue };
+        let Some(stage) = agent.queue_stage() else { continue };
         match latest {
             Some((previous, previous_stage)) if stage < previous_stage => {
-                return Err(match locale() {
+                return problem(match locale() {
                     Locale::PtBr => format!("{} precisa vir antes de {}.", agent.name, previous.name),
                     Locale::En => format!("{} must come before {}.", agent.name, previous.name),
                 });
@@ -231,7 +295,12 @@ pub fn validate_sequence(agents: &[AgentProfile]) -> Result<(), String> {
             _ => latest = Some((agent, stage)),
         }
     }
-    Ok(())
+    None
+}
+
+/// A ordem da fila é coerente (ver `sequence_problem`).
+pub fn validate_sequence(agents: &[AgentProfile]) -> Result<(), String> {
+    sequence_problem(agents).map_or(Ok(()), |problem| Err(problem.message))
 }
 
 /// Converte a ordem única gravada por versões anteriores numa fila personalizada, se ela tinha agentes personalizados.
@@ -277,6 +346,26 @@ mod tests {
 
     fn ids(values: &[&str]) -> Vec<String> {
         values.iter().map(|v| v.to_string()).collect()
+    }
+
+    #[test]
+    fn a_custom_agent_with_a_phase_keeps_its_place_and_the_problem_names_it() {
+        use crate::domain::agent::AgentPhase;
+        let with_phase = |id: &str, name: &str, phase: AgentPhase| AgentProfile { name: name.into(), phase, ..custom(id) };
+        let dev = with_phase("dev", "Dev backend", AgentPhase::Development);
+        let tester = with_phase("qa", "Testador backend", AgentPhase::Validation);
+        let notify = with_phase("aviso", "Avisa o time", AgentPhase::PostDelivery);
+        let [planner, publisher] = ["planner", "publisher"].map(|id| default_agents().into_iter().find(|a| a.id == id).unwrap());
+
+        assert_eq!(sequence_problem(&[planner.clone(), dev.clone(), tester.clone(), publisher.clone(), notify.clone()]), None);
+        let swapped = sequence_problem(&[planner.clone(), tester.clone(), dev.clone()]).expect("fora de ordem");
+        assert_eq!(swapped, OrderProblem { agent_id: "dev".into(), message: "Dev backend precisa vir antes de Testador backend.".into() });
+        let early = sequence_problem(&[dev.clone(), notify, publisher]).expect("a pós-entrega vem depois do Publicador");
+        assert_eq!(early.agent_id, "publisher");
+        assert_eq!(sequence_problem(&[dev.clone(), planner]).map(|p| p.agent_id), Some("planner".into()), "a preparação vem antes");
+        let free = with_phase("doc", "Documentador", AgentPhase::Free);
+        assert_eq!(sequence_problem(&[tester, free, dev]).map(|p| p.agent_id), Some("dev".into()), "o livre não muda nada");
+        assert_eq!(serde_json::to_value(AgentPhase::PostDelivery).unwrap(), "postDelivery", "chave persistida");
     }
 
     #[test]
@@ -360,12 +449,21 @@ mod tests {
             plan_approval: PlanApproval::WhenInDoubt,
             publication: PublicationMode::ApproveEachStep,
             step_policies: BTreeMap::from([("tester".to_string(), ResultApproval::WhenInDoubt)]),
+            recovery: RecoveryMode::AskFirst,
+            max_unattended_returns: 5,
         };
         let json = serde_json::to_value(&flow).unwrap();
         assert_eq!(
             json,
-            serde_json::json!({ "planApproval": "whenInDoubt", "publication": "approveEachStep", "stepPolicies": { "tester": "whenInDoubt" } })
+            serde_json::json!({
+                "planApproval": "whenInDoubt",
+                "publication": "approveEachStep",
+                "stepPolicies": { "tester": "whenInDoubt" },
+                "recovery": "askFirst",
+                "maxUnattendedReturns": 5
+            })
         );
+        assert_eq!(serde_json::to_value(RecoveryMode::Orchestrator).unwrap(), "orchestrator");
         assert_eq!(serde_json::to_value(ResultApproval::Never).unwrap(), "never");
         assert_eq!(serde_json::to_value(ResultApproval::Always).unwrap(), "always");
         assert_eq!(serde_json::to_value(PlanApproval::Never).unwrap(), "never");
@@ -377,8 +475,17 @@ mod tests {
         let old: OrchestrationQueue = serde_json::from_value(old_json).unwrap();
         assert_eq!(
             old.flow,
-            QueueFlow { plan_approval: PlanApproval::Always, publication: PublicationMode::OnClick, step_policies: BTreeMap::new() }
+            QueueFlow {
+                plan_approval: PlanApproval::Always,
+                publication: PublicationMode::OnClick,
+                step_policies: BTreeMap::new(),
+                recovery: RecoveryMode::Orchestrator,
+                max_unattended_returns: 3,
+            }
         );
+        // A regra fixa e os limites separados de reprovação e bloqueio saíram: a fila gravada com eles usa o Orquestrador.
+        let with_rules = serde_json::json!({ "recovery": "queueRules", "maxRejectionReturns": 4, "maxBlockerReturns": 1 });
+        assert_eq!(serde_json::from_value::<QueueFlow>(with_rules).unwrap(), QueueFlow::default());
         let saved = serde_json::to_value(OrchestrationQueue { flow, ..old }).unwrap();
         assert_eq!((saved["planApproval"].as_str(), saved["publication"].as_str()), (Some("whenInDoubt"), Some("approveEachStep")));
         assert_eq!(saved["stepPolicies"]["tester"], "whenInDoubt", "as aprovações de resultado ficam no nível da fila");

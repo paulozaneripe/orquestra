@@ -19,3 +19,25 @@
   margin-right: 4px;
   vertical-align: -1px;
 }
+
+/* Opção fixa no topo do menu de modelos (ex.: "Global" nos agentes, "Padrão" no Orquestrador). */
+.pinnedOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--o-text);
+
+  &:hover {
+    background: var(--o-surface-hover);
+  }
+}
+
+.pinnedText {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}

@@ -27,7 +27,7 @@ export function ComposerControls() {
       <PermissionModeMenu value={permissionMode} onChange={selectPermissionMode} asksBeforePublishing={asksBeforePublishing} />
       {/* Fila excluída: a conversa fica travada (aviso no compositor) e não há LLMs para mostrar. */}
       {queueId ? (
-        queue && <QueueModelsSummary agents={queueAgents} providers={providers} />
+        queue && <QueueModelsSummary agents={queueAgents} />
       ) : (
         <Group gap={2} wrap="nowrap">
           <ModelSelector

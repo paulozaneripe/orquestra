@@ -3,6 +3,8 @@ import type { LanguagePreference } from '../i18n/locales';
 import type {
   RouteDecision,
   RouteParams,
+  OrderProblem,
+  RecoveryChoice,
   RouterModel,
   AgentDraft,
   AgentProfile,
@@ -178,6 +180,8 @@ export const coreClient = {
   approveStep: (conversationId: string, messageId: string) => invoke<Run>('orchestration.approveStep', { conversationId, messageId }),
   /** Encerra a execução parada à espera da aprovação de um resultado (termina cancelada). */
   discardStep: (conversationId: string) => invoke<Run>('orchestration.discardStep', { conversationId }),
+  resolveRecovery: (conversationId: string, choice: RecoveryChoice) =>
+    invoke<Run>('orchestration.resolveRecovery', { conversationId, choice }),
 
   createAgent: (draft: AgentDraft) => invoke<AgentProfile[]>('agents.create', draft),
   updateAgent: (id: string, draft: AgentDraft) => invoke<AgentProfile[]>('agents.update', { id, ...draft }),
@@ -189,7 +193,7 @@ export const coreClient = {
   deleteAgent: (id: string) => invoke<AgentProfile[]>('agents.delete', { id }),
   listQueues: () => invoke<OrchestrationQueue[]>('queues.list'),
   /** Rejeita com a mensagem do núcleo quando a ordem não faz sentido. */
-  validateQueueOrder: (agentIds: string[]) => invoke<null>('queues.validateOrder', { agentIds }),
+  validateQueueOrder: (agentIds: string[]) => invoke<OrderProblem | null>('queues.validateOrder', { agentIds }),
   createQueue: (draft: QueueDraft) => invoke<OrchestrationQueue[]>('queues.create', draft),
   updateQueue: (id: string, draft: QueueDraft) => invoke<OrchestrationQueue[]>('queues.update', { id, ...draft }),
   /** Onde a fila para e espera o usuário; vale também para a fila padrão. */

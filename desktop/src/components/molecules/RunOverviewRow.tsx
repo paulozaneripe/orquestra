@@ -27,8 +27,8 @@ function overviewFacts({ run, activity, tokens, elapsedMs, steps }: RunOverview,
   const runningFor = activity === 'running' ? Math.max(0, now - new Date(run.updatedAt).getTime()) : 0;
   return [
     queueName,
-    run.developerReturns > 0 ? m.runs.counters.round(run.developerReturns, run.maxDeveloperReturns) : null,
-    run.blockerReturns > 0 ? m.runs.counters.blocker(run.blockerReturns, run.maxBlockerReturns) : null,
+    run.developerReturns > 0 ? m.runs.counters.round(run.developerReturns) : null,
+    run.blockerReturns > 0 ? m.runs.counters.blocker(run.blockerReturns) : null,
     votes ? t.panelVotes(votes.approved, votes.rejected) : null,
     tokens > 0 ? t.tokens(formatTokenCount(tokens)) : null,
     formatDuration(elapsedMs + runningFor),

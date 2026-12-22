@@ -81,6 +81,7 @@ function composerPlaceholder(
   if (status === 'awaitingPlanApproval') return texts.planApproval;
   if (status === 'awaitingBlockerAnswer') return texts.blockerAnswer;
   if (status === 'awaitingStepApproval') return texts.stepApproval;
+  if (status === 'awaitingRecovery') return texts.recovery;
   if (recipient && after === 'returnToPrevious') return texts.recipientReturns(recipient.name);
   if (recipient && after === 'resolveBlocker') return texts.recipientResolves(recipient.name);
   if (recipient) return texts.recipientFollows(recipient.name);
@@ -177,10 +178,9 @@ export function ChatPage() {
     if (run) chooseRecipient(run.id, null, 'followQueue');
     chooseScope(scope);
   };
-  // Escolha automática (ligada nas Configurações): o padrão de um pedido novo, salvo outra escolha no "Para:" ou o agente
+  // Escolha automática: o padrão de um pedido novo, salvo outra escolha no "Para:" ou o agente
   // em que a execução parou (falha ou interrupção), a quem a mensagem vai como antes. Uma @menção no texto também decide.
-  const isAutoRoutingOn = useSettingsStore((s) => s.orchestration.isAutoRouting);
-  const canAutoRoute = isAutoRoutingOn && requestAgents.length > 0 && !isWaitingForUser(run);
+  const canAutoRoute = requestAgents.length > 0 && !isWaitingForUser(run);
   const isAuto = canAutoRoute && (choiceHere ? choiceHere.isAuto : !recipient);
   const chooseAuto = () => {
     if (run) chooseRecipient(run.id, null, 'followQueue');

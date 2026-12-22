@@ -1,5 +1,5 @@
 use crate::domain::locale::tr;
-use crate::domain::agent::{AgentAppearance, AgentProfile, AgentRole, DEFAULT_AGENT_MODEL, DEFAULT_AGENT_PROVIDER};
+use crate::domain::agent::{AgentAppearance, AgentPhase, AgentProfile, AgentRole, DEFAULT_AGENT_MODEL, DEFAULT_AGENT_PROVIDER};
 
 /// Agentes padrão: o Assistente (geral, fora da fila) e a fila obrigatória de orquestração, na ordem inicial.
 /// Ids e símbolos são contrato persistido: não renomear. Nome, descrição e instruções saem no idioma em uso (não são
@@ -22,6 +22,7 @@ pub fn default_agents() -> Vec<AgentProfile> {
         capabilities: vec![],
         max_models: 0,
         stage: None,
+        phase: AgentPhase::Free,
         is_built_in: true,
         is_orchestrated: role.is_orchestrated(),
     };

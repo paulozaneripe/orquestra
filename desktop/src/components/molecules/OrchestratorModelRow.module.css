@@ -1,0 +1,48 @@
+/* O mesmo campo baixo do LLM global, ao lado. */
+.input {
+  composes: compactInput from '../molecules/AgentModelFields.module.css';
+}
+
+/* Uma das coisas que o Orquestrador faz, separadas por uma linha. */
+.duty {
+  display: flex;
+  gap: 12px;
+
+  & + & {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--o-border);
+  }
+}
+
+.icon {
+  display: flex;
+  padding-top: 1px;
+  color: var(--o-text-dimmed);
+}
+
+/* Pedidos de exemplo: "Você pede" e "Quem atende", em duas colunas. */
+.examples {
+  margin-top: 10px;
+  border: 1px solid var(--o-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.exampleHead,
+.exampleRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 6px 12px;
+}
+
+.exampleHead {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--o-text-dimmed);
+  background: var(--o-surface-hover);
+}
+
+.exampleRow {
+  border-top: 1px solid var(--o-border);
+}

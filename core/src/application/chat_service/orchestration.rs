@@ -3,9 +3,13 @@
 //! reprovação devolve a implementação ao Desenvolvedor (até o limite).
 //! O Revisor é um painel: os juízes avaliam em paralelo, debatem uma rodada e a maioria decide. Um bloqueio do
 //! Desenvolvedor vai para quem a fila escolheu para resolver, que devolve a ele ou para a execução perguntando ao usuário.
+//! Com o "Quando der errado" da fila no Orquestrador, é ele quem decide quem refaz a reprovação ou resolve o bloqueio
+//! (`recovery`).
 //!
 //! A conversa fica reservada (`StreamReservation`) enquanto a execução anda, e também ao aprovar, descartar ou ajustar
 //! o plano: só um deles mexe na execução por vez, e a execução em memória é a fonte da verdade enquanto anda.
+mod recovery;
+
 use super::*;
 use crate::application::events::{MessageCreated, RunUpdated};
 use crate::application::orchestration_prompt::{orchestration_history, stage_brief, RequestLimits, Speaker, StageContext};
@@ -15,6 +19,7 @@ use crate::domain::orchestration::{
     run_not_stopped, AfterRecipient, BlockerSignal, PlanSignal, RequestScope, ResultSignal, Run, RunKind, RunStatus, StepKind,
 };
 use crate::domain::queue::{blocker_resolver, OrchestrationQueue, ResultApproval};
+use crate::domain::recovery::Trouble;
 use crate::domain::repository::{parse_planned_repositories, BranchChoice, LocalRepository, PlannedRepository, WorkCopyState};
 
 /// Recusa do escopo numa mensagem que não é um pedido novo.
@@ -193,6 +198,12 @@ impl ChatService {
                 run.adjust_step().map_err(AppError::RuleViolated)?;
                 run
             }
+            // Com um problema esperando a decisão, a mensagem orienta quem refaz (o sugerido, ou o de sempre).
+            Some(mut run) if run.status == RunStatus::AwaitingRecovery => {
+                let target = self.recovery_target_of_message(&run)?;
+                self.apply_recovery_target(&mut run, &target)?;
+                run
+            }
             Some(mut run) => {
                 // Sem o Planejador, o ajuste não teria quem refizesse o plano (e a fila seguiria como se aprovado).
                 let planner_index = run
@@ -221,6 +232,7 @@ impl ChatService {
                 // As paradas da fila valem como estão agora durante toda a execução (editar a fila vale para a próxima).
                 run.flow = queue.as_ref().map(|queue| queue.flow.clone()).unwrap_or_default();
                 run.blocker_resolver_id = queue.and(blocker_resolver(&agents)).map(|a| a.id.clone());
+                run.orchestrator = command.orchestrator.clone();
                 run
             }
         };
@@ -615,8 +627,10 @@ impl ChatService {
 
     /// Põe a execução (já gravada como em andamento) para andar com a conversa reservada. No fim grava o estado final,
     /// libera a conversa e só então avisa: quem reage ao `run.updated` já pode enviar ou aprovar. Uma execução que terminou
-    /// percorrendo a fila, pronta para publicar, começa a publicação se a fila publica sozinha.
-    fn spawn_run(&self, reservation: StreamReservation, run: Run) {
+    /// percorrendo a fila, pronta para publicar, começa a publicação se a fila publica sozinha. Quem põe para andar é o usuário
+    /// (enviando, aprovando ou decidindo): as voltas seguidas sem ele contam de novo.
+    fn spawn_run(&self, reservation: StreamReservation, mut run: Run) {
+        run.attended_by_user();
         let service = self.clone();
         tokio::spawn(async move {
             let conversation_id = reservation.conversation_id.clone();
@@ -754,7 +768,10 @@ impl ChatService {
                     run.resume_after_blocker(self.developer_index(&run));
                 }
                 Turn::Done { .. } if step == StepKind::BlockerResolution => run.wait_for_blocker_answer(),
-                Turn::Done { blocker: Some(BlockerSignal::Found), .. } => self.send_blocker_back(conversation_id, &mut run, &agent),
+                // "Quando der errado": o Orquestrador decide quem resolve ou refaz (ou a fila espera o usuário).
+                Turn::Done { blocker: Some(BlockerSignal::Found), message_id, .. } => {
+                    self.recover(conversation_id, &mut run, Trouble::Blocked, &agent, step, &message_id, cancel).await
+                }
                 Turn::Done { plan, .. } if step == StepKind::Plan => {
                     let has_readable_repositories = self.take_planned_repositories(conversation_id, &mut run, &agent).await;
                     run.wait_for_plan_approval();
@@ -763,13 +780,13 @@ impl ChatService {
                         self.approve_plan_by_queue(conversation_id, &mut run, &agent).await;
                     }
                 }
-                Turn::Done { verdict: Some(Verdict::Rejected), .. } => {
-                    run.return_to_developer(self.developer_index(&run));
+                Turn::Done { verdict: Some(Verdict::Rejected), message_id, .. } => {
+                    self.recover(conversation_id, &mut run, Trouble::Rejected, &agent, step, &message_id, cancel).await
                 }
                 // Quem vem depois do Publicador só atua com a publicação confirmada no GitLab.
                 Turn::Done { .. } if step == StepKind::Delivery => self.confirm_publication(conversation_id, &mut run, &agent).await,
-                // A fila para para o usuário aprovar o resultado (do Testador e do Revisor, só aprovado: a reprovação volta
-                // ao Desenvolvedor acima). Parar pedido enquanto ele terminava: a execução não fica esperando.
+                // A fila para para o usuário aprovar o resultado (do Testador e do Revisor, só aprovado: a reprovação é
+                // tratada acima). Parar pedido enquanto ele terminava: a execução não fica esperando.
                 Turn::Done { result, message_id, .. } if !result_approval_of(&run, &agent, step).approves_by_itself(result) => {
                     if cancel.is_cancelled() {
                         run.cancel();
@@ -794,37 +811,6 @@ impl ChatService {
         run.agent_ids.iter().position(|id| self.agents.find(id).is_some_and(|a| a.role == AgentRole::Developer))
     }
 
-    /// Bloqueio do Desenvolvedor: vai para quem resolve; sem quem resolva (ou passado o limite), a execução para bloqueada
-    /// e uma nota diz ao usuário como seguir.
-    fn send_blocker_back(&self, conversation_id: &str, run: &mut Run, developer: &AgentProfile) {
-        if run.send_blocker_back() {
-            return;
-        }
-        let note = match (run.blocker_resolver_id.is_none(), locale()) {
-            (true, Locale::PtBr) => "O Desenvolvedor encontrou um bloqueio e esta fila não tem quem resolva (o Planejador ou o agente escolhido na fila). \
-             Escolha no \"Para:\" quem resolve (qualquer agente da fila, também o Publicador) e o Desenvolvedor retoma depois; ou \
-             responda numa nova mensagem como seguir: a fila começa de novo com ela."
-                .to_string(),
-            (true, Locale::En) => "The Developer found a blocker and this queue has no one to resolve it (the Planner or the agent chosen \
-             in the queue). Choose in \"To:\" who resolves it (any agent of the queue, the Publisher included) and the Developer \
-             resumes afterwards; or reply in a new message with how to proceed: the queue starts again with it."
-                .to_string(),
-            (false, Locale::PtBr) => format!(
-                "O Desenvolvedor encontrou outro bloqueio, além do limite de {} por execução. Escolha no \"Para:\" quem resolve \
-                 (qualquer agente da fila, também o Publicador) e o Desenvolvedor retoma depois; ou responda numa nova mensagem \
-                 como seguir: a fila começa de novo com ela.",
-                run.max_blocker_returns
-            ),
-            (false, Locale::En) => format!(
-                "The Developer found another blocker, beyond the limit of {} per run. Choose in \"To:\" who resolves it (any \
-                 agent of the queue, the Publisher included) and the Developer resumes afterwards; or reply in a new message with \
-                 how to proceed: the queue starts again with it.",
-                run.max_blocker_returns
-            ),
-        };
-        self.post_note(conversation_id, Message::agent_note(&developer.id, &run.id, StepKind::Implementation, note, None));
-    }
-
     /// O Planejador ainda vai atuar nesta passagem (os agentes antes dele não abrem as cópias: o plano pode trocar os
     /// repositórios).
     fn planner_ahead(&self, run: &Run) -> bool {
@@ -843,6 +829,14 @@ impl ChatService {
         let Some(plan) = plan else { return true };
         match parse_planned_repositories(&plan.content) {
             None => true,
+            // Um plano novo depois do trabalho começado (a fila voltou ao Planejador): as cópias abertas ficam como estão,
+            // com o trabalho feito; só se acrescenta o que falta.
+            Some(Ok(planned)) if run.repositories.iter().any(|repository| repository.copy_state != WorkCopyState::Pending) => {
+                let is_new = |planned: &PlannedRepository| !run.repositories.iter().any(|current| current.project == planned.project);
+                let missing: Vec<_> = planned.into_iter().filter(is_new).collect();
+                run.repositories.extend(repositories.plan_repositories(missing).await);
+                true
+            }
             Some(Ok(planned)) => {
                 run.repositories = repositories.plan_repositories(planned).await;
                 true
@@ -1127,7 +1121,6 @@ impl ChatService {
         let (mut workspace, local_projects) = self.workspace_for(run, step).await;
         // O teste visual no Chrome vale para o modelo desta resposta (o Testador com Claude), não para os demais.
         workspace.uses_browser = agent.role.capabilities(std::slice::from_ref(model)).contains(&AgentCapability::VisualBrowserTesting);
-        let blocker_resolver = run.blocker_resolver_id.as_deref().and_then(|id| self.agents.find(id)).map(|resolver| resolver.name);
         let integrations = self.tools.connected_integrations();
         let brief = stage_brief(&StageContext {
             queue_name: &queue_name,
@@ -1135,8 +1128,6 @@ impl ChatService {
             position,
             step,
             developer_returns: run.developer_returns,
-            max_developer_returns: run.max_developer_returns,
-            blocker_resolver: blocker_resolver.as_deref(),
             judge_count,
             repositories: &run.repositories,
             local_projects: &local_projects,
@@ -1144,7 +1135,7 @@ impl ChatService {
             uses_browser: workspace.uses_browser,
             plan_approval: flow.plan_approval,
             result_approval: result_approval_of(run, agent, step),
-            resolver_chosen_by_user: run.chosen_resolver_id.as_deref() == Some(agent.id.as_str()),
+            resolver_chosen_by_user: run.chosen_resolver_id.as_deref() == Some(agent.id.as_str()) && !run.orchestrator_chose_resolver,
             integrations: &integrations,
             limits: RequestLimits { is_scoped: run.scope.is_some(), is_read_only: run.read_only },
         });
