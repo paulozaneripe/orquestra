@@ -1,5 +1,5 @@
 //! Escolha automática de quem atende um pedido numa fila: o LLM do Orquestrador lê o pedido e escolhe uma das opções do
-//! "Para:" (a fila inteira, só um agente, até um agente ou continuar a execução parada com um agente dela), e se o pedido é
+//! destinos (a fila inteira, só um agente, até um agente, de um agente em diante ou continuar a execução parada com um agente dela), e se o pedido é
 //! só de consulta. A escolha é validada aqui contra as opções reais; ela nunca dá mais permissão do que o menu daria.
 use serde::{Deserialize, Serialize};
 
@@ -17,11 +17,13 @@ pub enum RouteKind {
     OnlyAgent,
     /// Pedido novo da fila do início até um agente (`RequestReach::UpToAgent`).
     UpToAgent,
+    /// Pedido novo de um agente em diante (`RequestReach::FromAgent`).
+    FromAgent,
     /// A mensagem continua a execução parada com um agente dela (`AfterRecipient`).
     Resume,
 }
 
-/// Uma das opções do "Para:", como o envio a recebe.
+/// Um destino da mensagem, como o envio o recebe.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteChoice {
@@ -73,34 +75,37 @@ pub struct RouteNote {
     pub reason: String,
 }
 
-/// O que o "Para:" oferece agora: os agentes de um pedido novo (vazio se a fila espera uma decisão) e com quem a execução
-/// parada pode continuar, em quais modos.
+/// Para onde a mensagem pode ir agora: os agentes de um pedido novo (vazio se a fila espera uma decisão) e com quem a
+/// execução parada pode continuar, em quais modos.
 #[derive(Debug, Clone, Default)]
 pub struct RouteOptions {
     pub request_agent_ids: Vec<String>,
     pub resume: Vec<(String, Vec<AfterRecipient>)>,
+    /// O agente que o usuário chamou com @: é ele quem atende; a escolha decide só o que vem depois dele.
+    pub mentioned_agent_id: Option<String>,
 }
 
 impl RouteOptions {
     /// A escolha cabe no menu: agente conhecido, modo oferecido e só consulta só num pedido novo.
     pub fn validate(&self, choice: &RouteChoice) -> Result<(), String> {
         let agent = choice.agent_id.as_deref();
+        let keeps_mention = self.mentioned_agent_id.as_deref().is_none_or(|id| agent == Some(id) && choice.kind != RouteKind::UpToAgent);
         let is_request_agent = |id: &str| self.request_agent_ids.iter().any(|known| known == id);
         let valid = match choice.kind {
             RouteKind::WholeQueue => !self.request_agent_ids.is_empty() && agent.is_none(),
-            RouteKind::OnlyAgent | RouteKind::UpToAgent => agent.is_some_and(is_request_agent),
+            RouteKind::OnlyAgent | RouteKind::UpToAgent | RouteKind::FromAgent => agent.is_some_and(is_request_agent),
             RouteKind::Resume => {
                 let after = choice.after.unwrap_or_default();
                 !choice.read_only
                     && agent.is_some_and(|id| self.resume.iter().any(|(known, modes)| known == id && modes.contains(&after)))
             }
         };
-        if valid {
+        if valid && keeps_mention {
             return Ok(());
         }
         Err(match locale() {
-            Locale::PtBr => format!("A escolha automática não cabe nas opções do \"Para:\" ({choice:?})."),
-            Locale::En => format!("The automatic choice doesn't fit the \"To:\" options ({choice:?})."),
+            Locale::PtBr => format!("A escolha automática não cabe nas opções da fila ({choice:?})."),
+            Locale::En => format!("The automatic choice doesn't fit the queue's options ({choice:?})."),
         })
     }
 }
@@ -177,6 +182,23 @@ mod tests {
         RouteOptions {
             request_agent_ids: vec!["planner".into(), "developer".into(), "tester".into()],
             resume: vec![("reviewer".into(), vec![AfterRecipient::FollowQueue, AfterRecipient::ReturnToPrevious])],
+            mentioned_agent_id: None,
+        }
+    }
+
+    #[test]
+    fn an_agent_called_with_a_mention_is_never_replaced() {
+        let mentioned = |id: &str| RouteOptions { mentioned_agent_id: Some(id.into()), ..options() };
+        for kept in ["onlyAgent", "fromAgent"] {
+            assert!(parse_decision(&format!("{{\"kind\":\"{kept}\",\"agentId\":\"tester\"}}"), &mentioned("tester")).is_ok(), "{kept}");
+        }
+        assert!(parse_decision("{\"kind\":\"resume\",\"agentId\":\"reviewer\"}", &mentioned("reviewer")).is_ok());
+        for refused in [
+            "{\"kind\":\"wholeQueue\"}",
+            "{\"kind\":\"onlyAgent\",\"agentId\":\"developer\"}",
+            "{\"kind\":\"upToAgent\",\"agentId\":\"tester\"}",
+        ] {
+            assert!(parse_decision(refused, &mentioned("tester")).is_err(), "{refused}");
         }
     }
 

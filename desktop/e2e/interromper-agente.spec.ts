@@ -30,12 +30,12 @@ test('"Enviar agora" manda a mensagem ao agente interrompido, sem voltar ao iní
   await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
 });
 
-test('parar pelo botão deixa o "Para:" no agente interrompido', async ({ orquestra: { page } }) => {
+test('parar pelo botão deixa a próxima mensagem com o agente interrompido', async ({ orquestra: { page } }) => {
   test.setTimeout(120_000);
   await developerWorking(page);
   await page.getByTestId('stop-button').click();
   await expect(page.getByTestId('stop-button')).toHaveCount(0);
-  await expect(page.getByTestId('message-target')).toContainText('Desenvolvedor');
+  await expect(page.getByTestId('composer-input')).toHaveAttribute('placeholder', /^Escreva para Desenvolvedor/);
 
   const repliesBefore = await agentReplies(page).count();
   await sendMessage(page, 'Continue de onde parou');
@@ -53,4 +53,13 @@ test('"Enviar agora como novo pedido" interrompe e recomeça a fila do início',
   await expect(page.getByTestId('queued-messages')).toHaveCount(0);
   await expect(agentReplies(page).nth(repliesBefore)).toContainText('Planejador');
   await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingPlanApproval');
+});
+
+test('com um agente interrompido, "@" chama outro e a fila volta a onde estava', async ({ orquestra: { page } }) => {
+  test.setTimeout(120_000);
+  await developerWorking(page);
+  await page.getByTestId('stop-button').click();
+  await expect(page.getByTestId('stop-button')).toHaveCount(0);
+  await sendMessage(page, '@Planejador detalhe o plano');
+  await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: Planejador · e volta');
 });

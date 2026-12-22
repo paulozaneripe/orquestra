@@ -12,7 +12,7 @@ interface MentionSuggestionsProps {
   onPick: (agent: AgentProfile) => void;
 }
 
-/** A lista do `@` no compositor: os agentes do pedido; setas escolhem e Enter, Tab ou o clique mencionam. */
+/** A lista do `@` no compositor: os agentes que podem atender; setas escolhem e Enter, Tab ou o clique mencionam. */
 export function MentionSuggestions({ agents, highlighted, onHighlight, onPick }: MentionSuggestionsProps) {
   const m = useMessages().chat.composer;
   return (

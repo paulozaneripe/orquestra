@@ -15,50 +15,53 @@ test.beforeEach(async ({ orquestra: { page } }) => {
   await skipSetup(page);
 });
 
-test('"Para:" num pedido novo: só o Testador (com o Planejador antes) e depois até o Desenvolvedor, sem publicar', async ({
-  orquestra: { page },
-}) => {
+/** A linha da escolha na última mensagem do usuário. */
+const lastRouting = (page: Page) => page.getByTestId('message-routing').last();
+
+test('"@" garante quem atende e o texto decide o que vem depois: só ele ou dele em diante', async ({ orquestra: { page } }) => {
   test.setTimeout(180_000);
   await page.getByTestId('queue-default').click();
-  const chip = page.getByTestId('message-target');
-  await expect(chip).toHaveText('Para: Automático');
+  await expect(page.getByTestId('message-target')).toHaveCount(0);
 
-  // Só o Testador: a conversa ainda não tem onde trabalhar, então o Planejador vai antes; ninguém mais atua.
-  await chip.click();
-  await page.getByTestId('request-scope-tester').click();
-  await expect(page.getByTestId('request-scope-reach-onlyAgent')).toContainText('Só ele');
-  await page.getByTestId('request-scope-reach-onlyAgent').click();
-  await expect(chip).toHaveText('Para: Testador · só ele');
-  await sendMessage(page, 'Rode os testes da validação de CPF');
+  // O texto não diz o que vem depois: só o Testador (o Planejador vai antes, porque ainda não há onde trabalhar).
+  await sendMessage(page, '@Testador confira a validação de CPF');
+  await expect(lastRouting(page)).toHaveText('Escolha automática: Testador · só ele');
+  await expect(page.getByTestId('user-message').locator('[data-mention="tester"]')).toHaveText('@Testador');
   await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 90_000 });
-  await expect(repliesOf(page, 'Planejador')).toHaveCount(1);
   await expect(repliesOf(page, 'Testador')).toHaveCount(1);
   await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
   await expect(repliesOf(page, 'Revisor')).toHaveCount(0);
-  // Depois do envio, o próximo pedido volta ao Automático.
-  await expect(chip).toHaveText('Para: Automático');
+  // A coluna mostra a fila inteira: quem não atua neste pedido fica de fora.
+  for (const agentId of ['developer', 'reviewer', 'publisher'])
+    await expect(page.getByTestId(`queue-rail-agent-${agentId}`)).toHaveAttribute('data-state', 'outside');
+  await expect(page.getByTestId('queue-rail-agent-tester')).toHaveAttribute('data-state', 'succeeded');
 
-  // Até o Desenvolvedor: a fila anda do início até ele e para, sem o Testador nem o Revisor.
-  await chip.click();
-  await page.getByTestId('request-scope-developer').click();
-  await page.getByTestId('request-scope-reach-upToAgent').click();
-  await expect(chip).toHaveText('Para: Desenvolvedor · até ele');
-  await sendMessage(page, 'Crie a função validaCpf');
-  await expect(queueRail(page)).toHaveAttribute('data-status', 'completed', { timeout: 90_000 });
-  await expect(repliesOf(page, 'Planejador')).toHaveCount(2);
-  await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(1);
-  await expect(repliesOf(page, 'Testador')).toHaveCount(1);
+  // O texto pede para seguir: o Desenvolvedor e os seguintes, sem publicar.
+  await sendMessage(page, '@Desenvolvedor corrija a validação e siga a fila');
+  await expect(lastRouting(page)).toHaveText('Escolha automática: Desenvolvedor · segue a fila');
+  await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(1, { timeout: 90_000 });
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 90_000 });
+  await expect(repliesOf(page, 'Testador')).toHaveCount(2);
+  await expect(repliesOf(page, 'Revisor').first()).toBeVisible();
   await expect(repliesOf(page, 'Publicador')).toHaveCount(0);
 });
 
-test('"@" sugere os agentes do pedido: escolher um põe o nome no texto e manda o pedido só para ele', async ({ orquestra: { page } }) => {
-  test.setTimeout(180_000);
+test('Se a escolha falha, o agente chamado com "@" atende mesmo assim', async ({ orquestra: { page } }) => {
+  test.setTimeout(120_000);
+  await page.getByTestId('queue-default').click();
+  await sendMessage(page, '@Planejador falhe a escolha');
+  await expect(lastRouting(page)).toHaveText('Escolha automática: Planejador · só ele');
+  await expect(repliesOf(page, 'Planejador')).toHaveCount(1, { timeout: 90_000 });
+  await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
+});
+
+test('"@" sugere os agentes que podem atender: escolher um põe o nome no texto', async ({ orquestra: { page } }) => {
   await page.getByTestId('queue-default').click();
   const input = page.getByTestId('composer-input');
-  await input.fill('@Re');
   const mentions = page.getByTestId('agent-mentions');
+  await input.fill('@Re');
   await expect(mentions).toContainText('Revisor');
-  // O Publicador não atende pedidos: fica fora da lista.
+  // Sem nada publicado nem pronto para publicar, o Publicador não atende: fica fora da lista.
   await input.fill('@P');
   await expect(mentions).toContainText('Planejador');
   await expect(mentions).not.toContainText('Publicador');
@@ -69,39 +72,24 @@ test('"@" sugere os agentes do pedido: escolher um põe o nome no texto e manda 
   await expect(mentions).toContainText('Testador');
   await page.keyboard.press('Enter');
   await expect(input).toHaveValue('Por favor, @Testador ');
-  await expect(page.getByTestId('message-target')).toHaveText('Para: Testador · só ele');
-  await input.pressSequentially('rode os testes');
-  await page.keyboard.press('Enter');
-  await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 90_000 });
-  await expect(repliesOf(page, 'Testador')).toHaveCount(1);
-  await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
-});
+  // O nome fica na cor de link no campo, na mesma posição do texto digitado; um nome que não é de agente, não.
+  const mirror = page.getByTestId('composer-mentions');
+  await expect(mirror).toHaveText('Por favor, @Testador ');
+  await expect(mirror.locator('[data-mention="tester"]')).toHaveText('@Testador');
+  await input.fill('@Ninguém faça isso');
+  await expect(mirror).toHaveCount(0);
 
-test('Um só "Para:" com a execução parada: continuar com um agente dela ou um pedido novo só para uma parte da fila', async ({
-  orquestra: { page },
-}) => {
-  test.setTimeout(180_000);
-  await page.getByTestId('queue-default').click();
-  await sendMessage(page, 'Crie a função validaCpf');
-  await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 90_000 });
-  const reviews = await repliesOf(page, 'Revisor').count();
-  const target = page.getByTestId('message-target');
-  await expect(target).toHaveCount(1);
-  await expect(target).toHaveText('Para: Automático');
-
-  // Continuar com o Revisor da execução parada; depois, trocar para um pedido novo só do Testador.
-  await target.click();
-  await page.getByTestId('resume-recipient-reviewer').click();
-  await expect(target).toHaveText(/^Para: Revisor · /);
-  await page.getByTestId('request-scope-tester').click();
-  await page.getByTestId('request-scope-reach-onlyAgent').click();
-  await expect(target).toHaveText('Para: Testador · só ele');
-  await sendMessage(page, 'Rode os testes de novo');
-  await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 90_000 });
-  await expect(repliesOf(page, 'Testador')).toHaveCount(2);
-  await expect(repliesOf(page, 'Revisor')).toHaveCount(reviews);
-  // A coluna mostra a fila inteira: quem não atua neste pedido (nem na publicação, que ele não tem) fica de fora.
-  for (const agentId of ['developer', 'reviewer', 'publisher'])
-    await expect(page.getByTestId(`queue-rail-agent-${agentId}`)).toHaveAttribute('data-state', 'outside');
-  await expect(page.getByTestId('queue-rail-agent-tester')).toHaveAttribute('data-state', 'succeeded');
+  // Com o campo rolando, o texto desenhado ocupa a mesma altura do campo: as linhas quebram nos mesmos lugares.
+  await input.fill(`@Testador ${'confira as palavrascompridas da validação de CPF; '.repeat(40)}\nfim\n`);
+  const heights = await input.evaluate((field: HTMLTextAreaElement) => {
+    const drawn = document.querySelector('[data-testid="composer-mentions"]') as HTMLElement;
+    return {
+      typed: field.scrollHeight,
+      drawn: drawn.offsetHeight,
+      offset: [field.scrollTop - field.clientTop, new DOMMatrix(getComputedStyle(drawn).transform).m42],
+    };
+  });
+  // A última linha vazia só existe no campo.
+  expect(Math.abs(heights.typed - heights.drawn)).toBeLessThanOrEqual(26);
+  expect(heights.offset[1]).toBeCloseTo(-heights.offset[0], 0);
 });

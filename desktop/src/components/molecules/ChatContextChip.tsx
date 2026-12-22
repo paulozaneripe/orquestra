@@ -14,7 +14,7 @@ export function ChatContextChip() {
     <Tooltip label={tooltip} openDelay={300} withArrow>
       <Badge
         variant="light"
-        color="gray"
+        color={queue ? 'blue' : 'gray'}
         radius="xl"
         size="lg"
         tt="none"

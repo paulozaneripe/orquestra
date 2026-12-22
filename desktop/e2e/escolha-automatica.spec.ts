@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test';
 
-import { expect, invokeCore, sendAsIs, skipSetup, test, useDemoForAgents } from './app';
+import { expect, invokeCore, sendMessage, skipSetup, test, useDemoForAgents } from './app';
 
-// O Eco faz o papel do LLM do Orquestrador: escolhe pelas palavras do pedido (testes → Testador, analise → Planejador só
+// O Eco faz o papel do LLM do Orquestrador: escolhe pelas palavras do pedido ("rode os testes" → Testador, analise → Planejador só
 // de consulta, "quem deve revisar" → pergunta, "falhe a escolha" → resposta fora do formato, o resto → fila inteira).
 
 const repliesOf = (page: Page, name: string) => page.getByTestId('message-agent').filter({ hasText: name });
@@ -18,23 +18,20 @@ test.beforeEach(async ({ orquestra: { page } }) => {
 
 test('Automático: o pedido vai a quem a escolha indicar, com a linha da escolha abaixo da mensagem', async ({ orquestra: { page } }) => {
   test.setTimeout(180_000);
-  const chip = page.getByTestId('message-target');
-  await expect(chip).toHaveText('Para: Automático');
+  await expect(page.getByTestId('composer-input')).toHaveAttribute('placeholder', /chame um agente com @/);
   // A conversa vazia oferece, abaixo do campo, outros jeitos de começar (a fila Padrão já está escolhida).
   await expect(page.getByTestId('start-describeQueue')).toBeVisible();
   await expect(page.getByTestId('start-freeChat')).toBeVisible();
   await expect(page.getByTestId('start-softwareDevelopment')).toHaveCount(0);
 
-  await sendAsIs(page, 'Rode os testes da validação de CPF');
+  await sendMessage(page, 'Rode os testes da validação de CPF');
   await expect(page.getByTestId('message-routing').first()).toHaveText('Escolha automática: Testador · só ele');
   await expect(page.getByTestId('queue-rail')).toHaveAttribute('data-status', 'approved', { timeout: 90_000 });
   await expect(repliesOf(page, 'Testador')).toHaveCount(1);
   await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
-  // Depois do envio, o "Para:" volta ao Automático.
-  await expect(chip).toHaveText('Para: Automático');
 
   // Pedido só de análise: o Planejador, sem alterar arquivos.
-  await sendAsIs(page, 'Analise a arquitetura do cadastro, sem implementar');
+  await sendMessage(page, 'Analise a arquitetura do cadastro, sem implementar');
   await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: Planejador · só ele · sem alterar arquivos');
   await expect(repliesOf(page, 'Planejador')).toHaveCount(2, { timeout: 90_000 });
   await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
@@ -44,7 +41,7 @@ test('Pedido ambíguo: a pergunta aparece antes de qualquer agente e a resposta 
   orquestra: { page },
 }) => {
   test.setTimeout(180_000);
-  await sendAsIs(page, 'Quem deve revisar a validação de CPF?');
+  await sendMessage(page, 'Quem deve revisar a validação de CPF?');
   await expect(routingStrip(page)).toHaveAttribute('data-phase', 'clarify');
   await expect(routingStrip(page)).toContainText('Quem deve revisar?');
   // Nada começou: nenhuma mensagem foi enviada.
@@ -56,30 +53,28 @@ test('Pedido ambíguo: a pergunta aparece antes de qualquer agente e a resposta 
   await expect(repliesOf(page, 'Testador')).toHaveCount(1, { timeout: 90_000 });
 });
 
-test('Escolha que falha: tentar de novo, escolher à mão (o texto volta ao campo) ou cancelar', async ({ orquestra: { page } }) => {
+test('Escolha que falha: tentar de novo, cancelar (o texto volta ao campo) ou mandar para a fila inteira', async ({
+  orquestra: { page },
+}) => {
   const input = page.getByTestId('composer-input');
-  await sendAsIs(page, 'Falhe a escolha, por favor');
+  await sendMessage(page, 'Falhe a escolha, por favor');
   await expect(routingStrip(page)).toHaveAttribute('data-phase', 'failed');
   await expect(input).toHaveValue('');
 
   await page.getByTestId('auto-routing-retry').click();
   await expect(routingStrip(page)).toHaveAttribute('data-phase', 'failed');
 
-  await page.getByTestId('auto-routing-choose').click();
+  await page.getByTestId('auto-routing-cancel').click();
   await expect(routingStrip(page)).toHaveCount(0);
   await expect(input).toHaveValue('Falhe a escolha, por favor');
-  await expect(page.getByTestId('request-scope-whole')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('message-target')).toHaveText('Para: Fila inteira');
-
-  // De volta ao Automático, cancelar devolve o texto sem enviar nada.
-  await page.getByTestId('message-target').click();
-  await page.getByTestId('message-target-auto').click();
-  await page.getByTestId('send-button').click();
-  await expect(routingStrip(page)).toHaveAttribute('data-phase', 'failed');
-  await page.getByTestId('auto-routing-cancel').click();
-  await expect(input).toHaveValue('Falhe a escolha, por favor');
   await expect(page.getByTestId('user-message')).toHaveCount(0);
+
+  // A fila inteira, sem perguntar de novo: a escolha foi à mão, então não há linha de escolha automática.
+  await page.getByTestId('send-button').click();
+  await page.getByTestId('auto-routing-whole').click();
+  await expect(page.getByTestId('user-message')).toHaveCount(1);
+  await expect(repliesOf(page, 'Planejador')).toHaveCount(1, { timeout: 90_000 });
+  await expect(page.getByTestId('message-routing')).toHaveCount(0);
 });
 
 test('No modo "Perguntar sempre", o pedido que altera arquivos espera o Começar', async ({ orquestra: { page } }) => {
@@ -97,7 +92,7 @@ test('No modo "Perguntar sempre", o pedido que altera arquivos espera o Começar
   await page.getByTestId('permission-mode').click();
   await page.getByTestId('permission-mode-ask').click();
 
-  await sendAsIs(page, 'Crie a função validaCpf');
+  await sendMessage(page, 'Crie a função validaCpf');
   await expect(routingStrip(page)).toHaveAttribute('data-phase', 'confirm');
   await expect(routingStrip(page)).toContainText('Escolha automática: Fila inteira');
   await expect(page.getByTestId('user-message')).toHaveCount(0);

@@ -31,7 +31,7 @@ export const settings: typeof Source = {
     orchestrator: 'Orchestrator',
     seeExamples: 'See examples',
     autoRouting: 'Picks who handles each request',
-    autoRoutingDescription: 'Want to choose yourself? Use "To:" or @Agent. It applies only to that request.',
+    autoRoutingDescription: 'Want to choose yourself? Call them with @Agent. It applies only to that request.',
     recovery: 'Handles it when something goes wrong',
     recoveryDescription:
       'If an agent rejects or gets stuck, it picks who redoes the work. Prefer to decide yourself? Change it in the queue\'s "When something goes wrong" tab.',

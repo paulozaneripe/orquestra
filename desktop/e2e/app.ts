@@ -56,23 +56,8 @@ export async function useDemoForAgents(page: Page): Promise<void> {
   await skipSetup(page);
 }
 
-/**
- * Escreve no campo de mensagem e envia. Num pedido novo de fila, o "Para:" em Automático vai antes para a fila inteira; com a
- * resposta em andamento, a mensagem só entra na fila de mensagens e o "Para:" fica como está.
- */
+/** Escreve no campo de mensagem e envia. Num pedido novo de fila, o Eco escolhe quem atende (a fila inteira, salvo as palavras dele). */
 export async function sendMessage(page: Page, text: string): Promise<void> {
-  await page.getByTestId('composer-input').fill(text);
-  const target = page.getByTestId('message-target');
-  const isAnswering = (await page.getByTestId('stop-button').count()) > 0;
-  if (!isAnswering && (await target.count()) > 0 && /Automático|Automatic/.test((await target.textContent()) ?? '')) {
-    await target.click();
-    await page.getByTestId('request-scope-whole').click();
-  }
-  await page.getByTestId('send-button').click();
-}
-
-/** Escreve no campo de mensagem e envia para quem o "Para:" já mostra (ex.: Automático). */
-export async function sendAsIs(page: Page, text: string): Promise<void> {
   await page.getByTestId('composer-input').fill(text);
   await page.getByTestId('send-button').click();
 }

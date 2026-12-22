@@ -153,31 +153,16 @@ export const runs = {
     baseDescription: 'Base, se a branch for nova',
   },
 
-  resumeRecipient: {
-    /** Como a execução segue depois do agente escolhido, no menu e na etiqueta. */
-    after: {
-      followQueue: { label: 'Seguir a fila', description: 'Os agentes seguintes atuam depois dele.', badge: 'segue a fila' },
-      returnToPrevious: {
-        label: 'Voltar a onde a fila estava',
-        description: 'Só ele atua; quem já atuou não atua de novo.',
-        badge: 'e volta',
-      },
-      resolveBlocker: {
-        label: 'Resolver o bloqueio',
-        description: 'Ele atua com a sua mensagem; depois o Desenvolvedor retoma a implementação.',
-        badge: 'resolve o bloqueio',
-      },
-    },
-    ariaLabel: 'Para quem vai a mensagem',
-    to: (name: string, badge: string) => `Para: ${name} · ${badge}`,
-    resumesAt: 'A fila retoma no agente escolhido',
-    afterAgent: (name: string) => `Depois de ${name}`,
+  routeTarget: {
+    wholeQueue: 'Fila inteira',
+    /** Pedido novo para uma parte da fila. */
+    reach: { onlyAgent: 'só ele', upToAgent: 'até ele', fromAgent: 'segue a fila' },
+    /** A execução parada, depois do agente. */
+    after: { followQueue: 'segue a fila', returnToPrevious: 'e volta', resolveBlocker: 'resolve o bloqueio' },
   },
 
   /** Escolha automática: o LLM do Orquestrador decide quem atende cada pedido. */
   autoRouting: {
-    automatic: 'Automático',
-    automaticDescription: 'O LLM do Orquestrador lê o pedido e escolhe quem atende.',
     withoutChangingFiles: 'sem alterar arquivos',
     identifying: 'Identificando quem deve atender…',
     chosen: (label: string) => `Escolha automática: ${label}`,
@@ -186,32 +171,8 @@ export const runs = {
     confirmDescription: 'Este pedido altera arquivos. Começar?',
     start: 'Começar',
     failedTitle: 'A escolha automática não deu certo',
-    chooseAgent: 'Escolher agente',
     retry: 'Tentar de novo',
     cancel: 'Cancelar',
-  },
-
-  /** Quem atende um pedido novo: a fila inteira ou uma parte dela (só um agente ou do início até ele). */
-  requestScope: {
-    newRequest: 'Pedido novo',
-    wholeQueue: 'Fila inteira',
-    wholeQueueDescription: 'Todos os agentes do pedido, do início ao fim.',
-    to: (label: string) => `Para: ${label}`,
-    toAgent: (name: string, badge: string) => `Para: ${name} · ${badge}`,
-    chooseAgent: 'Ou só uma parte da fila',
-    reachOf: (name: string) => `Com ${name}`,
-    reach: {
-      onlyAgent: {
-        label: 'Só ele',
-        description: 'Só ele atua (com o Planejador antes, se a conversa ainda não tem onde trabalhar). Sem commit nem publicação.',
-        badge: 'só ele',
-      },
-      upToAgent: {
-        label: 'Até ele',
-        description: 'A fila anda do início até ele e para. Sem commit nem publicação.',
-        badge: 'até ele',
-      },
-    },
   },
 
   queueFlow: {
@@ -308,8 +269,8 @@ export const runs = {
     suggests: (name: string) => `O Orquestrador sugere: ${name}`,
     noSuggestion: 'O Orquestrador não sugeriu ninguém',
     followSuggestion: (name: string) => `Seguir a sugestão (${name})`,
-    chooseAnother: 'Escolher outro agente',
     chooseAgent: 'Escolher quem refaz',
+    chooseAnother: 'Escolher outro agente',
     end: 'Encerrar',
     hint: (name: string) => `Ou escreva abaixo para orientar ${name}.`,
   },

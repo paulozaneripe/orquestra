@@ -30,7 +30,7 @@ export const settings = {
     orchestrator: 'Orquestrador',
     seeExamples: 'Ver exemplos',
     autoRouting: 'Escolhe quem atende cada pedido',
-    autoRoutingDescription: 'Quer escolher você? Use o "Para:" ou @Agente. Vale só para aquele pedido.',
+    autoRoutingDescription: 'Quer escolher você? Chame com @Agente. Vale só para aquele pedido.',
     recovery: 'Resolve quando algo dá errado',
     recoveryDescription:
       'Se um agente reprova ou trava, ele escolhe quem refaz. Prefere decidir você? Mude na aba "Quando der errado" da fila.',

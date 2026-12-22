@@ -6,7 +6,7 @@ import { markQueuedSendFailed, takeQueuedMessage, useQueuedMessages, type Queued
 interface QueuedMessageSenderOptions {
   conversationId: string | null;
   hold: QueuedMessagesHold | null;
-  /** Envia como o campo de mensagem envia (com o "Para:" da hora); `false` quando o núcleo recusa. */
+  /** Envia como o campo de mensagem envia (para quem a fila aponta na hora); `false` quando o núcleo recusa. */
   send: (message: QueuedMessage) => Promise<boolean>;
   /** Interrompe a resposta em andamento (o mesmo do botão de parar). */
   cancel: () => Promise<void>;

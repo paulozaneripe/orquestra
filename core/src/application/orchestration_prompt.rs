@@ -627,7 +627,7 @@ fn blocker_rule() -> String {
 }
 
 /// Quem resolve: segue sozinho quando dá; senão pergunta ao usuário e a execução espera a resposta.
-/// Resolução pedida pelo usuário, que escolheu o agente no "Para:" com o pedido parado num bloqueio: ele age no que a mensagem
+/// Resolução pedida pelo usuário, que chamou o agente com @ com o pedido parado num bloqueio: ele age no que a mensagem
 /// pede (não só decide) e devolve ao Desenvolvedor.
 fn chosen_blocker_resolution_task() -> String {
     let BlockerMarker { prefix, resolved, ask, .. } = blocker_marker();

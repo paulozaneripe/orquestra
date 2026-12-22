@@ -10,12 +10,12 @@ export const chat: typeof Source = {
     disclaimer: 'Agents can make mistakes. Review important actions before approving.',
     actionFailed: 'Could not complete',
     placeholder: {
+      queue: 'Ask the queue for something or call an agent with @',
       planApproval: 'Write an adjustment to the plan (or approve above)',
       blockerAnswer: 'Answer the blocker (or end it above)',
       stepApproval: 'Write an adjustment (or approve above)',
       recovery: 'Guide whoever redoes it (or decide above)',
       recipientReturns: (name: string) => `Write to ${name}: only they act, then the queue goes back to where it was`,
-      recipientResolves: (name: string) => `Tell ${name} what clears the blocker: then the Developer resumes`,
       recipientFollows: (name: string) => `Write to ${name}: the queue continues from them onward, with the context so far`,
     },
   },
@@ -59,7 +59,7 @@ export const chat: typeof Source = {
     title: 'Where do we start?',
     queueSequence: (queueName: string, sequence: string) => `${queueName} queue: ${sequence}`,
     queueFlow: (planApprovalSentence: string) =>
-      `The request goes through each agent, in order. ${planApprovalSentence}; rejections from the Tester or the Reviewer send the work back to the Developer.`,
+      `The Orchestrator picks who handles each request. ${planApprovalSentence}; if an agent rejects or gets stuck, the Orchestrator suggests who sorts it out.`,
     freeChat: 'Free chat: the Assistant answers directly, without orchestration.',
     start: {
       softwareDevelopment: { title: 'Software development', description: 'Default team: plans, implements, tests, reviews and publishes.' },

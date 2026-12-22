@@ -1,5 +1,5 @@
 import { Button, Group, Loader, Stack, Text } from '@mantine/core';
-import { IconAlertTriangle, IconHelpCircle, IconPlayerPlay, IconRefresh, IconRoute, IconX } from '@tabler/icons-react';
+import { IconAlertTriangle, IconHelpCircle, IconListNumbers, IconPlayerPlay, IconRefresh, IconRoute, IconX } from '@tabler/icons-react';
 
 import { routeChoiceLabel } from '../../config/routing';
 import type { AgentProfile, RouteOption } from '../../core/types';
@@ -14,12 +14,12 @@ interface AutoRoutingStripProps {
   onRetry: () => void;
   onChoose: (option: RouteOption) => void;
   onConfirm: () => void;
-  /** Depois do erro: o texto volta ao campo e o "Para:" abre para escolher à mão. */
-  onChooseManually: () => void;
+  /** Depois do erro: o pedido vai pela fila inteira, sem perguntar de novo. */
+  onSendToWholeQueue: () => void;
 }
 
 /** Faixa acima do campo enquanto a escolha automática decide, pergunta, espera o Começar ou falhou: nada começou ainda. */
-export function AutoRoutingStrip({ flow, agents, onCancel, onRetry, onChoose, onConfirm, onChooseManually }: AutoRoutingStripProps) {
+export function AutoRoutingStrip({ flow, agents, onCancel, onRetry, onChoose, onConfirm, onSendToWholeQueue }: AutoRoutingStripProps) {
   const m = useMessages().runs;
   const t = m.autoRouting;
   const cancelButton = (
@@ -100,8 +100,14 @@ export function AutoRoutingStrip({ flow, agents, onCancel, onRetry, onChoose, on
         </Text>
       </Group>
       <Group gap={6}>
-        <Button size="compact-sm" variant="light" onClick={onChooseManually} data-testid="auto-routing-choose">
-          {t.chooseAgent}
+        <Button
+          size="compact-sm"
+          variant="light"
+          leftSection={<IconListNumbers size={14} />}
+          onClick={onSendToWholeQueue}
+          data-testid="auto-routing-whole"
+        >
+          {m.routeTarget.wholeQueue}
         </Button>
         <Button
           size="compact-sm"

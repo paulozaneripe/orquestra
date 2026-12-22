@@ -4,7 +4,7 @@ import { persist } from 'zustand/middleware';
 import { DEFAULT_EFFORT, DEFAULT_PERMISSION_MODE, FREE_CHAT_DEFAULT_EFFORT } from '../config/chatSettings';
 import { DEFAULT_RUN_OVERVIEW_PAGE_SIZE, type RunOverviewPageSize } from '../config/orchestration';
 import { clampSidebarWidth, SIDEBAR_WIDTH } from '../config/layout';
-import type { AfterRecipient, ConversationSummary, Effort, ModelInfo, ModelRef, PermissionMode, ProviderInfo } from '../core/types';
+import type { ConversationSummary, Effort, ModelInfo, ModelRef, PermissionMode, ProviderInfo } from '../core/types';
 import { DEFAULT_THEME_ID } from '../theme/themes';
 
 const STORAGE_KEY = 'orquestra.settings';
@@ -25,12 +25,6 @@ export const DEFAULT_ORCHESTRATION_SETTINGS: OrchestrationSettings = {
   routerEffort: 'low',
 };
 
-/** Agente escolhido no "Para:" de uma conversa de fila e como a execução segue depois dele. */
-export interface RecipientChoice {
-  agentId: string;
-  after: AfterRecipient;
-}
-
 interface SettingsState {
   themeId: string;
   isSidebarOpen: boolean;
@@ -41,8 +35,6 @@ interface SettingsState {
   model: string;
   effort: Effort;
   permissionMode: PermissionMode;
-  /** "Para:" escolhido em cada conversa de fila (pelo id): vale nas próximas mensagens, até escolher outro ou o pedido novo. */
-  recipientChoices: Record<string, RecipientChoice>;
   /** Execuções por página em Acompanhar execuções. */
   runOverviewPageSize: RunOverviewPageSize;
   orchestration: OrchestrationSettings;
@@ -59,8 +51,6 @@ interface SettingsState {
   selectModel: (providerId: string, model: string) => void;
   selectEffort: (effort: Effort) => void;
   selectPermissionMode: (mode: PermissionMode) => void;
-  saveRecipientChoice: (conversationId: string, choice: RecipientChoice) => void;
-  forgetRecipientChoice: (conversationId: string) => void;
   /**
    * Adota a seleção da conversa aberta. O modo de permissão vale em qualquer chat; modelo e esforço só vêm de chats livres
    * (no chat de fila eles são dos agentes) e o modelo só se o provedor dele estiver utilizável.
@@ -114,7 +104,6 @@ export const useSettingsStore = create<SettingsState>()(
       model: '',
       effort: DEFAULT_EFFORT,
       permissionMode: DEFAULT_PERMISSION_MODE,
-      recipientChoices: {},
       runOverviewPageSize: DEFAULT_RUN_OVERVIEW_PAGE_SIZE,
       orchestration: DEFAULT_ORCHESTRATION_SETTINGS,
       updateOrchestration: (changes) => set((s) => ({ orchestration: { ...s.orchestration, ...changes } })),
@@ -134,14 +123,6 @@ export const useSettingsStore = create<SettingsState>()(
         if (selection) set({ providerId: selection.providerId, model: selection.model, effort: selection.effort });
       },
       selectPermissionMode: (permissionMode) => set({ permissionMode }),
-      saveRecipientChoice: (conversationId, choice) =>
-        set((s) => ({ recipientChoices: { ...s.recipientChoices, [conversationId]: choice } })),
-      forgetRecipientChoice: (conversationId) =>
-        set((s) => {
-          if (!(conversationId in s.recipientChoices)) return s;
-          const { [conversationId]: _forgotten, ...recipientChoices } = s.recipientChoices;
-          return { recipientChoices };
-        }),
       adoptConversationSelection: ({ queueId, providerId, model, effort, permissionMode }, providers) => {
         set({ permissionMode });
         if (queueId) return;
@@ -166,7 +147,6 @@ export const useSettingsStore = create<SettingsState>()(
         model,
         effort,
         permissionMode,
-        recipientChoices,
         runOverviewPageSize,
         lastSeenVersion,
         orchestration,
@@ -180,7 +160,6 @@ export const useSettingsStore = create<SettingsState>()(
         model,
         effort,
         permissionMode,
-        recipientChoices,
         runOverviewPageSize,
         lastSeenVersion,
         orchestration,

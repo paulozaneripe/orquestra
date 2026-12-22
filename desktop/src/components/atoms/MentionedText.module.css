@@ -1,0 +1,9 @@
+/* A cor dos links do tema. O peso da letra não muda: no campo de mensagem, o texto desenhado precisa ocupar o mesmo espaço. */
+.mention {
+  color: var(--o-accent);
+}
+
+/* Nos temas escuros, um tom mais claro que o dos links; no claro, clarear tiraria o contraste com o fundo. */
+:global([data-mantine-color-scheme='dark']) .mention {
+  color: color-mix(in srgb, var(--o-accent) 65%, white);
+}

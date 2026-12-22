@@ -114,9 +114,8 @@ impl ResultApproval {
 #[serde(rename_all = "camelCase")]
 pub enum RecoveryMode {
     /// O Orquestrador lê o motivo e escolhe quem refaz (ou pausa para o usuário). Depois de `max_unattended_returns` voltas
-    /// seguidas sem o usuário, a fila o espera. A chave `queueRules` (a regra fixa que existiu até 21/12) lê como esta.
+    /// seguidas sem o usuário, a fila o espera.
     #[default]
-    #[serde(alias = "queueRules")]
     Orchestrator,
     /// O Orquestrador sugere quem refaz e a fila espera o usuário decidir.
     AskFirst,
@@ -483,9 +482,6 @@ mod tests {
                 max_unattended_returns: 3,
             }
         );
-        // A regra fixa e os limites separados de reprovação e bloqueio saíram: a fila gravada com eles usa o Orquestrador.
-        let with_rules = serde_json::json!({ "recovery": "queueRules", "maxRejectionReturns": 4, "maxBlockerReturns": 1 });
-        assert_eq!(serde_json::from_value::<QueueFlow>(with_rules).unwrap(), QueueFlow::default());
         let saved = serde_json::to_value(OrchestrationQueue { flow, ..old }).unwrap();
         assert_eq!((saved["planApproval"].as_str(), saved["publication"].as_str()), (Some("whenInDoubt"), Some("approveEachStep")));
         assert_eq!(saved["stepPolicies"]["tester"], "whenInDoubt", "as aprovações de resultado ficam no nível da fila");

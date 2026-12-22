@@ -94,7 +94,7 @@ impl PendingRecovery {
 pub enum RecoveryChoice {
     /// Manda o trabalho a um agente: o sugerido pelo Orquestrador ou outro que pode refazer.
     SendTo { agent_id: String },
-    /// Termina reprovada ou bloqueada (o "Para:" ainda continua dali).
+    /// Termina reprovada ou bloqueada (uma mensagem ainda continua dali).
     End,
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { routeTargetOf, waitsForStart } from '../config/routing';
+import { routeTargetOf, waitsForStart, WHOLE_QUEUE_CHOICE } from '../config/routing';
 import { coreClient } from '../core/coreClient';
 import type { AttachmentInfo, ResumeOption, RouteChoice, RouteOption } from '../core/types';
 import type { MessageTarget } from '../stores/useChatStore';
@@ -11,6 +11,8 @@ import { errorMessage } from '../utils/errors';
 export interface RoutedRequest {
   content: string;
   attachments: AttachmentInfo[];
+  /** Um agente chamado com @: quem atende já está decidido, e isto vale se o texto não disser o que vem depois. */
+  mentionDefault?: RouteChoice;
   /** A mensagem foi enviada. */
   onSent: () => void;
   /** Cancelado (ou o envio depois de um cartão falhou): o texto e os anexos voltam ao campo. */
@@ -30,7 +32,7 @@ interface AutoRoutingOptions {
   conversationId: string | null;
   /** Fila do chat novo (sem conversa ainda). */
   queueId: string | null;
-  /** Com quem a execução parada pode continuar (as opções do "Para:"). */
+  /** Com quem a execução parada pode continuar. */
   resume: ResumeOption[];
   send: (content: string, attachments: AttachmentInfo[], target: MessageTarget) => Promise<boolean>;
 }
@@ -38,7 +40,7 @@ interface AutoRoutingOptions {
 let lastRequestNumber = 0;
 
 /**
- * A escolha automática do "Para:": pergunta ao LLM do Orquestrador quem atende o pedido e o envia com a escolha. Uma
+ * A escolha automática: pergunta ao LLM do Orquestrador quem atende o pedido e o envia com a escolha. Uma
  * pergunta (pedido ambíguo), o Começar (no modo "Perguntar sempre") ou um erro param num cartão: nada
  * começa até o usuário decidir. Trocar de conversa cancela a escolha e devolve o texto ao campo.
  */
@@ -55,13 +57,17 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
     setFlow(null);
   }, []);
 
-  /** Envia o pedido pendente com a escolha; falhou, ele volta ao campo. */
+  /** Envia o pedido pendente com a escolha (o motivo a registra na mensagem; à mão, não há); falhou, ele volta ao campo. */
   const sendWith = useCallback(
-    async (choice: RouteChoice, reason: string) => {
+    async (choice: RouteChoice, reason?: string) => {
       const pending = pendingRef.current;
       if (!pending) return;
       finish();
-      const isSent = await latest.current.send(pending.content, pending.attachments, routeTargetOf(choice, { choice, reason }));
+      const isSent = await latest.current.send(
+        pending.content,
+        pending.attachments,
+        routeTargetOf(choice, reason === undefined ? undefined : { choice, reason }),
+      );
       if (isSent) pending.onSent();
       else pending.onReturn();
     },
@@ -84,6 +90,7 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
         queueId: conversationId ? null : queueId,
         content: pending.content,
         resume,
+        mentionDefault: pending.mentionDefault,
         model: routerModel,
         effort: routerEffort,
       });
@@ -138,6 +145,8 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
     start,
     cancel,
     retry: () => void ask(),
+    /** Depois do erro, sem perguntar de novo: a fila inteira, do início. */
+    sendToWholeQueue: () => void sendWith(WHOLE_QUEUE_CHOICE),
     choose: (option: RouteOption) => void sendWith(option.choice, option.label),
     confirm: () => {
       if (flow?.phase === 'confirm') void sendWith(flow.choice, flow.reason);

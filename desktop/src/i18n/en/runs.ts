@@ -148,29 +148,15 @@ export const runs: typeof Source = {
     baseDescription: 'Base, if the branch is new',
   },
 
-  resumeRecipient: {
-    after: {
-      followQueue: { label: 'Follow the queue', description: 'The following agents act after it.', badge: 'follows the queue' },
-      returnToPrevious: {
-        label: 'Return to where the queue was',
-        description: 'Only it acts; agents that already acted do not act again.',
-        badge: 'and returns',
-      },
-      resolveBlocker: {
-        label: 'Resolve the blocker',
-        description: 'It acts on your message; then the Developer resumes the implementation.',
-        badge: 'resolves the blocker',
-      },
-    },
-    ariaLabel: 'Who gets the message',
-    to: (name: string, badge: string) => `To: ${name} · ${badge}`,
-    resumesAt: 'The queue resumes at the chosen agent',
-    afterAgent: (name: string) => `After ${name}`,
+  routeTarget: {
+    wholeQueue: 'Whole queue',
+    /** Pedido novo para uma parte da fila. */
+    reach: { onlyAgent: 'only them', upToAgent: 'up to them', fromAgent: 'follows the queue' },
+    /** A execução parada, depois do agente. */
+    after: { followQueue: 'follows the queue', returnToPrevious: 'and returns', resolveBlocker: 'resolves the blocker' },
   },
 
   autoRouting: {
-    automatic: 'Automatic',
-    automaticDescription: 'The Orchestrator LLM reads the request and picks who handles it.',
     withoutChangingFiles: 'without changing files',
     identifying: 'Finding out who should handle it…',
     chosen: (label: string) => `Automatic choice: ${label}`,
@@ -179,31 +165,8 @@ export const runs: typeof Source = {
     confirmDescription: 'This request changes files. Start?',
     start: 'Start',
     failedTitle: "The automatic choice didn't work",
-    chooseAgent: 'Choose agent',
     retry: 'Try again',
     cancel: 'Cancel',
-  },
-
-  requestScope: {
-    newRequest: 'New request',
-    wholeQueue: 'Whole queue',
-    wholeQueueDescription: 'Every agent of the request, from start to finish.',
-    to: (label: string) => `To: ${label}`,
-    toAgent: (name: string, badge: string) => `To: ${name} · ${badge}`,
-    chooseAgent: 'Or just part of the queue',
-    reachOf: (name: string) => `With ${name}`,
-    reach: {
-      onlyAgent: {
-        label: 'Only them',
-        description: 'Only they act (with the Planner first if the conversation has nowhere to work yet). No commit or publishing.',
-        badge: 'only them',
-      },
-      upToAgent: {
-        label: 'Up to them',
-        description: 'The queue runs from the start up to them and stops. No commit or publishing.',
-        badge: 'up to them',
-      },
-    },
   },
 
   queueFlow: {
@@ -295,8 +258,8 @@ export const runs: typeof Source = {
     suggests: (name: string) => `The Orchestrator suggests: ${name}`,
     noSuggestion: 'The Orchestrator suggested no one',
     followSuggestion: (name: string) => `Follow the suggestion (${name})`,
-    chooseAnother: 'Pick another agent',
     chooseAgent: 'Pick who redoes it',
+    chooseAnother: 'Pick another agent',
     end: 'End',
     hint: (name: string) => `Or write below to guide ${name}.`,
   },

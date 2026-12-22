@@ -4,6 +4,7 @@ import { IconArrowUp, IconChevronDown, IconClockHour4, IconListNumbers, IconPape
 import type { QueuedMessagesHold } from '../../config/queuedMessages';
 import { useMessages } from '../../i18n';
 import type { QueuedMessage } from '../../stores/useQueuedMessagesStore';
+import { MentionedText } from '../atoms/MentionedText';
 import classes from './QueuedMessageList.module.css';
 
 interface QueuedMessageListProps {
@@ -38,7 +39,7 @@ export function QueuedMessageList({ messages, hold, onSendNow, canSendAsNewReque
       {messages.map((message) => (
         <Group key={message.id} gap={6} wrap="nowrap" className={classes.item} data-testid="queued-message">
           <Text size="sm" className={classes.text} title={message.text}>
-            {message.text}
+            <MentionedText text={message.text} />
           </Text>
           {message.attachments.length > 0 && (
             <Tooltip label={m.attachments(message.attachments.length)} withArrow>

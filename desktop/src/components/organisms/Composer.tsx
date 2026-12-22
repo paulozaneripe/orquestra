@@ -1,13 +1,14 @@
 import { ActionIcon, Box, Group, Menu, Textarea, Tooltip } from '@mantine/core';
 import { IconArrowUp, IconPaperclip, IconPlayerStopFilled, IconPlus } from '@tabler/icons-react';
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 
-import { mentionSuggestions, typedMention } from '../../config/requestScope';
+import { mentionSuggestions, splitMentions, typedMention } from '../../config/mentions';
 import type { AgentProfile } from '../../core/types';
 import type { DraftAttachment } from '../../hooks/useAttachmentDraft';
 import { useMessages } from '../../i18n';
 import { useCoreStore } from '../../stores/useCoreStore';
 import { useFindStore } from '../../stores/useFindStore';
+import { MentionedText } from '../atoms/MentionedText';
 import { AttachmentChip } from '../molecules/AttachmentChip';
 import { ChatContextChip } from '../molecules/ChatContextChip';
 import { MentionSuggestions } from '../molecules/MentionSuggestions';
@@ -30,12 +31,8 @@ interface ComposerProps {
   lockedReason?: string | null;
   /** Texto de apoio no lugar do padrão (ex.: plano esperando aprovação). */
   placeholder?: string;
-  /** Escolha extra ao lado da indicação do chat (ex.: para qual agente vai a mensagem depois de uma falha). */
-  recipient?: ReactNode;
-  /** Agentes que o `@` sugere (os do pedido, num pedido novo); vazio: sem sugestões. */
+  /** Agentes que o `@` sugere (os que podem atender agora); vazio: sem sugestões. */
   mentionables?: AgentProfile[];
-  /** O usuário escolheu um agente na lista do `@`: o nome entra no texto e o pedido vai só para ele. */
-  onMention?: (agentId: string) => void;
 }
 
 /** Compositor de mensagens: Enter envia (durante a resposta, põe na fila), Shift+Enter quebra linha. Arquivos entram pelo menu, colando ou arrastando. */
@@ -52,9 +49,7 @@ export function Composer({
   onRemoveAttachment,
   lockedReason = null,
   placeholder,
-  recipient,
   mentionables = [],
-  onMention,
 }: ComposerProps) {
   const m = useMessages();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -68,16 +63,35 @@ export function Composer({
   const canSubmit = canWrite && hasContent && !isAttachmentBlocked;
   const sendLabel = isStreaming ? m.chat.composer.queueMessage : m.chat.composer.sendMessage;
 
-  // `@` no fim do texto: a lista dos agentes do pedido que combinam com o que foi digitado. Esc fecha até o texto mudar.
+  // `@` no fim do texto: a lista dos agentes que combinam com o que foi digitado. Esc fecha até o texto mudar.
   const [dismissedMention, setDismissedMention] = useState<string | null>(null);
   const [activeMention, setActiveMention] = useState(0);
   const mention = mentionables.length > 0 ? typedMention(value) : null;
   const suggestions = mention && value !== dismissedMention ? mentionSuggestions(mention.query, mentionables) : [];
   const highlighted = Math.min(activeMention, Math.max(suggestions.length - 1, 0));
+  // Um campo de texto só tem uma cor: com um `@Nome` nele, o texto colorido é desenhado por cima, e o do campo fica invisível.
+  const agents = useCoreStore((s) => s.agents);
+  const hasMention = splitMentions(value, agents).some((part) => part.agent);
+  const mirrorRef = useRef<HTMLDivElement>(null);
+  const alignMirror = () => {
+    const [textarea, mirror] = [textareaRef.current, mirrorRef.current];
+    if (!textarea || !mirror) return;
+    // Por dentro da borda do campo e sem a barra de rolagem: as linhas quebram nos mesmos lugares.
+    mirror.style.width = `${textarea.clientWidth}px`;
+    mirror.style.transform = `translate(${textarea.clientLeft}px, ${textarea.clientTop - textarea.scrollTop}px)`;
+  };
+  // A altura do campo se ajusta depois do texto (e a largura, com a janela): o desenho acompanha.
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!hasMention || !textarea) return undefined;
+    alignMirror();
+    const observer = new ResizeObserver(alignMirror);
+    observer.observe(textarea);
+    return () => observer.disconnect();
+  }, [hasMention, value]);
   const pickMention = (agent: AgentProfile) => {
     if (!mention) return;
     onChange(`${value.slice(0, mention.start)}@${agent.name} `);
-    onMention?.(agent.id);
     setActiveMention(0);
     textareaRef.current?.focus();
   };
@@ -160,7 +174,21 @@ export function Composer({
         }}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
+        onScroll={alignMirror}
+        data-mentioned={hasMention || undefined}
         classNames={{ input: classes.input }}
+        inputContainer={(input) => (
+          <Box className={classes.field}>
+            {input}
+            {hasMention && (
+              <div className={classes.mirrorFrame} aria-hidden>
+                <div ref={mirrorRef} className={classes.mirror} data-testid="composer-mentions">
+                  <MentionedText text={value} />
+                </div>
+              </div>
+            )}
+          </Box>
+        )}
         aria-label={m.chat.composer.message}
       />
       <Group justify="space-between" mt={6} wrap="nowrap">
@@ -183,7 +211,6 @@ export function Composer({
             </Menu.Dropdown>
           </Menu>
           <ChatContextChip />
-          {recipient}
         </Group>
         <Group gap={8} wrap="nowrap">
           {(!isStreaming || hasContent) && (

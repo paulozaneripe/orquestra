@@ -1284,7 +1284,7 @@ mod tests {
         let run = conversation.run.as_ref().unwrap();
         assert_eq!((run.status, run.developer_returns), (RunStatus::AwaitingRecovery, 2 * DEFAULT_UNATTENDED_RETURNS + 1));
 
-        // Esperar sobrevive a reabrir; encerrar deixa a execução reprovada (o "Para:" continua dali).
+        // Esperar sobrevive a reabrir; encerrar deixa a execução reprovada (uma mensagem continua dali).
         service.close_interrupted_replies().unwrap();
         let ended = service.resolve_recovery(&receipt.conversation_id, RecoveryChoice::End).await.unwrap();
         assert_eq!((ended.status, ended.pending_recovery), (RunStatus::Rejected, None));

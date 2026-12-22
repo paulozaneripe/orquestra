@@ -165,7 +165,8 @@ fn compose_reply(request: &ChatRequest) -> String {
 }
 
 /// A escolha automática do Eco, previsível pelas palavras do pedido (o último bloco do texto): falha simulada, pergunta,
-/// só análise com o Planejador, só os testes com o Testador, continuar a execução parada ou a fila inteira.
+/// só análise com o Planejador, só os testes com o Testador, continuar a execução parada ou a fila inteira. Com um agente
+/// chamado com @, ele atende: dele em diante com "siga a fila", senão o padrão que o prompt traz.
 fn route_reply(prompt: &str) -> String {
     let request = prompt.rsplit("\n\n").next().unwrap_or(prompt).to_lowercase();
     let has_agent = |id: &str| prompt.contains(&format!("- agentId \"{id}\""));
@@ -173,13 +174,20 @@ fn route_reply(prompt: &str) -> String {
     if has(&["falhe a escolha", "fail the choice"]) {
         return tr("Não sei dizer.", "I can't tell.").into();
     }
+    if let Some(section) = prompt.split("\n\n").find(|section| section.contains("com @: agentId") || section.contains("with @: agentId")) {
+        let agent = section.split('"').nth(1).unwrap_or_default();
+        if has(&["siga a fila", "follow the queue"]) {
+            return format!(r#"{{"kind":"fromAgent","agentId":"{agent}","reason":"Eco: o texto pede para seguir a fila."}}"#);
+        }
+        return section.find('{').zip(section.rfind('}')).map(|(start, end)| section[start..=end].to_string()).unwrap_or_default();
+    }
     if has(&["quem deve revisar", "who should review"]) && has_agent("reviewer") && has_agent("tester") {
         return r#"{"kind":"clarify","question":"Quem deve revisar?","options":[{"label":"O Revisor","kind":"onlyAgent","agentId":"reviewer","readOnly":true},{"label":"O Testador","kind":"onlyAgent","agentId":"tester"}]}"#.into();
     }
     if has(&["analise", "analyze", "explique", "explain", "sem implementar"]) && has_agent("planner") {
         return r#"{"kind":"onlyAgent","agentId":"planner","readOnly":true,"reason":"Eco: é só uma análise, sem alterar arquivos."}"#.into();
     }
-    if has(&["testes", "tests"]) && has_agent("tester") {
+    if has(&["rode os testes", "run the tests"]) && has_agent("tester") {
         return r#"{"kind":"onlyAgent","agentId":"tester","reason":"Eco: o pedido é só rodar os testes."}"#.into();
     }
     if has(&["continue", "continuar"]) {

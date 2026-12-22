@@ -10,12 +10,12 @@ export const chat = {
     disclaimer: 'Agentes podem cometer erros. Revise ações importantes antes de aprovar.',
     actionFailed: 'Não foi possível concluir',
     placeholder: {
+      queue: 'Peça algo à fila ou chame um agente com @',
       planApproval: 'Escreva um ajuste no plano (ou aprove acima)',
       blockerAnswer: 'Responda ao bloqueio (ou encerre acima)',
       stepApproval: 'Escreva um ajuste (ou aprove acima)',
       recovery: 'Oriente quem refaz (ou decida acima)',
       recipientReturns: (name: string) => `Escreva para ${name}: só ele atua e a fila volta a onde estava`,
-      recipientResolves: (name: string) => `Escreva para ${name} o que destrava o bloqueio: depois o Desenvolvedor retoma`,
       recipientFollows: (name: string) => `Escreva para ${name}: a fila segue dele em diante, com o contexto até aqui`,
     },
   },
@@ -60,7 +60,7 @@ export const chat = {
     title: 'Por onde começamos?',
     queueSequence: (queueName: string, sequence: string) => `Fila ${queueName}: ${sequence}`,
     queueFlow: (planApprovalSentence: string) =>
-      `O pedido passa por cada agente, na ordem. ${planApprovalSentence}; reprovações do Testador ou do Revisor devolvem o trabalho ao Desenvolvedor.`,
+      `O Orquestrador escolhe quem atende cada pedido. ${planApprovalSentence}; se um agente reprovar ou travar, o Orquestrador indica quem resolve.`,
     freeChat: 'Chat livre: o Assistente responde direto, sem orquestração.',
     /** Os atalhos abaixo do campo na conversa vazia: o nome e a frase de apoio (ao passar o mouse). */
     start: {

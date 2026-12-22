@@ -359,9 +359,9 @@ export interface RunReturnPoint {
  * núcleo (`AfterRecipient`). */
 export type AfterRecipient = 'followQueue' | 'returnToPrevious' | 'resolveBlocker';
 
-/** Até onde vai um pedido novo com escopo: só o agente escolhido (com o Planejador antes, se a conversa ainda não tem onde
- * trabalhar) ou a fila do início até ele. Chaves do contrato com o núcleo (`RequestReach`). */
-export type RequestReach = 'onlyAgent' | 'upToAgent';
+/** Até onde vai um pedido novo com escopo: só o agente (com o Planejador antes, se a conversa ainda não tem onde trabalhar), a
+ * fila do início até ele ou dele em diante. Chaves do contrato com o núcleo (`RequestReach`). */
+export type RequestReach = 'onlyAgent' | 'upToAgent' | 'fromAgent';
 
 /** Pedido novo para uma parte da fila: não faz commit nem publica. */
 export interface RequestScope {
@@ -369,10 +369,10 @@ export interface RequestScope {
   reach: RequestReach;
 }
 
-/** Tipo de destino da escolha automática (`RouteKind` no núcleo): uma das opções do "Para:". */
-export type RouteKind = 'wholeQueue' | 'onlyAgent' | 'upToAgent' | 'resume';
+/** Tipo de destino da escolha automática (`RouteKind` no núcleo). */
+export type RouteKind = 'wholeQueue' | 'onlyAgent' | 'upToAgent' | 'fromAgent' | 'resume';
 
-/** Uma opção do "Para:" como a escolha automática a devolve (`RouteChoice` no núcleo). */
+/** Um destino da mensagem, como a escolha automática o devolve (`RouteChoice` no núcleo). */
 export interface RouteChoice {
   kind: RouteKind;
   agentId?: string | null;
@@ -397,7 +397,7 @@ export interface RouteNote {
   reason: string;
 }
 
-/** Com quem a execução parada pode continuar e em que modos (as opções do "Para:"). */
+/** Com quem a execução parada pode continuar e em que modos. */
 export interface ResumeOption {
   agentId: string;
   modes: AfterRecipient[];
@@ -420,6 +420,8 @@ export interface RouteParams {
   queueId?: string | null;
   content: string;
   resume: ResumeOption[];
+  /** Agente chamado com @: ele atende, e esta escolha vale se o texto não disser o que vem depois (ou se o LLM falhar). */
+  mentionDefault?: RouteChoice;
   model?: { providerId: string; model: string } | null;
   effort?: Effort | null;
 }

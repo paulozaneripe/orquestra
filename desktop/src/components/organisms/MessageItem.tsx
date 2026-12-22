@@ -9,6 +9,7 @@ import { useMessages } from '../../i18n';
 import { selectActiveRun, selectIsActiveStreaming, useChatStore } from '../../stores/useChatStore';
 import { findModelName, useCoreStore } from '../../stores/useCoreStore';
 import { AgentIcon } from '../atoms/AgentIcon';
+import { MentionedText } from '../atoms/MentionedText';
 import { ProviderIcon } from '../atoms/ProviderIcon';
 import { MarkdownContent } from '../molecules/MarkdownContent';
 import { MessageAttachments } from '../molecules/MessageAttachments';
@@ -40,7 +41,11 @@ function UserMessage({ message }: { message: Message }) {
   return (
     <Box className={classes.userRow} data-testid="user-message">
       {message.attachments.length > 0 && <MessageAttachments attachments={message.attachments} />}
-      {message.content && <Box className={classes.userBubble}>{message.content}</Box>}
+      {message.content && (
+        <Box className={classes.userBubble}>
+          <MentionedText text={message.content} />
+        </Box>
+      )}
       {message.routing && <RoutingLine routing={message.routing} />}
       <Box className={classes.userActions}>
         <MessageActions content={message.content} attachments={message.attachments} />
@@ -124,6 +129,7 @@ function AwaitingRecoveryDecision({ message }: { message: Message }) {
 function AssistantMessage({ message, isLatest }: { message: Message; isLatest: boolean }) {
   const m = useMessages();
   const sendMessage = useChatStore((s) => s.sendMessage);
+  const agents = useCoreStore((s) => s.agents);
   // Na fila, os juízes terminam fora de ordem: a última mensagem pode estar completa com a execução ainda andando.
   const isConversationBusy = useChatStore(selectIsActiveStreaming);
   const isStreaming = message.status === 'streaming';
@@ -143,7 +149,7 @@ function AssistantMessage({ message, isLatest }: { message: Message; isLatest: b
       {message.content && (
         <Box className={isStreaming ? classes.streaming : undefined}>
           <RichBlockContext.Provider value={richBlocks}>
-            <MarkdownContent content={message.content} />
+            <MarkdownContent content={message.content} mentionAgents={agents} />
           </RichBlockContext.Provider>
         </Box>
       )}

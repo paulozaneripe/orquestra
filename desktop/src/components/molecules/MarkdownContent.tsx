@@ -6,7 +6,10 @@ import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 
+import type { AgentProfile } from '../../core/types';
 import { remarkAllowedHtml } from '../../utils/markdownHtml';
+import { remarkMentions } from '../../utils/markdownMentions';
+import { MENTION_CLASS } from '../atoms/MentionedText';
 import classes from './MarkdownContent.module.css';
 import { RichCodeBlock } from './rich/RichCodeBlock';
 
@@ -19,6 +22,9 @@ const transformUrl = (url: string) => (INLINE_IMAGE.test(url) ? url : defaultUrl
  * fórmula, com o texto entre eles em itálico e sem espaços.
  */
 const MATH_OPTIONS = { singleDollarTextMath: false };
+
+/** Sem agentes a destacar (a mesma lista entre renderizações). */
+const NO_AGENTS: AgentProfile[] = [];
 
 type CodeElement = ReactElement<{ className?: string; children?: ReactNode }>;
 
@@ -34,13 +40,25 @@ function FencedBlock({ children }: { children?: ReactNode }) {
 /**
  * Renderiza respostas de LLM: Markdown (GFM), fórmulas entre `$$` (KaTeX), código destacado e os blocos desenhados
  * (diagramas, gráficos, perguntas). O HTML não é interpretado, salvo o pouco que os comentários do YouTrack e os relatos
- * usam (`remarkAllowedHtml`): cor em `<span>`, `<details>`/`<summary>`, `<br>` e ênfases.
+ * usam (`remarkAllowedHtml`): cor em `<span>`, `<details>`/`<summary>`, `<br>` e ênfases. `mentionAgents`: os agentes cujo
+ * `@Nome` fica na cor de link (na conversa).
  */
-export const MarkdownContent = memo(function MarkdownContent({ content }: { content: string }) {
+export const MarkdownContent = memo(function MarkdownContent({
+  content,
+  mentionAgents = NO_AGENTS,
+}: {
+  content: string;
+  mentionAgents?: AgentProfile[];
+}) {
   return (
     <div className={classes.markdown}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, [remarkMath, MATH_OPTIONS], remarkAllowedHtml]}
+        remarkPlugins={[
+          remarkGfm,
+          [remarkMath, MATH_OPTIONS],
+          remarkAllowedHtml,
+          [remarkMentions, { agents: mentionAgents, className: MENTION_CLASS }],
+        ]}
         // Modelos escrevem acentos dentro de fórmulas; o KaTeX desenha e não precisa avisar no console.
         rehypePlugins={[[rehypeKatex, { strict: 'ignore' }]]}
         urlTransform={transformUrl}

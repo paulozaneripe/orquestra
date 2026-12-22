@@ -32,7 +32,7 @@ use crate::domain::changes::ChangesRange;
 use crate::domain::conversation::ConversationCursor;
 use crate::domain::orchestration::{AfterRecipient, RequestScope, RunActivity};
 use crate::domain::recovery::{OrchestratorLlm, RecoveryChoice};
-use crate::domain::routing::RouteNote;
+use crate::domain::routing::{RouteChoice, RouteNote};
 use crate::domain::merge_request::JobAction;
 use crate::domain::effort::{Effort, PermissionMode};
 use crate::domain::locale::{locale, tr, LanguagePreference, Locale};
@@ -106,7 +106,7 @@ struct RequestIdParams {
     request_id: String,
 }
 
-/// Escolha automática: o pedido, onde ele está e o que o "Para:" oferece para continuar a execução parada.
+/// Escolha automática: o pedido, onde ele está e com quem a execução parada pode continuar.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RouteParams {
@@ -118,6 +118,8 @@ struct RouteParams {
     content: String,
     #[serde(default)]
     resume: Vec<ResumeOption>,
+    #[serde(default)]
+    mention_default: Option<RouteChoice>,
     #[serde(default)]
     model: Option<RouterModelChoice>,
     #[serde(default)]
@@ -832,6 +834,7 @@ impl JsonRpcServer {
                             queue_id: p.queue_id,
                             content: p.content,
                             resume: p.resume,
+                            mention_default: p.mention_default,
                             model: p.model,
                             effort: p.effort,
                         })

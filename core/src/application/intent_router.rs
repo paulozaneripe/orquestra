@@ -1,4 +1,4 @@
-//! A escolha automática: o LLM do Orquestrador lê o pedido e escolhe uma das opções do "Para:". É uma chamada curta, sem
+//! A escolha automática: o LLM do Orquestrador lê o pedido e escolhe para onde ele vai. É uma chamada curta, sem
 //! ferramentas nem pasta de trabalho (como o título da conversa); a resposta é um JSON validado em `domain::routing`.
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use crate::domain::conversation::{Message, Role};
 use crate::domain::effort::Effort;
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::orchestration::AfterRecipient;
-use crate::domain::routing::{parse_decision, RouteDecision, RouteOptions};
+use crate::domain::routing::{parse_decision, RouteChoice, RouteDecision, RouteOptions};
 
 /// Abre a instrução da escolha automática: o provedor de demonstração a reconhece para responder no formato.
 pub const ROUTER_HEADING: &str = "[Escolha automática do Orquestra]";
@@ -29,6 +29,8 @@ um objeto JSON, sem texto em volta. Escolha uma destas opções:
 vai só ao Testador; \"analise a arquitetura\" vai só ao Planejador).
 - {\"kind\":\"upToAgent\",\"agentId\":\"...\",\"readOnly\":false,\"reason\":\"...\"}: a fila do início até um agente, e para (ex.: \
 \"implemente e teste, sem revisar\").
+- {\"kind\":\"fromAgent\",\"agentId\":\"...\",\"readOnly\":false,\"reason\":\"...\"}: um agente e, depois dele, os seguintes da \
+fila (ex.: \"o Desenvolvedor corrige e a fila segue\").
 - {\"kind\":\"resume\",\"agentId\":\"...\",\"after\":\"followQueue\",\"reason\":\"...\"}: continuar a execução parada com um \
 agente dela, só quando a lista de continuação existir. \"after\" é um dos modos listados para o agente: followQueue (os \
 seguintes atuam depois dele), returnToPrevious (só ele atua e a execução volta a onde estava) ou resolveBlocker (ele resolve o \
@@ -46,6 +48,8 @@ object, with no text around it. Pick one of these options:
 goes only to the Tester; \"analyze the architecture\" goes only to the Planner).
 - {\"kind\":\"upToAgent\",\"agentId\":\"...\",\"readOnly\":false,\"reason\":\"...\"}: the queue from the start up to one agent, then \
 it stops (e.g. \"implement and test, no review\").
+- {\"kind\":\"fromAgent\",\"agentId\":\"...\",\"readOnly\":false,\"reason\":\"...\"}: one agent and then the following ones in the \
+queue (e.g. \"the Developer fixes it and the queue goes on\").
 - {\"kind\":\"resume\",\"agentId\":\"...\",\"after\":\"followQueue\",\"reason\":\"...\"}: continue the stopped run with one of its \
 agents, only when the continuation list exists. \"after\" is one of the modes listed for the agent: followQueue (the next \
 agents act after them), returnToPrevious (only they act and the run goes back to where it was) or resolveBlocker (they resolve \
@@ -57,7 +61,7 @@ Rules: \"readOnly\": true when the request is only analysis, explanation or a qu
 more, do less: never pick the whole queue for a request that fits one agent. \"reason\" is a short sentence, in the user's \
 language, saying why.";
 
-/// O que a escolha automática considera: o pedido, a fila e o que o "Para:" oferece agora.
+/// O que a escolha automática considera: o pedido, a fila e para onde ele pode ir agora.
 pub struct RouteInput<'a> {
     pub content: &'a str,
     pub queue_name: &'a str,
@@ -65,6 +69,8 @@ pub struct RouteInput<'a> {
     pub request_agents: &'a [AgentProfile],
     /// Com quem a execução parada pode continuar, e em que modos.
     pub resume: &'a [(AgentProfile, Vec<AfterRecipient>)],
+    /// O agente chamado com @ e o que vale quando o texto não diz o que vem depois dele.
+    pub mention: Option<(&'a AgentProfile, &'a RouteChoice)>,
     /// O fim da conversa, para entender referências como "isso" ou "de novo".
     pub history: &'a [Message],
     /// Nome de quem escreveu cada resposta de agente.
@@ -77,6 +83,7 @@ impl RouteInput<'_> {
         RouteOptions {
             request_agent_ids: self.request_agents.iter().map(|agent| agent.id.clone()).collect(),
             resume: self.resume.iter().map(|(agent, modes)| (agent.id.clone(), modes.clone())).collect(),
+            mentioned_agent_id: self.mention.map(|(agent, _)| agent.id.clone()),
         }
     }
 }
@@ -145,6 +152,23 @@ fn route_prompt(input: &RouteInput) -> String {
             resume.join("\n")
         ));
     }
+    if let Some((agent, default)) = input.mention {
+        let default = serde_json::to_string(default).unwrap_or_default();
+        sections.push(match locale() {
+            Locale::PtBr => format!(
+                "O usuário chamou com @: agentId \"{}\" ({}). É ele quem atende: responda onlyAgent, fromAgent ou resume com esse \
+                 agentId, sem clarify. O texto do pedido decide só o que vem depois dele; se não disser nada sobre isso, responda {default} \
+                 (com readOnly true se for só consulta e kind não for resume).",
+                agent.id, agent.name
+            ),
+            Locale::En => format!(
+                "The user called with @: agentId \"{}\" ({}). They handle it: reply onlyAgent, fromAgent or resume with that agentId, \
+                 never clarify. The request text decides only what comes after them; if it says nothing about that, reply {default} (with \
+                 readOnly true if it is only a question and kind isn't resume).",
+                agent.id, agent.name
+            ),
+        });
+    }
     let recent: Vec<String> = input
         .history
         .iter()
@@ -180,6 +204,7 @@ fn clip(text: &str, max_chars: usize) -> String {
 mod tests {
     use super::*;
     use crate::adapters::outbound::seed::default_agents;
+    use crate::domain::routing::RouteKind;
 
     #[test]
     fn the_prompt_lists_the_agents_the_continuation_and_the_request() {
@@ -197,6 +222,7 @@ mod tests {
             queue_name: "Padrão",
             request_agents: &request,
             resume: &resume,
+            mention: None,
             history: &history,
             agent_name: &names,
         };
@@ -205,5 +231,12 @@ mod tests {
         assert!(prompt.contains("agentId \"reviewer\"") && prompt.contains("after: returnToPrevious"), "{prompt}");
         assert!(prompt.contains("[Testador] Os testes passaram") && prompt.ends_with("rode os testes de novo"), "{prompt}");
         assert_eq!(input.options().request_agent_ids, ["planner", "tester"]);
+
+        // Chamado com @: o agente é fixo, e o padrão vai junto para quando o texto não diz o que vem depois.
+        let default = RouteChoice::normalized(RouteKind::OnlyAgent, Some("tester".into()), None, false);
+        let input = RouteInput { mention: Some((&request[1], &default)), ..input };
+        let prompt = route_prompt(&input);
+        assert!(prompt.contains("chamou com @: agentId \"tester\"") && prompt.contains("\"kind\":\"onlyAgent\""), "{prompt}");
+        assert_eq!(input.options().mentioned_agent_id.as_deref(), Some("tester"));
     }
 }

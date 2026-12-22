@@ -65,7 +65,7 @@ impl ChatService {
     }
 
     /// O usuário decidiu no cartão: manda a um agente (o sugerido ou outro que pode refazer) ou encerra (a execução fica
-    /// reprovada ou bloqueada, e o "Para:" continua dali).
+    /// reprovada ou bloqueada, e uma mensagem continua dali).
     pub async fn resolve_recovery(&self, conversation_id: &str, choice: RecoveryChoice) -> Result<Run, AppError> {
         let reservation = self.reserve_stream(conversation_id)?;
         let mut run = self.run_with_status(conversation_id, RunStatus::AwaitingRecovery, no_recovery_awaiting())?;
@@ -96,8 +96,8 @@ impl ChatService {
         pending.message_target().map(str::to_string).ok_or_else(|| {
             AppError::RuleViolated(
                 tr(
-                    "Ninguém para refazer este trabalho: encerre no cartão e escolha no \"Para:\" quem continua.",
-                    "No one to redo this work: end it on the card and choose in \"To:\" who continues.",
+                    "Ninguém para refazer este trabalho: encerre no cartão e chame com @ quem continua.",
+                    "No one to redo this work: end it on the card and call with @ who continues.",
                 )
                 .into(),
             )

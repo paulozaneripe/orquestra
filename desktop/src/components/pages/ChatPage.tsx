@@ -5,10 +5,10 @@ import { CHANGES_POLL_MS } from '../../config/changes';
 import { CONVERSATION_VIEW_EMPTY, conversationViews, type ConversationView } from '../../config/conversationRail';
 import { queuedMessagesHold } from '../../config/queuedMessages';
 import { afterRecipientFor, isWaitingForUser, messageRecipients, recipientAgentIds } from '../../config/orchestration';
-import { requestScopeFor } from '../../config/requestScope';
-import { resumeOptionsOf } from '../../config/routing';
+import { mentionedAgent } from '../../config/mentions';
+import { mentionDefault, resumeOptionsOf } from '../../config/routing';
 import type { DevIaReviewChatDraft } from '../../config/task';
-import type { AfterRecipient, AgentProfile, RequestScope, RunStatus } from '../../core/types';
+import type { AfterRecipient, AgentProfile, RunStatus } from '../../core/types';
 import { useAttachmentDraft } from '../../hooks/useAttachmentDraft';
 import { useAutoRouting } from '../../hooks/useAutoRouting';
 import { useConversationMergeRequests } from '../../hooks/useConversationMergeRequests';
@@ -48,7 +48,6 @@ import { failedAgentId, interruptedAgentId } from '../../utils/runProgress';
 import { ConversationRail } from '../molecules/ConversationRail';
 import { FileDropOverlay } from '../molecules/FileDropOverlay';
 import { AutoRoutingStrip } from '../molecules/AutoRoutingStrip';
-import { MessageTargetMenu } from '../molecules/MessageTargetMenu';
 import { QueuedMessageList } from '../molecules/QueuedMessageList';
 import { QueueRail } from '../molecules/QueueRail';
 import { RunActionStrip } from '../molecules/RunActionStrip';
@@ -76,6 +75,7 @@ function composerPlaceholder(
   status: RunStatus | undefined,
   recipient: AgentProfile | undefined,
   after: AfterRecipient,
+  canMention: boolean,
   texts: Messages['chat']['page']['placeholder'],
 ): string | undefined {
   if (status === 'awaitingPlanApproval') return texts.planApproval;
@@ -83,17 +83,8 @@ function composerPlaceholder(
   if (status === 'awaitingStepApproval') return texts.stepApproval;
   if (status === 'awaitingRecovery') return texts.recovery;
   if (recipient && after === 'returnToPrevious') return texts.recipientReturns(recipient.name);
-  if (recipient && after === 'resolveBlocker') return texts.recipientResolves(recipient.name);
   if (recipient) return texts.recipientFollows(recipient.name);
-  return undefined;
-}
-
-/** O que foi escolhido no "Para:" para o próximo pedido novo de uma conversa (volta ao padrão depois do envio). */
-interface NewRequestChoice {
-  conversationId: string | null;
-  /** O LLM do Orquestrador escolhe; senão, a fila inteira ou a parte escolhida. */
-  isAuto: boolean;
-  scope: RequestScope | null;
+  return canMention ? texts.queue : undefined;
 }
 
 export function ChatPage() {
@@ -134,60 +125,37 @@ export function ChatPage() {
   }, [queue, agents]);
   const isDecidingRun = useChatStore((s) => s.decidingRunConversationId !== null);
   // Com a execução parada: quem pode receber a mensagem (seguindo a fila ou com volta) e quem falhou (a mensagem vai para
-  // ele, salvo outra escolha). Sem escolha nem falha, a mensagem é um pedido novo.
+  // ele, salvo um @ no texto). Sem falha nem @, o LLM do Orquestrador escolhe quem atende.
   const recipients = useMemo(() => (run ? messageRecipients(run, agents, publishAgentIds) : []), [run, agents, publishAgentIds]);
   const resumable = run ? recipientAgentIds(run, agents, 'followQueue', publishAgentIds) : [];
   const failedAgent = run ? failedAgentId(run, messages, resumable) : null;
   // Interrompido (parar ou "Enviar agora"), a mensagem continua com o agente da vez, e não volta ao início da fila.
   const interruptedAgent = run ? interruptedAgentId(run, messages, resumable) : null;
-  // O agente escolhido fica gravado na conversa e vale nas próximas mensagens (se ele ainda pode receber). O pedido novo
-  // apaga a escolha e vale para esta execução parada (mesmo com falha, que senão iria para quem falhou).
-  const savedChoice = useSettingsStore((s) => (activeConversationId ? s.recipientChoices[activeConversationId] : undefined));
-  const [newRequestRunId, setNewRequestRunId] = useState<string | null>(null);
-  const isNewRequestChosen = newRequestRunId !== null && run?.id === newRequestRunId;
-  const savedEntry = savedChoice && recipients.find((entry) => entry.agentId === savedChoice.agentId);
   const stoppedAgent = failedAgent ?? interruptedAgent;
-  const recipientEntry = isNewRequestChosen ? undefined : (savedEntry ?? recipients.find((entry) => entry.agentId === stoppedAgent));
+  const recipientEntry = recipients.find((entry) => entry.agentId === stoppedAgent);
   const recipient = recipientEntry && agents.find((agent) => agent.id === recipientEntry.agentId);
   // Uma falha durante uma mensagem com volta continua voltando.
-  // Parado num bloqueio do Desenvolvedor, a mensagem a um agente resolve o bloqueio, salvo outra escolha.
-  const defaultAfter: AfterRecipient = run?.status === 'blocked' ? 'resolveBlocker' : run?.returnPoint ? 'returnToPrevious' : 'followQueue';
-  const chosenAfter = (savedEntry && savedChoice?.after) || defaultAfter;
-  const chooseRecipient = (runId: string, agentId: string | null, nextAfter: AfterRecipient) => {
-    if (!activeConversationId) return;
-    const settings = useSettingsStore.getState();
-    if (agentId) settings.saveRecipientChoice(activeConversationId, { agentId, after: nextAfter });
-    else settings.forgetRecipientChoice(activeConversationId);
-    setNewRequestRunId(agentId ? null : runId);
-  };
-  const after: AfterRecipient = recipientEntry ? afterRecipientFor(recipientEntry, chosenAfter) : 'followQueue';
-  // Pedido novo numa fila (nenhuma decisão esperando, a fila parada): pode ir só para uma parte dela. Com a fila rodando, a
-  // mensagem espera na fila e a escolha volta quando ela parar. A escolha vale para a conversa em que foi feita e volta à
-  // fila inteira depois do envio.
-  const canScopeNewRequest = requestAgents.length > 0 && !isWaitingForUser(run) && run?.status !== 'running';
-  const canChooseScope = canScopeNewRequest && !recipient;
-  const [newRequestChoice, setNewRequestChoice] = useState<NewRequestChoice | null>(null);
-  const choiceHere = newRequestChoice?.conversationId === activeConversationId ? newRequestChoice : null;
-  const chosenScope = choiceHere?.scope && requestAgents.some((agent) => agent.id === choiceHere.scope?.agentId) ? choiceHere.scope : null;
-  const choose = (choice: Omit<NewRequestChoice, 'conversationId'> | null) =>
-    setNewRequestChoice(choice && { ...choice, conversationId: activeConversationId });
-  const chooseScope = (scope: RequestScope | null) => choose({ isAuto: false, scope });
-  const scopeOf = (text: string) => (canChooseScope ? requestScopeFor(chosenScope, text, requestAgents) : undefined);
-  // Pedido novo: deixa a execução parada para trás (sem agente dela) e vai à fila inteira ou à parte escolhida.
-  const chooseNewRequest = (scope: RequestScope | null) => {
-    if (run) chooseRecipient(run.id, null, 'followQueue');
-    chooseScope(scope);
-  };
-  // Escolha automática: o padrão de um pedido novo, salvo outra escolha no "Para:" ou o agente
-  // em que a execução parou (falha ou interrupção), a quem a mensagem vai como antes. Uma @menção no texto também decide.
+  const defaultAfter: AfterRecipient = run?.returnPoint ? 'returnToPrevious' : 'followQueue';
+  const after: AfterRecipient = recipientEntry ? afterRecipientFor(recipientEntry, defaultAfter) : 'followQueue';
+  // Quem o @ pode chamar: os agentes de um pedido novo e, com a execução parada, também os que só atuam nela (o Publicador e
+  // quem vem depois dele, com algo publicado ou pronto para publicar). Com uma decisão esperando, a mensagem é a resposta.
+  const mentionables = useMemo(() => {
+    if (isWaitingForUser(run)) return [];
+    const onlyInRun = recipients.flatMap(({ agentId }) => agents.find((agent) => agent.id === agentId) ?? []);
+    return [...new Set([...requestAgents, ...onlyInRun])];
+  }, [run, requestAgents, recipients, agents]);
+  // Quem atende: o agente chamado com @, o agente em que a execução parou ou quem o LLM do Orquestrador escolher.
   const canAutoRoute = requestAgents.length > 0 && !isWaitingForUser(run);
-  const isAuto = canAutoRoute && (choiceHere ? choiceHere.isAuto : !recipient);
-  const chooseAuto = () => {
-    if (run) chooseRecipient(run.id, null, 'followQueue');
-    choose({ isAuto: true, scope: null });
+  const mentionDefaultOf = (text: string) => {
+    const agent = mentionedAgent(text, mentionables);
+    if (!agent) return undefined;
+    return mentionDefault(agent.id, {
+      handlesNewRequests: requestAgents.includes(agent),
+      recipients,
+      stopped: recipient ? { agentId: recipient.id, after } : null,
+    });
   };
-  const routesAutomatically = (text: string) => isAuto && text.trim() !== '' && !requestScopeFor(null, text, requestAgents);
-  const [isTargetMenuOpen, setTargetMenuOpen] = useState(false);
+  const routesAutomatically = (text: string) => mentionDefaultOf(text) !== undefined || (canAutoRoute && !recipient && text.trim() !== '');
   const newChatQueueId = useChatStore((s) => s.newChatQueueId);
   const resumeOptions = useMemo(() => resumeOptionsOf(recipients), [recipients]);
   const autoRouting = useAutoRouting({
@@ -256,14 +224,14 @@ export function ChatPage() {
     focusComposerEnd();
   };
 
-  // Pedido de manutenção do MR (ex.: sincronizar a branch com a alvo): vai ao Publicador, com volta, se ele pode receber
-  // (depois da publicação confirmada é assim que ele recebe, como para tratar as threads do MR). Senão, o "Para:" fica.
+  // Pedido de manutenção do MR (ex.: sincronizar a branch com a alvo): chama o Publicador, com volta, se ele pode receber
+  // (depois da publicação confirmada é assim que ele recebe, como para tratar as threads do MR).
   const draftToPublisher = (text: string) => {
-    draftToChat({ text, image: null });
-    const publisher = recipients.find(
-      (entry) => entry.modes.includes('returnToPrevious') && agents.some((agent) => agent.id === entry.agentId && actsOnlyOnPublish(agent)),
+    const publisher = agents.find(
+      (agent) =>
+        actsOnlyOnPublish(agent) && recipients.some(({ agentId, modes }) => agentId === agent.id && modes.includes('returnToPrevious')),
     );
-    if (run && publisher) chooseRecipient(run.id, publisher.agentId, 'returnToPrevious');
+    draftToChat({ text: publisher ? `@${publisher.name} ${text}` : text, image: null });
   };
 
   // Chat livre aberto com o pedido começado (ex.: "Descrever no chat livre" das filas): o texto ocupa o campo, sem enviar.
@@ -281,7 +249,7 @@ export function ChatPage() {
     setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
     focusComposerEnd();
   };
-  // (com o "Para:" de então), ou na hora com "Enviar agora", que interrompe a resposta.
+  // (para quem a fila aponta então), ou na hora com "Enviar agora", que interrompe a resposta.
   const queuedHold = queuedMessagesHold(isStreaming, run?.status, messages.at(-1));
   const sendQueued = async (queued: QueuedMessage) => {
     const infos = queued.attachments.flatMap((attachment) => (attachment.info ? [attachment.info] : []));
@@ -295,6 +263,7 @@ export function ChatPage() {
       return autoRouting.start({
         content: queued.text,
         attachments: infos,
+        mentionDefault: mentionDefaultOf(queued.text),
         onSent: rememberPreviews,
         onReturn: () => {
           returnToComposer(queued.text);
@@ -302,10 +271,9 @@ export function ChatPage() {
         },
         onSendFailed: () => undefined,
       });
-    // Como pedido novo, sem o "Para:": a fila inteira, do início.
+    // Como pedido novo: a fila inteira, do início.
     const target = queued.isNewRequest ? undefined : recipient;
-    const scope = queued.isNewRequest ? undefined : scopeOf(queued.text);
-    const isSent = await sendMessage(queued.text, infos, { resumeAgentId: target?.id, afterRecipient: target && after, scope });
+    const isSent = await sendMessage(queued.text, infos, { resumeAgentId: target?.id, afterRecipient: target && after });
     if (isSent) rememberPreviews();
     return isSent;
   };
@@ -337,15 +305,13 @@ export function ChatPage() {
     const content = draft;
     const sent = attachments.readyAttachments;
     setDraft('');
-    const markSent = () => {
-      attachments.markSent(sent);
-      choose(null);
-    };
+    const markSent = () => attachments.markSent(sent);
     // Escolha automática: os anexos ficam no campo até a mensagem sair; cancelada, o texto volta.
     if (routesAutomatically(content)) {
       void autoRouting.start({
         content,
         attachments: sent,
+        mentionDefault: mentionDefaultOf(content),
         onSent: markSent,
         onReturn: () => returnToComposer(content),
         onSendFailed: () => setDraft((current) => current || content),
@@ -355,7 +321,6 @@ export function ChatPage() {
     const isSent = await sendMessage(content, sent, {
       resumeAgentId: recipient?.id,
       afterRecipient: recipient && after,
-      scope: scopeOf(content),
     });
     if (!isSent) {
       setDraft((current) => current || content);
@@ -363,13 +328,6 @@ export function ChatPage() {
     }
     markSent();
   };
-  // A escolha automática falhou: o texto volta ao campo e o "Para:" abre para escolher à mão.
-  const chooseManually = () => {
-    autoRouting.cancel();
-    choose({ isAuto: false, scope: null });
-    setTargetMenuOpen(true);
-  };
-
   const hasMessages = messages.length > 0;
   const composer = (
     <>
@@ -394,7 +352,7 @@ export function ChatPage() {
           onRetry={autoRouting.retry}
           onChoose={autoRouting.choose}
           onConfirm={autoRouting.confirm}
-          onChooseManually={chooseManually}
+          onSendToWholeQueue={autoRouting.sendToWholeQueue}
         />
       )}
       {activeConversationId && (
@@ -421,34 +379,8 @@ export function ChatPage() {
           onAddFiles={attachments.addFiles}
           onRemoveAttachment={attachments.remove}
           lockedReason={lockedReason}
-          placeholder={composerPlaceholder(run?.status, recipient, after, m.chat.page.placeholder)}
-          recipient={
-            ((run && recipients.length > 0) || canScopeNewRequest || canAutoRoute) && (
-              <MessageTargetMenu
-                recipients={recipients}
-                agents={agents}
-                recipientId={recipient?.id ?? null}
-                after={after}
-                onRecipientChange={(agentId, nextAfter) => {
-                  if (run) chooseRecipient(run.id, agentId, nextAfter);
-                  chooseScope(null);
-                }}
-                requestAgents={canScopeNewRequest ? requestAgents : []}
-                scope={chosenScope}
-                onNewRequest={chooseNewRequest}
-                canAutoRoute={canAutoRoute}
-                isAuto={isAuto}
-                onAuto={chooseAuto}
-                opened={isTargetMenuOpen}
-                onOpenedChange={setTargetMenuOpen}
-              />
-            )
-          }
-          mentionables={canChooseScope ? requestAgents : []}
-          onMention={(agentId) => {
-            if (run) chooseRecipient(run.id, null, 'followQueue');
-            choose({ isAuto: false, scope: { agentId, reach: 'onlyAgent' } });
-          }}
+          placeholder={composerPlaceholder(run?.status, recipient, after, mentionables.length > 0, m.chat.page.placeholder)}
+          mentionables={mentionables}
         />
       </div>
       <ComposerControls />

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, invokeCore, launchOrquestra, sendMessage, skipSetup, test, useDemoForAgents } from './app';
+import { expect, invokeCore, sendMessage, skipSetup, test, useDemoForAgents } from './app';
 
 /** Situação da execução na coluna da fila (`RunStatus`). */
 const queueRail = (page: Page) => page.getByTestId('queue-rail');
@@ -56,45 +56,6 @@ test('a reprovação volta ao Desenvolvedor até a fila esperar você e, encerra
   await expect(row).toContainText('volta 3');
 });
 
-test('o agente escolhido no "Para:" fica gravado na conversa para as próximas mensagens', async ({ orquestra: { app, page }, dataDir }) => {
-  test.setTimeout(150_000);
-  await sendMessage(page, 'Crie uma função que valide CPF, com testes');
-  await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingPlanApproval');
-  await page.getByTestId('approve-plan').click();
-  await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
-
-  const recipient = page.getByTestId('message-target');
-  await expect(recipient).toHaveText('Para: Automático');
-  await recipient.click();
-  await page.getByTestId('resume-recipient-reviewer').click();
-  await recipient.click();
-  await page.getByTestId('resume-after-returnToPrevious').click();
-  await expect(recipient).toHaveText('Para: Revisor · e volta');
-
-  // Depois de enviar, a escolha continua: a próxima mensagem vai de novo para o Revisor.
-  await sendMessage(page, 'Revise de novo o tratamento de dígitos repetidos');
-  await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
-  await expect(recipient).toHaveText('Para: Revisor · e volta');
-
-  // Também depois de fechar e abrir o app.
-  const title = (await page.getByTestId('chat-title').textContent()) ?? '';
-  await app.close();
-  const reopened = await launchOrquestra(dataDir);
-  try {
-    await useDemoForAgents(reopened.page);
-    await reopened.page.getByTestId('conversation-item').getByRole('button', { name: title }).click();
-    const reopenedRecipient = reopened.page.getByTestId('message-target');
-    await expect(reopenedRecipient).toHaveText('Para: Revisor · e volta');
-
-    // O pedido novo apaga a escolha.
-    await reopenedRecipient.click();
-    await reopened.page.getByTestId('request-scope-whole').click();
-    await expect(reopenedRecipient).toHaveText('Para: Fila inteira');
-  } finally {
-    await reopened.app.close();
-  }
-});
-
 test('mensagem na fila de mensagens espera a aprovação do plano e sai quando a execução termina', async ({ orquestra: { page } }) => {
   await sendMessage(page, 'Crie uma função que valide CPF, com testes');
   await expect(queueRail(page)).toHaveAttribute('data-status', 'running');
@@ -115,7 +76,7 @@ test('mensagem na fila de mensagens espera a aprovação do plano e sai quando a
   await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingPlanApproval');
 });
 
-test('parado num bloqueio, o "Para:" deixa o Publicador resolver e o Desenvolvedor retoma', async ({ orquestra: { page } }) => {
+test('parado num bloqueio, chamar o Publicador com @ resolve e o Desenvolvedor retoma', async ({ orquestra: { page } }) => {
   test.setTimeout(150_000);
   // Perguntando antes, o primeiro bloqueio espera você; encerrado, a execução fica bloqueada.
   await invokeCore(page, 'agents.configureBuiltIn', { id: 'publisher', modelSource: 'global', models: [], extraInstructions: '' });
@@ -133,13 +94,12 @@ test('parado num bloqueio, o "Para:" deixa o Publicador resolver e o Desenvolved
   await page.getByTestId('recovery-end').click();
   await expect(queueRail(page)).toHaveAttribute('data-status', 'blocked');
 
-  const recipient = page.getByTestId('message-target');
-  await recipient.click();
-  await page.getByTestId('resume-recipient-publisher').click();
-  await expect(recipient).toHaveText('Para: Publicador · resolve o bloqueio');
-  await expect(page.getByTestId('composer-input')).toHaveAttribute('placeholder', /depois o Desenvolvedor retoma/);
-
-  await sendMessage(page, 'Publique a dependência para gerar o snapshot');
+  // O @ oferece o Publicador, que não atende pedidos novos mas pode destravar este.
+  await page.getByTestId('composer-input').fill('@Pub');
+  await page.getByTestId('agent-mention-publisher').click();
+  await page.getByTestId('composer-input').pressSequentially('publique a dependência para gerar o snapshot');
+  await page.getByTestId('send-button').click();
+  await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: Publicador · resolve o bloqueio');
   await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
   await expect(page.getByText('Publicador').first()).toBeVisible();
 });

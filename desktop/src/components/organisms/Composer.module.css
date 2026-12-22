@@ -37,6 +37,32 @@
   }
 }
 
+.field {
+  position: relative;
+}
+
+.input[data-mentioned] {
+  color: transparent;
+  caret-color: var(--o-text);
+}
+
+.mirrorFrame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* A mesma letra, o mesmo espaço e as mesmas quebras do campo (`.input`). */
+.mirror {
+  padding: 6px 4px 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--o-text);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
 .sendButton {
   background: var(--o-text);
   color: var(--o-main-bg);

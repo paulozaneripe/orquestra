@@ -187,6 +187,8 @@ pub enum RequestReach {
     OnlyAgent,
     /// A fila do começo até ele: quem vem depois não atua.
     UpToAgent,
+    /// Dele em diante, até o fim do pedido (com o Planejador antes, se ainda não há onde trabalhar).
+    FromAgent,
 }
 
 /// Pedido novo dirigido a um agente: a execução leva só a fatia da fila que ele pede. Sem escopo, o pedido é da fila
@@ -202,7 +204,7 @@ pub struct RequestScope {
 impl RequestScope {
     /// Os agentes do pedido (`request`: a parte da fila antes do Publicador, na ordem) que a execução leva. Só um agente
     /// que não é o Planejador, sem cópias de um trabalho anterior (`has_work_copies`), não saberia em que repositório
-    /// trabalhar: o Planejador vai antes dele, para escolher repositório e branch.
+    /// trabalhar: o Planejador vai antes dele, para escolher repositório e branch. O mesmo vale dele em diante.
     pub fn agents_of(&self, request: &[AgentProfile], has_work_copies: bool) -> Result<Vec<String>, String> {
         let index = request.iter().position(|agent| agent.id == self.agent_id);
         let index = index.ok_or_else(|| scope_agent_outside_request().to_string())?;
@@ -211,11 +213,13 @@ impl RequestScope {
             return Ok(ids(&request[..=index]));
         }
         let agent = &request[index];
+        let slice = if self.reach == RequestReach::FromAgent { ids(&request[index..]) } else { vec![agent.id.clone()] };
         if agent.role == AgentRole::Planner || has_work_copies {
-            return Ok(vec![agent.id.clone()]);
+            return Ok(slice);
         }
         let planner = request.iter().find(|agent| agent.role == AgentRole::Planner).ok_or_else(|| no_planner_for_scope(&agent.name))?;
-        Ok(vec![planner.id.clone(), agent.id.clone()])
+        // O Planejador vai uma vez só, mesmo numa fila que o põe depois do agente.
+        Ok(std::iter::once(planner.id.clone()).chain(slice.into_iter().filter(|id| *id != planner.id)).collect())
     }
 }
 
@@ -996,7 +1000,7 @@ impl Run {
         Ok(pending)
     }
 
-    /// O usuário encerrou no cartão: a execução termina reprovada ou bloqueada, e o "Para:"
+    /// O usuário encerrou no cartão: a execução termina reprovada ou bloqueada, e uma mensagem
     /// ainda continua dali.
     pub fn end_recovery(&mut self) -> Result<(), String> {
         let pending = self.take_pending_recovery()?;
@@ -1175,6 +1179,8 @@ mod tests {
         assert_eq!(slice(scope("planner", RequestReach::OnlyAgent), false).unwrap(), ["planner"]);
         assert_eq!(slice(scope("developer", RequestReach::UpToAgent), false).unwrap(), ["planner", "developer"]);
         assert_eq!(slice(scope("reviewer", RequestReach::UpToAgent), true).unwrap(), ["planner", "developer", "tester", "reviewer"]);
+        assert_eq!(slice(scope("developer", RequestReach::FromAgent), true).unwrap(), ["developer", "tester", "reviewer"]);
+        assert_eq!(slice(scope("tester", RequestReach::FromAgent), false).unwrap(), ["planner", "tester", "reviewer"]);
         // O Publicador não atende pedidos; sem o Planejador, um agente sozinho não sabe onde trabalhar.
         assert!(slice(scope("publisher", RequestReach::OnlyAgent), true).is_err());
         let without_planner: Vec<AgentProfile> = request.iter().filter(|a| a.id != "planner").cloned().collect();

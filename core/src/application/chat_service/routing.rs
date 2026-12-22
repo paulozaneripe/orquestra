@@ -1,4 +1,4 @@
-//! Escolha automática de quem atende um pedido numa fila: monta o que o "Para:" oferece agora, escolhe o LLM do
+//! Escolha automática de quem atende um pedido numa fila: monta para onde ele pode ir agora, escolhe o LLM do
 //! Orquestrador e pede a decisão (`intent_router`). Nada é executado aqui: a tela envia a mensagem com a escolha.
 use serde::Deserialize;
 
@@ -7,7 +7,7 @@ use crate::application::intent_router::{decide_route, RouteInput};
 use crate::domain::orchestration::Run;
 use crate::domain::effort::Effort;
 use crate::domain::provider::ProviderStatus;
-use crate::domain::routing::RouteDecision;
+use crate::domain::routing::{RouteChoice, RouteDecision, RouteOptions};
 
 /// O pedido de escolha automática, como a tela o manda.
 pub struct RouteCommand {
@@ -17,8 +17,11 @@ pub struct RouteCommand {
     pub conversation_id: Option<String>,
     pub queue_id: Option<String>,
     pub content: String,
-    /// Com quem a execução parada pode continuar, e em que modos: as mesmas opções do "Para:".
+    /// Com quem a execução parada pode continuar, e em que modos.
     pub resume: Vec<ResumeOption>,
+    /// O usuário chamou um agente com @: ele atende, e esta escolha (sempre com ele) vale se o texto não disser o que vem
+    /// depois ou se o LLM do Orquestrador falhar.
+    pub mention_default: Option<RouteChoice>,
     /// O LLM do Orquestrador escolhido nas Configurações; sem ele, o modelo pequeno do provedor do LLM global.
     pub model: Option<RouterModelChoice>,
     pub effort: Option<Effort>,
@@ -64,6 +67,11 @@ impl Drop for RouteReservation<'_> {
     }
 }
 
+/// O motivo registrado quando vale o padrão de quem foi chamado com @.
+fn mention_reason() -> &'static str {
+    tr("Você chamou o agente com @.", "You called the agent with @.")
+}
+
 fn no_router_model() -> &'static str {
     tr(
         "Sem LLM do Orquestrador: defina o LLM global dos agentes (ou escolha o LLM do Orquestrador nas Configurações).",
@@ -91,7 +99,16 @@ impl ChatService {
             if is_waiting { Vec::new() } else { self.request_agent_ids(&queue).iter().filter_map(|id| self.agents.find(id)).collect() };
         let resume: Vec<(AgentProfile, Vec<AfterRecipient>)> =
             command.resume.iter().filter_map(|option| Some((self.agents.find(&option.agent_id)?, option.modes.clone()))).collect();
-        let (provider, model, effort) = self.router_model(command.model.as_ref(), command.effort.as_ref())?;
+        let mentioned = match &command.mention_default {
+            Some(default) => Some(self.mentioned_agent(default, &request_agents, &resume)?),
+            None => None,
+        };
+        let fallback = command.mention_default.clone().map(|choice| RouteDecision::Route { choice, reason: mention_reason().into() });
+        let (provider, model, effort) = match self.router_model(command.model.as_ref(), command.effort.as_ref()) {
+            Ok(call) => call,
+            // Sem LLM do Orquestrador, quem foi chamado com @ ainda atende.
+            Err(error) => return fallback.ok_or(error),
+        };
 
         let cancel = CancelSignal::default();
         self.routing.lock().unwrap().insert(command.request_id.clone(), cancel.clone());
@@ -103,10 +120,33 @@ impl ChatService {
             queue_name: &queue.name,
             request_agents: &request_agents,
             resume: &resume,
+            mention: mentioned.as_ref().zip(command.mention_default.as_ref()),
             history,
             agent_name: &agent_name,
         };
-        decide_route(provider.as_ref(), model, effort, &input, &cancel).await.map_err(AppError::ProviderUnavailable)
+        // Chamado com @, um erro do LLM não segura o pedido: vale o padrão. Cancelada pelo usuário, a tela descarta a resposta.
+        match decide_route(provider.as_ref(), model, effort, &input, &cancel).await {
+            Ok(question @ RouteDecision::Clarify { .. }) => Ok(fallback.unwrap_or(question)),
+            Ok(decision) => Ok(decision),
+            Err(error) => fallback.ok_or(AppError::ProviderUnavailable(error)),
+        }
+    }
+
+    /// O agente chamado com @, se a escolha padrão dele cabe agora.
+    fn mentioned_agent(
+        &self,
+        default: &RouteChoice,
+        request_agents: &[AgentProfile],
+        resume: &[(AgentProfile, Vec<AfterRecipient>)],
+    ) -> Result<AgentProfile, AppError> {
+        let id = default.agent_id.as_deref().unwrap_or_default();
+        let options = RouteOptions {
+            request_agent_ids: request_agents.iter().map(|agent| agent.id.clone()).collect(),
+            resume: resume.iter().map(|(agent, modes)| (agent.id.clone(), modes.clone())).collect(),
+            mentioned_agent_id: Some(id.into()),
+        };
+        options.validate(default).map_err(AppError::RuleViolated)?;
+        self.agents.find(id).ok_or_else(|| AppError::NotFound(id.into()))
     }
 
     /// Cancela a escolha automática em andamento; `false` se ela já tinha voltado.
