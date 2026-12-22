@@ -28,6 +28,7 @@ export const chat = {
     message: 'Mensagem',
     attachFiles: 'Anexar arquivos',
     stopResponse: 'Parar resposta',
+    stopping: 'Parando…',
     sendMessage: 'Enviar mensagem',
     queueMessage: 'Pôr na fila (sai quando a resposta terminar)',
     /** Lista dos agentes do pedido ao digitar `@`. */

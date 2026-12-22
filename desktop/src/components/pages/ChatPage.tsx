@@ -277,11 +277,22 @@ export function ChatPage() {
     if (isSent) rememberPreviews();
     return isSent;
   };
+  // Parar leva um instante (os comandos do agente são encerrados e a cópia de trabalho, fechada): o botão avisa até lá.
+  const [stoppingConversationId, setStoppingConversationId] = useState<string | null>(null);
+  const isStopping = isStreaming && stoppingConversationId === activeConversationId;
+  useEffect(() => {
+    if (!isStreaming) setStoppingConversationId((stopping) => (stopping === activeConversationId ? null : stopping));
+  }, [isStreaming, activeConversationId]);
+  const stopActive = async () => {
+    setStoppingConversationId(activeConversationId);
+    const isCancelled = await cancelActive().catch(() => false);
+    if (!isCancelled) setStoppingConversationId(null);
+  };
   const { queued } = useQueuedMessageSender({
     conversationId: activeConversationId,
     hold: queuedHold,
     send: sendQueued,
-    cancel: cancelActive,
+    cancel: stopActive,
   });
   // Editar: o texto volta para o campo (abaixo do que já estava escrito) e os anexos também.
   const editQueued = (id: string) => {
@@ -371,7 +382,8 @@ export function ChatPage() {
           value={draft}
           onChange={setDraft}
           onSubmit={() => void submit()}
-          onStop={() => void cancelActive()}
+          onStop={() => void stopActive()}
+          isStopping={isStopping}
           isStreaming={isStreaming}
           autoFocus
           attachments={attachments.items}

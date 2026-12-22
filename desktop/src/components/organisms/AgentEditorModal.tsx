@@ -259,7 +259,7 @@ function BuiltInAgentForm({ agent, onDone }: BuiltInAgentFormProps) {
       )}
 
       {agent.role === 'tester' && (
-        <Alert variant="light" color="blue" icon={<IconBrandChrome size={16} />}>
+        <Alert variant="light" color="blue" icon={<IconBrandChrome size={16} />} styles={{ wrapper: { alignItems: 'flex-start' } }}>
           <Text size="sm">
             {t.testerVisualBefore}
             <b>Claude</b>

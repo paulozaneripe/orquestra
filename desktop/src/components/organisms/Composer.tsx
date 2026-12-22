@@ -21,6 +21,8 @@ interface ComposerProps {
   onSubmit: () => void;
   onStop: () => void;
   isStreaming: boolean;
+  /** Parar já foi pedido e a resposta ainda está terminando: o botão mostra isso e não aceita outro clique. */
+  isStopping?: boolean;
   autoFocus?: boolean;
   attachments: DraftAttachment[];
   /** Algum anexo subindo ou recusado: o envio espera. */
@@ -42,6 +44,7 @@ export function Composer({
   onSubmit,
   onStop,
   isStreaming,
+  isStopping = false,
   autoFocus,
   attachments,
   isAttachmentBlocked,
@@ -61,6 +64,7 @@ export function Composer({
   const hasContent = value.trim().length > 0 || attachments.length > 0;
   // Durante a resposta, enviar põe a mensagem na fila (sai quando a resposta terminar).
   const canSubmit = canWrite && hasContent && !isAttachmentBlocked;
+  const stopLabel = isStopping ? m.chat.composer.stopping : m.chat.composer.stopResponse;
   const sendLabel = isStreaming ? m.chat.composer.queueMessage : m.chat.composer.sendMessage;
 
   // `@` no fim do texto: a lista dos agentes que combinam com o que foi digitado. Esc fecha até o texto mudar.
@@ -230,7 +234,7 @@ export function Composer({
             </Tooltip>
           )}
           {isStreaming && (
-            <Tooltip label={m.chat.composer.stopResponse} withArrow>
+            <Tooltip label={stopLabel} withArrow>
               <ActionIcon
                 radius="xl"
                 size={36}
@@ -238,7 +242,9 @@ export function Composer({
                 color="dark"
                 className={classes.sendButton}
                 onClick={onStop}
-                aria-label={m.chat.composer.stopResponse}
+                loading={isStopping}
+                loaderProps={{ color: 'var(--o-main-bg)', size: 16 }}
+                aria-label={stopLabel}
                 data-testid="stop-button"
               >
                 <IconPlayerStopFilled size={16} />

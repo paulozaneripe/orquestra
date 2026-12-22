@@ -28,6 +28,7 @@ export const chat: typeof Source = {
     message: 'Message',
     attachFiles: 'Attach files',
     stopResponse: 'Stop response',
+    stopping: 'Stopping…',
     sendMessage: 'Send message',
     queueMessage: 'Queue (sent when the response ends)',
     mentions: 'Agents that can handle the request',

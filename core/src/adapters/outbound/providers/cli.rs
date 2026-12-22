@@ -361,6 +361,12 @@ pub async fn run_command(program: &Path, args: &[&str], env: CliEnv<'_>, timeout
     })
 }
 
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Parar não espera mais que isso pelo encerramento dos comandos da CLI.
+#[cfg(windows)]
+const END_TREE_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Como terminou uma chamada em streaming.
 pub enum RunEnd {
     /// O processo terminou; o stderr explica o erro quando a saída não trouxe o resultado.
@@ -369,7 +375,7 @@ pub enum RunEnd {
 }
 
 /// Roda a CLI na pasta de trabalho com `input` no stdin e entrega cada linha da saída a `on_line`, até o processo
-/// terminar ou o cancelamento (que encerra o processo na hora).
+/// terminar ou o cancelamento (que encerra na hora o processo e os comandos que ele abriu).
 pub async fn run_streaming(
     program: &Path,
     args: &[String],
@@ -414,6 +420,7 @@ pub async fn run_streaming(
                 }
             },
             _ = cancel.cancelled() => {
+                end_process_tree(&child).await;
                 let _ = child.kill().await;
                 writer.abort();
                 error_reader.abort();
@@ -429,6 +436,20 @@ pub async fn run_streaming(
     let stderr = error_reader.await.unwrap_or_default();
     Ok(RunEnd::Exited { stderr })
 }
+
+/// Encerra os comandos que a CLI abriu (builds, testes, servidores MCP) junto com ela. No Windows, encerrar um processo não
+/// encerra os filhos dele: parado o agente, um build seguia rodando e prendia os arquivos da cópia de trabalho.
+#[cfg(windows)]
+async fn end_process_tree(child: &tokio::process::Child) {
+    let Some(pid) = child.id() else { return };
+    let mut command = Command::new("taskkill");
+    command.args(["/T", "/F", "/PID", &pid.to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command.creation_flags(CREATE_NO_WINDOW);
+    let _ = tokio::time::timeout(END_TREE_TIMEOUT, command.status()).await;
+}
+
+#[cfg(not(windows))]
+async fn end_process_tree(_child: &tokio::process::Child) {}
 
 /// Ambiente do agente para a CLI (perfil git do Orquestra).
 pub fn workspace_env(workspace: &AgentWorkspace) -> impl Iterator<Item = (&str, &OsStr)> {
@@ -495,9 +516,9 @@ fn base_command(program: &Path, env: CliEnv<'_>) -> Command {
     for (name, value) in env {
         command.env(name, value);
     }
-    // Sem janela de console piscando a cada resposta (CREATE_NO_WINDOW).
+    // Sem janela de console piscando a cada resposta.
     #[cfg(windows)]
-    command.creation_flags(0x0800_0000);
+    command.creation_flags(CREATE_NO_WINDOW);
     command
 }
 
@@ -521,6 +542,31 @@ mod tests {
     use super::*;
 
     static MISSING: CliProgram = CliProgram { name: "Ferramenta X", command: "ferramenta-que-nao-existe-orquestra", known_locations: &[] };
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn stopping_also_ends_the_commands_the_cli_started() {
+        let folder = std::env::temp_dir().join(format!("orquestra-parar-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // A "CLI" abre outro programa, que segura a pasta dele enquanto roda (como um build na cópia de trabalho).
+        let args = ["/C", "ping -n 60 127.0.0.1"].map(String::from);
+        let cancel = CancelSignal::default();
+        let started = std::time::Instant::now();
+        // Só para depois de o segundo programa escrever: ele já está rodando.
+        let stop = |line: &str| if line.contains("127.0.0.1") { cancel.cancel() };
+        let end = run_streaming(Path::new("cmd"), &args, &[], &folder, Vec::new(), &cancel, stop).await;
+        assert!(matches!(end, Ok(RunEnd::Cancelled)));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let mut is_free = false;
+        for _ in 0..20 {
+            is_free = std::fs::remove_dir(&folder).is_ok();
+            if is_free {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(is_free, "o programa aberto pela CLI ainda roda na pasta");
+    }
 
     #[test]
     fn last_line_skips_blank_lines() {

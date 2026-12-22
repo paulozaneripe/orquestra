@@ -393,8 +393,7 @@ export const runs = {
     singleJudgeChooseMore: 'Escolha dois ou mais.',
     /** Aviso do Testador, em volta do nome "Claude" em negrito. */
     testerVisualBefore: 'Com um modelo ',
-    testerVisualAfter:
-      ', o Testador ganha o teste visual: abre o Chrome, navega pelo que foi implementado e anexa capturas como evidência para os juízes do Revisor.',
+    testerVisualAfter: ', o Testador também testa no Chrome e anexa capturas de tela para os juízes do Revisor.',
     extraInstructions: 'Instruções adicionais',
     extraInstructionsDescription: 'Somadas às instruções padrão do agente, que continuam valendo.',
     extraInstructionsPlaceholder: 'Ex.: escreva os planos em tópicos curtos e sempre cite os arquivos afetados.',

@@ -377,8 +377,7 @@ export const runs: typeof Source = {
     singleJudgeAddOne: 'Add one more judge to have a debate.',
     singleJudgeChooseMore: 'Choose two or more.',
     testerVisualBefore: 'With a ',
-    testerVisualAfter:
-      ' model, the Tester gets visual testing: it opens Chrome, navigates through what was implemented and attaches screenshots as evidence for the Reviewer judges.',
+    testerVisualAfter: ' model, the Tester also tests in Chrome and attaches screenshots for the Reviewer judges.',
     extraInstructions: 'Additional instructions',
     extraInstructionsDescription: "Added to the agent's default instructions, which still apply.",
     extraInstructionsPlaceholder: 'E.g.: write plans as short bullet points and always cite the affected files.',

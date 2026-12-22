@@ -14,6 +14,14 @@ use crate::domain::changes::{
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::repository::{has_git, WorkCopyClose, WORK_COPIES_FOLDER};
 
+/// Nome de uma cópia que já saiu e está sendo apagada em segundo plano, ao lado das outras.
+const DISCARDED_COPY_PREFIX: &str = ".apagando-";
+/// Tirar a cópia do lugar é instantâneo; um processo que acabou de ser encerrado ainda prende os arquivos por um momento.
+const DISCARD_ATTEMPTS: u32 = 4;
+const DISCARD_RETRY_WAIT: Duration = Duration::from_millis(250);
+/// Uma cópia pequena termina de sair neste tempo; uma grande (`node_modules`, `target`) segue saindo sem segurar a conversa.
+const DELETION_WAIT: Duration = Duration::from_millis(500);
+
 /// Até onde a varredura desce a partir de cada pasta raiz (`raiz/grupo/sistema/repositorio` = 3).
 const MAX_DEPTH: usize = 4;
 /// Pastas que nunca têm repositórios de projeto e podem ser enormes.
@@ -253,6 +261,12 @@ impl RepositoryWorkspace for GitRepositoryWorkspace {
             if !changes.is_empty() {
                 return Ok(WorkCopyClose::KeptWithChanges);
             }
+            if let Some(copies) = discard_folder(folder).await {
+                let _ = git(repository, &["worktree", "prune"], env, QUICK_TIMEOUT).await;
+                delete_discarded(copies).await;
+                return Ok(WorkCopyClose::Removed);
+            }
+            // Algum processo ainda prende a pasta: o git tira o que der, e o resto sai quando nada mais a prender.
             let path = folder.display().to_string();
             let removed = git(repository, &["worktree", "remove", path.as_str()], env, NETWORK_TIMEOUT).await;
             let _ = git(repository, &["worktree", "prune"], env, QUICK_TIMEOUT).await;
@@ -377,6 +391,35 @@ fn branch_open_elsewhere(branch: &str, folder: &Path) -> String {
     }
 }
 
+/// Tira a cópia do lugar trocando o nome dela, o que não depende do tamanho; devolve a pasta das cópias. Nulo: não deu.
+async fn discard_folder(folder: &Path) -> Option<PathBuf> {
+    let copies = folder.parent()?.to_path_buf();
+    let discarded = copies.join(format!("{DISCARDED_COPY_PREFIX}{}", uuid::Uuid::new_v4()));
+    for attempt in 1..=DISCARD_ATTEMPTS {
+        if std::fs::rename(folder, &discarded).is_ok() {
+            return Some(copies);
+        }
+        if attempt < DISCARD_ATTEMPTS {
+            tokio::time::sleep(DISCARD_RETRY_WAIT).await;
+        }
+    }
+    None
+}
+
+/// Apaga em segundo plano as cópias tiradas do lugar, também as que sobraram de um app fechado no meio, e a pasta das
+/// cópias, se ficou vazia.
+async fn delete_discarded(copies: PathBuf) {
+    let deletion = tokio::task::spawn_blocking(move || {
+        for entry in std::fs::read_dir(&copies).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with(DISCARDED_COPY_PREFIX) {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+        let _ = std::fs::remove_dir(&copies);
+    });
+    let _ = tokio::time::timeout(DELETION_WAIT, deletion).await;
+}
+
 fn work_copy_of_branch(listing: &str, branch: &str) -> Option<PathBuf> {
     let checked_out = format!("branch refs/heads/{branch}");
     listing.split("\n\n").find_map(|entry| {
@@ -467,6 +510,26 @@ mod tests {
         assert_eq!(workspace.close_work_copy(repository.to_str().unwrap(), &folder, &profile).await, Ok(WorkCopyClose::Removed));
         assert!(!folder.exists() && !folder.parent().unwrap().exists(), "a cópia sai, e a pasta das cópias vazia também");
         assert!(has_ref(&repository, "refs/heads/feature/CLOUD-1").await, "a branch fica");
+
+        // Com arquivos ignorados pelo git (node_modules), a cópia sai do lugar na hora e o que ela tinha sai em seguida, junto
+        // com o que sobrou de um app fechado no meio.
+        let heavy = base.join(WORK_COPIES_FOLDER).join("app-pesada");
+        workspace.open_work_copy(request("feature/CLOUD-1", &heavy)).await.unwrap();
+        std::fs::write(repository.join(".git").join("info").join("exclude"), "node_modules\n").unwrap();
+        std::fs::create_dir_all(heavy.join("node_modules").join("pacote")).unwrap();
+        std::fs::write(heavy.join("node_modules").join("pacote").join("index.js"), "x").unwrap();
+        let abandoned = base.join(WORK_COPIES_FOLDER).join(format!("{DISCARDED_COPY_PREFIX}antiga"));
+        std::fs::create_dir_all(abandoned.join("node_modules")).unwrap();
+        assert_eq!(workspace.close_work_copy(repository.to_str().unwrap(), &heavy, &profile).await, Ok(WorkCopyClose::Removed));
+        assert!(!heavy.exists());
+        for _ in 0..50 {
+            if !abandoned.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(!abandoned.exists(), "as sobras saem junto");
+        assert_eq!(workspace.find_work_copy(repository.to_str().unwrap(), "feature/CLOUD-1").await, None, "a branch fica livre");
 
         // Remoção que não terminou: o git já tirou a cópia, mas a pasta ficou (vazia ou com sobras presas no Windows).
         let leftover = base.join(WORK_COPIES_FOLDER).join("app-sobra");

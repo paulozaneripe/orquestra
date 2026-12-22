@@ -68,7 +68,8 @@ interface ChatState {
    * dele, `afterRecipient` (seguir a fila ou voltar a onde ela estava).
    */
   sendMessage: (content: string, attachments?: AttachmentInfo[], target?: MessageTarget) => Promise<boolean>;
-  cancelActive: () => Promise<void>;
+  /** Para a resposta da conversa aberta; `false` se não havia nenhuma. A execução ainda leva um instante para terminar. */
+  cancelActive: () => Promise<boolean>;
   /** Aprova o plano da conversa aberta com as branches escolhidas: a fila segue do agente depois do Planejador. */
   approvePlan: (choices: BranchChoice[]) => Promise<void>;
   /** Descarta o plano da conversa aberta sem a fila seguir. */
@@ -387,7 +388,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
 
     cancelActive: async () => {
       const conversationId = get().activeConversationId;
-      if (conversationId) await coreClient.cancel(conversationId);
+      return conversationId ? (await coreClient.cancel(conversationId)).ok : false;
     },
 
     approvePlan: (choices) => decideRun((conversationId) => coreClient.approvePlan(conversationId, choices)),
