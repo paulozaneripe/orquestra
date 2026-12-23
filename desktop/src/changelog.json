@@ -1,5 +1,39 @@
 [
   {
+    "version": "0.2.1",
+    "date": "2026-12-23",
+    "features": [
+      {
+        "pt-BR": "**Criação de repositórios pelo chat.** Em tarefas sem repositório, peça ao @Publicador para criar um repositório privado no GitHub ou GitLab conectado. Ele pede os dados que faltam na conversa e aguarda sua confirmação. Os arquivos da tarefa ficam locais.",
+        "en": "**Create repositories in chat.** For tasks without a linked repository, ask @Publisher to create a private repository on your connected GitHub or GitLab account. It asks for missing details in chat and waits for confirmation. Task files stay local."
+      }
+    ],
+    "improvements": [
+      {
+        "pt-BR": "**Status do chat.** A escolha do agente aparece junto ao campo de mensagem em todos os temas. O botão de parar cancela a escolha e preserva o texto.",
+        "en": "**Chat status.** Agent selection appears next to the message box in every theme. The stop button cancels selection and keeps your draft."
+      },
+      {
+        "pt-BR": "**Conclusão sem repositório.** O Publicador avisa quando não há nada a publicar e encerra a fila. O painel mostra quando ele está trabalhando e fica verde ao concluir.",
+        "en": "**Finishing without a repository.** The Publisher tells you when there is nothing to publish and closes the queue. The panel shows when the Publisher is working and turns green when done."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "**Retomada da fila.** A escolha automática respeita pedidos para seguir a fila a partir do agente indicado e evita repetir o planejamento já aprovado.",
+        "en": "**Resuming the queue.** Automatic routing respects requests to continue from the selected agent and avoids repeating an approved plan."
+      },
+      {
+        "pt-BR": "**Chamadas com volta.** Ao pedir que o Testador repita os testes e volte, o Publicador permanece verde durante e após a resposta.",
+        "en": "**Call and return.** When you ask the Tester to rerun tests and return, the Publisher stays green during and after the reply."
+      },
+      {
+        "pt-BR": "**Integração com o GitHub.** As mensagens de erro distinguem falhas de permissão de limites de chamadas da API.",
+        "en": "**GitHub integration.** Error messages distinguish permission failures from API rate limits."
+      }
+    ]
+  },
+  {
     "version": "0.2.0",
     "date": "2026-12-22",
     "features": [
