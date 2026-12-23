@@ -10,6 +10,10 @@
     ],
     "improvements": [
       {
+        "pt-BR": "**Mensagem imediata.** Seu pedido aparece no chat assim que você envia. A escolha automática aparece abaixo do balão quando o Orquestrador decide quem atende.",
+        "en": "**Instant messages.** Your request appears in chat as soon as you send it. The routing decision appears below the bubble once the Orchestrator selects an agent."
+      },
+      {
         "pt-BR": "**Status do chat.** A escolha do agente aparece junto ao campo de mensagem em todos os temas. O botão de parar cancela a escolha e preserva o texto.",
         "en": "**Chat status.** Agent selection appears next to the message box in every theme. The stop button cancels selection and keeps your draft."
       },

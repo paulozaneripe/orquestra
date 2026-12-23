@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { routeTargetOf, waitsForStart, WHOLE_QUEUE_CHOICE } from '../config/routing';
 import { coreClient } from '../core/coreClient';
-import type { AttachmentInfo, ResumeOption, RouteChoice, RouteOption } from '../core/types';
+import type { AttachmentInfo, Message, ResumeOption, RouteChoice, RouteOption } from '../core/types';
 import type { MessageTarget } from '../stores/useChatStore';
+import { selectActiveMessages, useChatStore } from '../stores/useChatStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { errorMessage } from '../utils/errors';
 
@@ -46,32 +47,48 @@ let lastRequestNumber = 0;
  */
 export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRoutingOptions) {
   const [flow, setFlow] = useState<AutoRoutingFlow | null>(null);
+  // O balão é local até o núcleo aceitar o envio. Só o recibo entra no histórico da conversa.
+  const [preview, setPreview] = useState<{
+    message: Message;
+    conversationId: string | null;
+    queueId: string | null;
+    lastId?: string;
+  } | null>(null);
   const pendingRef = useRef<RoutedRequest | null>(null);
   const requestIdRef = useRef<string | null>(null);
   const latest = useRef({ conversationId, queueId, resume, send });
   latest.current = { conversationId, queueId, resume, send };
 
-  const finish = useCallback(() => {
+  const finish = useCallback((sending = false) => {
     pendingRef.current = null;
     requestIdRef.current = null;
     setFlow(null);
+    if (!sending) setPreview(null);
   }, []);
+
+  const dispatch = useCallback(
+    async (pending: RoutedRequest, target: MessageTarget) => {
+      finish(true);
+      if (target.routing) setPreview((current) => current && { ...current, message: { ...current.message, routing: target.routing } });
+      try {
+        return await latest.current.send(pending.content, pending.attachments, target);
+      } finally {
+        if (!pendingRef.current) setPreview(null);
+      }
+    },
+    [finish],
+  );
 
   /** Envia o pedido pendente com a escolha (o motivo a registra na mensagem; à mão, não há); falhou, ele volta ao campo. */
   const sendWith = useCallback(
     async (choice: RouteChoice, reason?: string) => {
       const pending = pendingRef.current;
       if (!pending) return;
-      finish();
-      const isSent = await latest.current.send(
-        pending.content,
-        pending.attachments,
-        routeTargetOf(choice, reason === undefined ? undefined : { choice, reason }),
-      );
+      const isSent = await dispatch(pending, routeTargetOf(choice, reason === undefined ? undefined : { choice, reason }));
       if (isSent) pending.onSent();
       else pending.onReturn();
     },
-    [finish],
+    [dispatch],
   );
 
   /** Pergunta ao LLM do Orquestrador. Devolve se a mensagem saiu (ou ficou num cartão, que passa a cuidar dela). */
@@ -101,15 +118,12 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
         return true;
       }
       if (waitsForStart(decision.choice, useSettingsStore.getState().permissionMode)) {
+        const routing = { choice: decision.choice, reason: decision.reason };
+        setPreview((current) => current && { ...current, message: { ...current.message, routing } });
         setFlow({ phase: 'confirm', choice: decision.choice, reason: decision.reason });
         return true;
       }
-      finish();
-      const isSent = await latest.current.send(
-        pending.content,
-        pending.attachments,
-        routeTargetOf(decision.choice, { choice: decision.choice, reason: decision.reason }),
-      );
+      const isSent = await dispatch(pending, routeTargetOf(decision.choice, { choice: decision.choice, reason: decision.reason }));
       if (isSent) pending.onSent();
       else pending.onSendFailed();
       return isSent;
@@ -118,11 +132,27 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
       setFlow({ phase: 'failed', error: errorMessage(error) });
       return true;
     }
-  }, [finish]);
+  }, [dispatch]);
 
   const start = useCallback(
     (request: RoutedRequest) => {
       pendingRef.current = request;
+      setPreview({
+        conversationId: latest.current.conversationId,
+        queueId: latest.current.queueId,
+        lastId: selectActiveMessages(useChatStore.getState()).at(-1)?.id,
+        message: {
+          id: 'pending-route',
+          role: 'user',
+          content: request.content.trim(),
+          attachments: request.attachments,
+          status: 'complete',
+          providerId: null,
+          model: null,
+          createdAt: new Date().toISOString(),
+          routing: null,
+        },
+      });
       return ask();
     },
     [ask],
@@ -138,10 +168,11 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
   }, [finish]);
 
   // Outra conversa: a escolha desta não vale lá.
-  useEffect(() => cancel, [conversationId, cancel]);
+  useEffect(() => cancel, [conversationId, queueId, cancel]);
 
   return {
     flow,
+    preview: preview?.conversationId === conversationId && preview.queueId === queueId ? preview : null,
     start,
     cancel,
     retry: () => void ask(),

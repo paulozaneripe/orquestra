@@ -17,7 +17,7 @@ test.beforeEach(async ({ orquestra: { page } }) => {
   await page.getByTestId('queue-default').click();
 });
 
-test('Status do chat em cada tema, sem deslocar o campo e com cancelamento pelo botão de parar', async ({ orquestra: { page } }) => {
+test('O balão aparece antes da escolha em cada tema e cancelar restaura o texto', async ({ orquestra: { page } }) => {
   const input = page.getByTestId('composer-input');
   const rgb = (hex: string) =>
     'rgb(' +
@@ -33,7 +33,6 @@ test('Status do chat em cada tema, sem deslocar o campo e com cancelamento pelo 
     await page.keyboard.press('Escape');
     const prompt = 'Teste de escolha no tema ' + id;
     await input.fill(prompt);
-    const before = await input.boundingBox();
     await page.getByTestId('send-button').click();
     const status = await routingStrip(page).evaluate((el) => {
       const dots = el.querySelectorAll('span > span');
@@ -44,7 +43,8 @@ test('Status do chat em cada tema, sem deslocar o campo e com cancelamento pelo 
         background: getComputedStyle(el).backgroundColor,
         dots: dots.length,
         accent: getComputedStyle(dots[0]).backgroundColor,
-        top: document.querySelector('[data-testid="composer-input"]')!.getBoundingClientRect().top,
+        prompt: document.querySelector('[data-testid="user-message"]')?.textContent,
+        routing: document.querySelector('[data-testid="message-routing"]')?.textContent,
         label: stop.getAttribute('aria-label'),
       };
       stop.click();
@@ -56,7 +56,8 @@ test('Status do chat em cada tema, sem deslocar o campo e com cancelamento pelo 
       background: rgb(palette.main),
       dots: 3,
       accent: rgb(palette.accent),
-      top: before!.y,
+      prompt,
+      routing: undefined,
       label: 'Cancelar escolha do agente',
     });
     await expect(input).toHaveValue(prompt);
@@ -82,6 +83,7 @@ test('Automático: o pedido vai a quem a escolha indicar, com a linha da escolha
   // Pedido só de análise: o Planejador, sem alterar arquivos.
   await sendMessage(page, 'Analise a arquitetura do cadastro, sem implementar');
   await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: Planejador · só ele · sem alterar arquivos');
+  await expect(page.getByTestId('user-message')).toHaveCount(2);
   await expect(repliesOf(page, 'Planejador')).toHaveCount(2, { timeout: 90_000 });
   await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
 });
@@ -93,8 +95,8 @@ test('Pedido ambíguo: a pergunta aparece antes de qualquer agente e a resposta 
   await sendMessage(page, 'Quem deve revisar a validação de CPF?');
   await expect(routingStrip(page)).toHaveAttribute('data-phase', 'clarify');
   await expect(routingStrip(page)).toContainText('Quem deve revisar?');
-  // Nada começou: nenhuma mensagem foi enviada.
-  await expect(page.getByTestId('user-message')).toHaveCount(0);
+  await expect(page.getByTestId('user-message')).toHaveCount(1);
+  await expect(page.getByTestId('message-routing')).toHaveCount(0);
 
   await page.getByTestId('auto-routing-option-1').click();
   await expect(routingStrip(page)).toHaveCount(0);
@@ -112,6 +114,7 @@ test('Escolha que falha: tentar de novo, cancelar (o texto volta ao campo) ou ma
 
   await page.getByTestId('auto-routing-retry').click();
   await expect(routingStrip(page)).toHaveAttribute('data-phase', 'failed');
+  await expect(page.getByTestId('user-message')).toHaveCount(1);
 
   await page.getByTestId('auto-routing-cancel').click();
   await expect(routingStrip(page)).toHaveCount(0);
@@ -143,8 +146,8 @@ test('No modo "Perguntar sempre", o pedido que altera arquivos espera o Começar
 
   await sendMessage(page, 'Crie a função validaCpf');
   await expect(routingStrip(page)).toHaveAttribute('data-phase', 'confirm');
-  await expect(routingStrip(page)).toContainText('Escolha automática: Fila inteira');
-  await expect(page.getByTestId('user-message')).toHaveCount(0);
+  await expect(page.getByTestId('message-routing')).toHaveText('Escolha automática: Fila inteira');
+  await expect(page.getByTestId('user-message')).toHaveCount(1);
   await page.getByTestId('auto-routing-start').click();
   await expect(page.getByTestId('message-routing')).toHaveText('Escolha automática: Fila inteira');
   await expect(repliesOf(page, 'Planejador')).toHaveCount(1, { timeout: 90_000 });

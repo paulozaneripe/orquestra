@@ -341,7 +341,11 @@ export function ChatPage() {
     }
     markSent();
   };
-  const hasMessages = messages.length > 0;
+  const visibleMessages = useMemo(() => {
+    const preview = autoRouting.preview;
+    return preview && preview.lastId === messages.at(-1)?.id ? [...messages, preview.message] : messages;
+  }, [messages, autoRouting.preview]);
+  const hasMessages = visibleMessages.length > 0;
   const isRouting = autoRouting.flow?.phase === 'routing';
   const composer = (
     <>
@@ -381,13 +385,7 @@ export function ChatPage() {
       )}
       <div ref={composerSlotRef} className={hasMessages ? classes.composerSlot : undefined}>
         {isRouting && (
-          <div
-            className={classes.routingStatus}
-            data-empty={!hasMessages || undefined}
-            role="status"
-            data-testid="auto-routing"
-            data-phase="routing"
-          >
+          <div className={classes.routingStatus} role="status" data-testid="auto-routing" data-phase="routing">
             <WorkingDots />
             {m.runs.autoRouting.identifying}
           </div>
@@ -442,7 +440,7 @@ export function ChatPage() {
           <Box className={classes.chat} data-hidden={view !== 'chat' || undefined} {...(view !== 'chat' && { inert: '' })}>
             <MessageList
               key={activeConversationId ?? 'new'}
-              messages={messages}
+              messages={visibleMessages}
               hasOlderMessages={olderMessages.hasOlder}
               isLoadingOlder={olderMessages.isLoading}
               onLoadOlder={() => activeConversationId && void loadOlderMessages(activeConversationId)}

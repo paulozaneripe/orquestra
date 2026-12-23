@@ -67,7 +67,7 @@ export function AutoRoutingStrip({ flow, agents, onCancel, onRetry, onChoose, on
       <Group className={classes.strip} data-kind="plan" gap={8} wrap="nowrap" data-testid="auto-routing" data-phase="confirm">
         <IconRoute size={15} className={classes.icon} />
         <Text size="xs" className={classes.text} title={flow.reason}>
-          <b>{t.confirmTitle(routeChoiceLabel(flow.choice, agents, m))}</b> · {t.confirmDescription}
+          {t.confirmDescription}
         </Text>
         <Group gap={6} wrap="nowrap" ml="auto">
           {cancelButton}
