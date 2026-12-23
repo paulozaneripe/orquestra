@@ -264,7 +264,7 @@ export const settings: typeof Source = {
       },
       github: {
         secretLabel: 'Personal Access Token',
-        hint: 'Create it in Settings > Developer settings > Personal access tokens: the classic one with the repo and workflow scopes, or a fine-grained one with Pull requests, Contents and Actions (read and write).',
+        hint: 'In Settings > Developer settings > Personal access tokens, check the resource owner and selected repositories. Creating private repositories requires Repository creation or Administration write permission for fine-grained tokens, or the repo scope for classic tokens. For publishing, also check Pull requests, Contents and Actions as needed.',
       },
       youtrack: {
         secretLabel: 'Permanent token',

@@ -41,7 +41,7 @@ export function EmptyState({ composer }: EmptyStateProps) {
     ...(queue ? [{ kind: 'freeChat' as const, onClick: startFreeChat }] : []),
   ];
   return (
-    <Stack className={classes.wrapper} align="center" justify="center" gap={24}>
+    <Stack className={classes.wrapper} align="center" justify="center" gap={queue ? 40 : 24}>
       <Stack gap={6} align="center">
         <Title order={2} fw={500} c="var(--o-text)">
           {t.title}

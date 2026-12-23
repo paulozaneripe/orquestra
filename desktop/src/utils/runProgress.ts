@@ -165,11 +165,24 @@ export function runAgentsProgress(run: Run, messages: RunMessage[], publishAgent
   const guestResolver = run.hasOpenBlocker && acting === run.chosenResolverId && !run.agentIds.includes(acting ?? '') ? acting : undefined;
   // Quem atua na publicação espera no fim, salvo num pedido com escopo que não tem o que publicar (sem o Desenvolvedor).
   const awaitsPublication = run.kind === 'task' && (!run.scope || run.publishes);
+  // Sem repositório, o aviso final é uma resposta da tarefa, fora da lista de agentes que podem retomá-la.
+  // Depois de uma chamada com volta, a última resposta pode ser de outro agente.
+  // Se a fila voltou a andar, só o aviso desta passagem pode concluir o Publicador.
+  const settled = run.status === 'approved' || run.status === 'completed';
+  const lastStep = settled ? [...ofRun].reverse().find((message) => message.step === 'delivery') : ofRun.at(-1);
+  const notice = !run.repositories.length && run.nextIndex >= run.agentIds.length && lastStep?.step === 'delivery' ? lastStep : null;
   const upcoming: RunAgentProgress[] = awaitsPublication
     ? publishAgentIds
         .filter((id) => !run.agentIds.includes(id))
         .map((agentId, index): RunAgentProgress => {
           if (agentId === guestResolver) return { agentId, ...stateAtCurrent(run, ofRun, agentId) };
+          const previous = beforeDetour?.find((item) => item.agentId === agentId);
+          if (previous) return previous;
+          if (notice?.agentId === agentId) {
+            if (notice.status === 'streaming' && run.status === 'running') return { agentId, state: 'active', result: t.running };
+            if (notice.status === 'complete') return { agentId, state: 'succeeded', result: t.completed };
+            if (run.status === 'cancelled' || run.status === 'failed') return { agentId, ...stateAtCurrent(run, ofRun, agentId) };
+          }
           return { agentId, state: 'pending', result: index === 0 ? t.actsOnPublish : t.actsAfterPublication };
         })
     : [];
@@ -199,8 +212,9 @@ export function runAgentsProgress(run: Run, messages: RunMessage[], publishAgent
 }
 
 /** Texto curto da situação da execução, com quem atua ou quem espera a resposta (ex.: "Desenvolvedor atuando"). */
-export function runStatusText(run: Run, agents: AgentProfile[], statusLabel: string): string {
-  const current = agents.find((a) => a.id === currentAgentId(run));
+export function runStatusText(run: Run, agents: AgentProfile[], statusLabel: string, progress: RunAgentProgress[]): string {
+  const actingId = currentAgentId(run) ?? progress.find((item) => item.state === 'active')?.agentId;
+  const current = agents.find((a) => a.id === actingId);
   const t = uiTexts().runs.statusText;
   if (run.status === 'running' && current) return t.acting(current.name);
   if (run.status === 'awaitingBlockerAnswer' && current) return t.awaitsYourAnswer(current.name);
@@ -232,8 +246,8 @@ export function lastPanelVotes(messages: RunMessage[]): PanelVotes | null {
 }
 
 /** Selo da situação da conversa no painel: quem atua ou espera, ou a situação da execução mais recente. */
-export function runOverviewStatus(run: Run, agents: AgentProfile[]): { label: string; color: MantineColor } {
+export function runOverviewStatus(run: Run, agents: AgentProfile[], progress: RunAgentProgress[]): { label: string; color: MantineColor } {
   // Uma tarefa aprovada que espera o usuário publicar (sem isso, o selo diria só "Aprovada").
   if (run.kind === 'task' && canDeliver(run)) return { label: uiTexts().runs.awaitingPublication, color: 'yellow' };
-  return { label: runStatusText(run, agents, runStatusLabel(run.status)), color: RUN_STATUS_COLOR[run.status] };
+  return { label: runStatusText(run, agents, runStatusLabel(run.status), progress), color: RUN_STATUS_COLOR[run.status] };
 }

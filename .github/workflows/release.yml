@@ -38,8 +38,16 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
+      - name: Gerar notas a partir das novidades do aplicativo
+        shell: bash
+        run: node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/orquestra-notes.md"
       - run: npm run core:build
       - run: npm run build
       - run: npm run release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publicar título e notas no GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --title "Orquestra ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/orquestra-notes.md"

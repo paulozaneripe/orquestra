@@ -267,7 +267,7 @@ export const settings = {
       },
       github: {
         secretLabel: 'Personal Access Token',
-        hint: 'Crie em Settings > Developer settings > Personal access tokens: o clássico com os escopos repo e workflow, ou o fine-grained com Pull requests, Contents e Actions (leitura e escrita).',
+        hint: 'Em Settings > Developer settings > Personal access tokens, confira o proprietário e os repositórios selecionados. Para criar repositórios privados, o token fine-grained precisa de escrita em Repository creation ou Administration. O clássico precisa do escopo repo. Para publicar, confira também Pull requests, Contents e Actions conforme o uso.',
       },
       youtrack: {
         secretLabel: 'Token permanente',

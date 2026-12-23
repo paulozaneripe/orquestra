@@ -1,5 +1,6 @@
 mod orchestration;
 mod routing;
+pub(crate) use orchestration::no_repository_notice;
 
 pub use routing::{ResumeOption, RouteCommand, RouterModelChoice};
 
@@ -210,6 +211,7 @@ impl ChatService {
             publishing_approval: PublishingApproval::ByPermissionMode,
             // Só o chat livre cria agentes, filas e servidores MCP: nas filas, os agentes estão trabalhando numa tarefa.
             offers_app_tools: true,
+            publisher_chat: false,
             allows_sending_out: true,
         };
         conversation.push_message(assistant_message);
@@ -1204,7 +1206,7 @@ mod tests {
                 ("judgeDebate", "approved"),
                 ("judgeDebate", "approved"),
                 ("judgeDebate", "rejected"),
-                ("verdict", "approved"),
+                ("verdict", "approved"), ("delivery", "-"),
             ]
         );
         let agents: Vec<&str> = conversation.messages.iter().filter_map(|m| m.agent_id.as_deref()).collect();
@@ -1410,7 +1412,7 @@ mod tests {
         assert_eq!((answered.status, answered.developer_returns, answered.has_open_blocker), (RunStatus::Approved, 0, false));
         assert_eq!(
             steps(&conversation)[4..],
-            [("blockerResolution", "-"), ("implementation", "-"), ("test", "approved"), ("judgeReview", "approved"), ("verdict", "approved")]
+            [("blockerResolution", "-"), ("implementation", "-"), ("test", "approved"), ("judgeReview", "approved"), ("verdict", "approved"), ("delivery", "-")]
         );
         assert!(service.dismiss_blocker(&receipt.conversation_id).await.is_err(), "não há bloqueio esperando");
     }
@@ -1544,7 +1546,7 @@ mod tests {
                 ("implementation", "-"),
                 ("test", "approved"),
                 ("judgeReview", "approved"),
-                ("verdict", "approved")
+                ("verdict", "approved"), ("delivery", "-")
             ],
             "o Desenvolvedor retoma depois dele e a fila segue"
         );
@@ -1938,7 +1940,7 @@ mod tests {
         service.approve_step(&conversation_id, &run.awaiting_step.unwrap().message_id).unwrap();
         let conversation = settled_run(&service, &conversation_id).await;
         assert_eq!(run_of(&conversation).status, RunStatus::Approved, "{:?}", steps(&conversation));
-        assert!(steps(&conversation).ends_with(&[("test", "approved"), ("judgeReview", "approved"), ("verdict", "approved")]));
+        assert!(steps(&conversation).ends_with(&[("test", "approved"), ("judgeReview", "approved"), ("verdict", "approved"), ("delivery", "-")]));
 
         // Só com dúvidas: o Testador sem a linha do resultado espera; pronto, segue. A pergunta da etapa chega a ele.
         set_policies(&[("tester", ResultApproval::WhenInDoubt)]);
@@ -1967,6 +1969,49 @@ mod tests {
 
         // Encerrar ou aprovar sem nada esperando é recusado.
         assert!(matches!(service.discard_step(&conversation_id).await, Err(AppError::RuleViolated(_))));
+    }
+
+    #[tokio::test]
+    async fn explicit_continuation_runs_the_remaining_queue_after_a_local_plan() {
+        use crate::domain::orchestration::{RequestReach, RunStatus};
+        use crate::domain::routing::{RouteChoice, RouteDecision, RouteKind};
+
+        let service = queue_service();
+        configure_queue(&service, "aprova", &["aprova"]);
+        for content in ["@Desenvolvedor siga a fila depois", "então vá para o desenvolvimento", "siga a fila"] {
+            let mut plan = queue_command(None, "planeje um aplicativo local");
+            plan.scope = Some(RequestScope { agent_id: "planner".into(), reach: RequestReach::OnlyAgent });
+            let id = service.send(plan).unwrap().conversation_id;
+            let waiting = settled_run(&service, &id).await;
+            assert_eq!(waiting.run.unwrap().status, RunStatus::AwaitingPlanApproval);
+            service.approve_plan(&id, &[]).await.unwrap();
+            let planned = settled_run(&service, &id).await;
+            assert_eq!(planned.run.unwrap().status, RunStatus::Completed);
+
+            let decision = service.route_request(RouteCommand {
+                request_id: id.clone(),
+                conversation_id: Some(id.clone()),
+                queue_id: None,
+                content: content.into(),
+                resume: vec![],
+                mention_default: content.starts_with('@').then(|| RouteChoice::normalized(
+                    RouteKind::OnlyAgent, Some("developer".into()), None, false,
+                )),
+                model: None,
+                effort: None,
+            }).await.unwrap();
+            let RouteDecision::Route { choice, .. } = decision else { panic!("esperava uma escolha") };
+            assert_eq!(choice.kind, RouteKind::FromAgent);
+            assert_eq!(choice.agent_id.as_deref(), Some("developer"));
+            let mut next = queue_command(Some(id.clone()), content);
+            next.scope = Some(RequestScope { agent_id: choice.agent_id.unwrap(), reach: RequestReach::FromAgent });
+            service.send(next).unwrap();
+            let done = settled_run(&service, &id).await;
+            let run = done.run.as_ref().unwrap();
+            assert_eq!(run.agent_ids, ["developer", "tester", "reviewer"]);
+            assert_eq!(run.status, RunStatus::Approved);
+            assert_eq!(steps(&done)[..3], [("plan", "-"), ("implementation", "-"), ("test", "approved")]);
+        }
     }
 
     #[tokio::test]

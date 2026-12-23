@@ -102,6 +102,8 @@ pub struct ToolSessionContext {
     pub publishing_approval: PublishingApproval,
     /// Recebe as ferramentas do próprio Orquestra (criar agentes, filas e servidores MCP): só o chat livre.
     pub offers_app_tools: bool,
+    /// Só o Publicador chamado no chat pode oferecer criação, sempre com aprovação.
+    pub publisher_chat: bool,
     /// Pode levar o trabalho adiante: commit, push e as ferramentas que escrevem no GitLab, GitHub ou YouTrack. Falso num
     /// pedido com escopo (`RequestScope`), que não publica: a recusa vem antes do modo de permissão.
     pub allows_sending_out: bool,
@@ -283,7 +285,9 @@ impl ToolHub {
         }
         for source in &self.sources {
             let Ok(Some((_, definitions))) = self.definitions_of(source.as_ref()).await else { continue };
-            offered.extend(definitions.into_iter().map(|definition| OfferedTool { name: offered_name(source.kind(), &definition.name), definition }));
+            offered.extend(definitions.into_iter()
+                .filter(|d| d.name != "create_repository" || context.publisher_chat)
+                .map(|definition| OfferedTool { name: offered_name(source.kind(), &definition.name), definition }));
         }
         if let Some(servers) = &self.custom_servers {
             for (server, definitions) in servers.offered_tools().await {
@@ -305,6 +309,10 @@ impl ToolHub {
             return Ok(self.call_custom_tool(token, &context, name, arguments).await);
         };
         let kind = source.kind();
+        let creating = tool == "create_repository" && kind.is_code_host();
+        if creating && !context.publisher_chat {
+            return Ok(unknown_tool(name));
+        }
         let (access, definitions) = match self.definitions_of(source.as_ref()).await {
             Ok(Some(found)) => found,
             Ok(None) => {
@@ -331,7 +339,8 @@ impl ToolHub {
             preview: None,
             detail: None,
         };
-        if let CliVerdict::Refuse(reason) = self.authorize(token, context.permission_mode, context.publishing_approval, &activity).await {
+        let approval = if creating { PublishingApproval::Always } else { context.publishing_approval };
+        if let CliVerdict::Refuse(reason) = self.authorize(token, context.permission_mode, approval, &activity).await {
             return Ok(ToolOutput::error(reason));
         }
 
@@ -537,8 +546,11 @@ impl ToolHub {
         publishing: PublishingApproval,
         activity: &ToolActivity,
     ) -> Result<Option<Value>, &'static str> {
-        let allows_sending_out = self.session(token).map_or(true, |context| context.allows_sending_out);
-        if !allows_sending_out && sends_work_out(activity) {
+        let context = self.session(token).ok();
+        let creating = context.as_ref().is_some_and(|c| c.publisher_chat)
+            && activity.tool == "create_repository" && activity.access == ToolAccess::Write
+            && matches!(activity.family, ToolFamily::Github | ToolFamily::Gitlab);
+        if context.is_some_and(|c| !c.allows_sending_out) && !creating && sends_work_out(activity) {
             self.publish(activity, ToolCallStatus::Denied, Some(scoped_request_refusal()));
             return Err(scoped_request_refusal());
         }
@@ -752,6 +764,7 @@ mod tests {
             permission_mode: mode,
             publishing_approval: PublishingApproval::Always,
             offers_app_tools: false,
+            publisher_chat: false,
             allows_sending_out: true,
         }
     }
@@ -1023,6 +1036,42 @@ mod tests {
         let output = hub.call_tool(&token, "orquestra_create_agent", json!({ "name": "Sem instruções" })).await.unwrap();
         assert!(output.is_error, "argumento obrigatório faltando");
         assert!(events.0.lock().unwrap().is_empty(), "nenhum cartão de aprovação para o que não pode ser criado");
+    }
+
+    #[tokio::test]
+    async fn creating_a_repository_is_exclusive_to_publisher_chat_and_always_asks() {
+        use crate::adapters::outbound::tools::github::GithubTools;
+        let events = Arc::new(Recorder::default());
+        let hub = Arc::new(ToolHub::new(vec![Arc::new(GithubTools::new())], Arc::new(FakeCredentials(vec![IntegrationKind::Github])), events.clone()));
+        hub.serve_at(ToolServerAddress {
+            mcp_url: "http://127.0.0.1:1/mcp".into(),
+            hook_url: "http://127.0.0.1:1/hook".into(),
+            english_hook_url: "http://127.0.0.1:1/hook/en".into(),
+        });
+        let tool = "github_create_repository";
+        let normal = hub.open_session(context(PermissionMode::BypassPermissions));
+        let token = normal.endpoint().unwrap().token;
+        assert!(!hub.list_tools(&token).await.unwrap().iter().any(|t| t.name == tool));
+        assert!(hub.call_tool(&token, tool, json!({})).await.unwrap().is_error);
+        let session = hub.open_session(ToolSessionContext {
+            publisher_chat: true, allows_sending_out: false, publishing_approval: PublishingApproval::ByPermissionMode,
+            ..context(PermissionMode::BypassPermissions)
+        });
+        let token = session.endpoint().unwrap().token;
+        assert!(hub.list_tools(&token).await.unwrap().iter().any(|t| t.name == tool));
+        let call = tokio::spawn({
+            let hub = hub.clone();
+            async move { hub.call_tool(&token, tool, json!({"name":"exemplo"})).await.unwrap() }
+        });
+        let id = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            loop {
+                if let Some(activity) = events.0.lock().unwrap().first() { break activity.call_id.clone(); }
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        assert_eq!(events.statuses(), [ToolCallStatus::AwaitingApproval]);
+        assert!(hub.resolve_approval(&id, false));
+        assert!(call.await.unwrap().is_error);
     }
 
     #[tokio::test]

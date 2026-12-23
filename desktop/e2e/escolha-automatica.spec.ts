@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { THEMES } from '../src/theme/themes';
 import { expect, invokeCore, sendMessage, skipSetup, test, useDemoForAgents } from './app';
 
 // O Eco faz o papel do LLM do Orquestrador: escolhe pelas palavras do pedido ("rode os testes" → Testador, analise → Planejador só
@@ -14,6 +15,54 @@ test.beforeEach(async ({ orquestra: { page } }) => {
   await page.reload();
   await skipSetup(page);
   await page.getByTestId('queue-default').click();
+});
+
+test('Status do chat em cada tema, sem deslocar o campo e com cancelamento pelo botão de parar', async ({ orquestra: { page } }) => {
+  const input = page.getByTestId('composer-input');
+  const rgb = (hex: string) =>
+    'rgb(' +
+    hex
+      .slice(1)
+      .match(/../g)!
+      .map((pair) => parseInt(pair, 16))
+      .join(', ') +
+    ')';
+  for (const { id, palette } of THEMES) {
+    await page.getByTestId('theme-menu').click();
+    await page.getByTestId('theme-option-' + id).click();
+    await page.keyboard.press('Escape');
+    const prompt = 'Teste de escolha no tema ' + id;
+    await input.fill(prompt);
+    const before = await input.boundingBox();
+    await page.getByTestId('send-button').click();
+    const status = await routingStrip(page).evaluate((el) => {
+      const dots = el.querySelectorAll('span > span');
+      const stop = document.querySelector<HTMLButtonElement>('[data-testid="stop-button"]')!;
+      const result = {
+        text: el.textContent,
+        color: getComputedStyle(el).color,
+        background: getComputedStyle(el).backgroundColor,
+        dots: dots.length,
+        accent: getComputedStyle(dots[0]).backgroundColor,
+        top: document.querySelector('[data-testid="composer-input"]')!.getBoundingClientRect().top,
+        label: stop.getAttribute('aria-label'),
+      };
+      stop.click();
+      return result;
+    });
+    expect(status, id).toEqual({
+      text: 'Escolhendo agente…',
+      color: rgb(palette.textDimmed),
+      background: rgb(palette.main),
+      dots: 3,
+      accent: rgb(palette.accent),
+      top: before!.y,
+      label: 'Cancelar escolha do agente',
+    });
+    await expect(input).toHaveValue(prompt);
+    await expect(routingStrip(page)).toHaveCount(0);
+    await expect(page.getByTestId('user-message')).toHaveCount(0);
+  }
 });
 
 test('Automático: o pedido vai a quem a escolha indicar, com a linha da escolha abaixo da mensagem', async ({ orquestra: { page } }) => {

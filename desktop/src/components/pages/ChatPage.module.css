@@ -52,6 +52,22 @@
   pointer-events: auto;
 }
 
+.routingStatus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px 8px;
+  color: var(--o-text-dimmed);
+  background: var(--o-main-bg);
+  font-size: var(--mantine-font-size-sm);
+  line-height: 20px;
+
+  /* Na tela inicial ocupa o intervalo antes do campo, sem deslocá-lo. */
+  &[data-empty] {
+    margin-top: -32px;
+  }
+}
+
 /* Fundo sólido só da metade do campo para baixo (controles e aviso), para o texto atrás não atrapalhar a leitura. Fica na
    camada mais baixa do campo flutuante (z-index -1 no contexto dele), abaixo do campo, dos controles e do aviso. */
 .composerSlot {

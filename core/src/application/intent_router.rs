@@ -38,8 +38,10 @@ bloqueio e o Desenvolvedor retoma).
 - {\"kind\":\"clarify\",\"question\":\"...\",\"options\":[{\"label\":\"...\",\"kind\":\"...\",\"agentId\":\"...\"}]}: quando o \
 pedido é ambíguo entre opções que mudam o resultado; cada opção é uma das acima.
 Regras: \"readOnly\": true quando o pedido é só de análise, explicação ou consulta, sem alterar arquivos (ex.: \"sem \
-implementar\", \"explique\", \"analise\"). Use só os agentId listados. Na dúvida entre fazer menos e fazer mais, faça menos: \
-nunca escolha a fila inteira para um pedido que cabe num agente. \"reason\" é uma frase curta, no idioma do usuário, dizendo o \
+implementar\", \"explique\", \"analise\"). Use só os agentId listados. Na dúvida entre fazer menos e fazer mais, faça menos. \
+Um pedido de implementação completa usa wholeQueue. Para seguir a fila a partir de uma etapa, use fromAgent com o agente \
+da etapa pedida, mesmo que o Planejador tenha respondido por último. Só use onlyAgent para trabalho isolado. \
+\"reason\" é uma frase curta, no idioma do usuário, dizendo o \
 porquê da escolha.";
 const ROUTER_INSTRUCTION_EN: &str = "You decide who handles the user's request in a queue of AI agents. Reply only with a JSON \
 object, with no text around it. Pick one of these options:
@@ -58,7 +60,8 @@ the blocker and the Developer resumes).
 request is ambiguous between options that change the outcome; each option is one of the above.
 Rules: \"readOnly\": true when the request is only analysis, explanation or a question, without changing files (e.g. \
 \"without implementing\", \"explain\", \"analyze\"). Use only the listed agentIds. When in doubt between doing less and doing \
-more, do less: never pick the whole queue for a request that fits one agent. \"reason\" is a short sentence, in the user's \
+more, do less. Use wholeQueue for complete implementation requests. To follow the queue from a stage, use fromAgent with \
+the requested stage's agent even if the Planner replied last. Only use onlyAgent for isolated work. \"reason\" is a short sentence, in the user's \
 language, saying why.";
 
 /// O que a escolha automática considera: o pedido, a fila e para onde ele pode ir agora.

@@ -148,6 +148,10 @@ fn is_orchestration(system: &str) -> bool {
 }
 
 fn compose_reply(request: &ChatRequest) -> String {
+    let notice = crate::application::chat_service::no_repository_notice();
+    if request.system_prompt.as_deref().is_some_and(|prompt| prompt.contains(notice)) {
+        return notice.into();
+    }
     if request.system_prompt.as_deref().is_some_and(|p| p.starts_with(ROUTER_HEADING) || p.starts_with(ROUTER_HEADING_EN)) {
         return route_reply(last_user_text(request));
     }

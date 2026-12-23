@@ -56,6 +56,9 @@ impl ToolSource for GitlabTools {
     }
 
     async fn call_tool(&self, access: &IntegrationAccess, name: &str, arguments: Value) -> Result<ToolOutput, String> {
+        if name == "create_repository" {
+            return super::projects::create(self.kind(), access, arguments).await;
+        }
         let api = Api { client: &self.client, access };
         let result = match name {
             SEARCH_PROJECTS => search_projects(&api, arguments).await,
@@ -119,6 +122,7 @@ fn definitions() -> Vec<ToolDefinition> {
         access,
     };
     vec![
+        super::projects::definition(),
         tool(
             SEARCH_PROJECTS,
             tr(
@@ -851,7 +855,7 @@ mod tests {
     #[test]
     fn only_publishing_tools_write() {
         let writes: Vec<String> = definitions().into_iter().filter(|d| d.access == ToolAccess::Write).map(|d| d.name).collect();
-        assert_eq!(writes, [REPLY_TO_MERGE_REQUEST_DISCUSSION, RESOLVE_MERGE_REQUEST_DISCUSSION, ADD_MERGE_REQUEST_NOTE, CREATE_MERGE_REQUEST, UPDATE_MERGE_REQUEST]);
+        assert_eq!(writes, ["create_repository", REPLY_TO_MERGE_REQUEST_DISCUSSION, RESOLVE_MERGE_REQUEST_DISCUSSION, ADD_MERGE_REQUEST_NOTE, CREATE_MERGE_REQUEST, UPDATE_MERGE_REQUEST]);
         assert!(definitions().iter().all(|d| d.input_schema["type"] == "object"));
     }
 
@@ -906,13 +910,14 @@ mod tests {
     fn descriptions_follow_the_language_and_names_and_schemas_do_not() {
         use crate::domain::locale::with_locale;
         let (portuguese, english) = (definitions(), with_locale(Locale::En, definitions));
+        let search = portuguese.iter().position(|tool| tool.name == SEARCH_PROJECTS).unwrap();
         let names = |tools: &[ToolDefinition]| tools.iter().map(|tool| tool.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(&portuguese), names(&english));
-        assert!(portuguese[0].description.starts_with("Busca projetos do GitLab"));
-        assert!(english[0].description.starts_with("Searches GitLab projects"));
+        assert!(portuguese[search].description.starts_with("Busca projetos do GitLab"));
+        assert!(english[search].description.starts_with("Searches GitLab projects"));
         let schema_keys = |tool: &ToolDefinition| tool.input_schema["properties"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
         assert!(portuguese.iter().zip(&english).all(|(pt, en)| schema_keys(pt) == schema_keys(en) && pt.access == en.access));
-        assert_eq!(english[0].input_schema["properties"]["search"]["description"], "Part of the name or path.");
+        assert_eq!(english[search].input_schema["properties"]["search"]["description"], "Part of the name or path.");
         assert!(with_locale(Locale::En, || truncate("abc", 1)).ends_with("[cut: the text exceeds 1 characters]"));
     }
 }

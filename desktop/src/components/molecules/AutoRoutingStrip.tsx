@@ -1,4 +1,4 @@
-import { Button, Group, Loader, Stack, Text } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconHelpCircle, IconListNumbers, IconPlayerPlay, IconRefresh, IconRoute, IconX } from '@tabler/icons-react';
 
 import { routeChoiceLabel } from '../../config/routing';
@@ -8,7 +8,7 @@ import { useMessages } from '../../i18n';
 import classes from './RunActionStrip.module.css';
 
 interface AutoRoutingStripProps {
-  flow: AutoRoutingFlow;
+  flow: Exclude<AutoRoutingFlow, { phase: 'routing' }>;
   agents: AgentProfile[];
   onCancel: () => void;
   onRetry: () => void;
@@ -18,7 +18,7 @@ interface AutoRoutingStripProps {
   onSendToWholeQueue: () => void;
 }
 
-/** Faixa acima do campo enquanto a escolha automática decide, pergunta, espera o Começar ou falhou: nada começou ainda. */
+/** A faixa aparece só quando a escolha precisa de uma decisão ou falhou. */
 export function AutoRoutingStrip({ flow, agents, onCancel, onRetry, onChoose, onConfirm, onSendToWholeQueue }: AutoRoutingStripProps) {
   const m = useMessages().runs;
   const t = m.autoRouting;
@@ -34,19 +34,6 @@ export function AutoRoutingStrip({ flow, agents, onCancel, onRetry, onChoose, on
       {t.cancel}
     </Button>
   );
-
-  if (flow.phase === 'routing')
-    return (
-      <Group className={classes.strip} gap={8} wrap="nowrap" data-testid="auto-routing" data-phase="routing">
-        <Loader size={14} />
-        <Text size="xs" className={classes.text}>
-          {t.identifying}
-        </Text>
-        <Group gap={6} wrap="nowrap" ml="auto">
-          {cancelButton}
-        </Group>
-      </Group>
-    );
 
   if (flow.phase === 'clarify')
     return (

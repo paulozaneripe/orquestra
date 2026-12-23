@@ -20,6 +20,7 @@ interface ComposerProps {
   onChange: (value: string) => void;
   onSubmit: () => void;
   onStop: () => void;
+  onCancelRouting?: () => void;
   isStreaming: boolean;
   /** Parar já foi pedido e a resposta ainda está terminando: o botão mostra isso e não aceita outro clique. */
   isStopping?: boolean;
@@ -43,6 +44,7 @@ export function Composer({
   onChange,
   onSubmit,
   onStop,
+  onCancelRouting,
   isStreaming,
   isStopping = false,
   autoFocus,
@@ -63,8 +65,12 @@ export function Composer({
 
   const hasContent = value.trim().length > 0 || attachments.length > 0;
   // Durante a resposta, enviar põe a mensagem na fila (sai quando a resposta terminar).
-  const canSubmit = canWrite && hasContent && !isAttachmentBlocked;
-  const stopLabel = isStopping ? m.chat.composer.stopping : m.chat.composer.stopResponse;
+  const canSubmit = canWrite && hasContent && !isAttachmentBlocked && !onCancelRouting;
+  const stopLabel = onCancelRouting
+    ? m.runs.autoRouting.cancelChoice
+    : isStopping
+      ? m.chat.composer.stopping
+      : m.chat.composer.stopResponse;
   const sendLabel = isStreaming ? m.chat.composer.queueMessage : m.chat.composer.sendMessage;
 
   // `@` no fim do texto: a lista dos agentes que combinam com o que foi digitado. Esc fecha até o texto mudar.
@@ -217,7 +223,7 @@ export function Composer({
           <ChatContextChip />
         </Group>
         <Group gap={8} wrap="nowrap">
-          {(!isStreaming || hasContent) && (
+          {!onCancelRouting && (!isStreaming || hasContent) && (
             <Tooltip label={sendLabel} withArrow disabled={!isStreaming}>
               <ActionIcon
                 radius="xl"
@@ -233,7 +239,7 @@ export function Composer({
               </ActionIcon>
             </Tooltip>
           )}
-          {isStreaming && (
+          {(onCancelRouting || isStreaming) && (
             <Tooltip label={stopLabel} withArrow>
               <ActionIcon
                 radius="xl"
@@ -241,8 +247,8 @@ export function Composer({
                 variant="filled"
                 color="dark"
                 className={classes.sendButton}
-                onClick={onStop}
-                loading={isStopping}
+                onClick={onCancelRouting ?? onStop}
+                loading={!onCancelRouting && isStopping}
                 loaderProps={{ color: 'var(--o-main-bg)', size: 16 }}
                 aria-label={stopLabel}
                 data-testid="stop-button"

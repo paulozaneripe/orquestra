@@ -48,7 +48,7 @@ export function RunOverviewRow({ overview, queue, agents, now, onOpen }: RunOver
     () => withAgentsOutsideRequest(runAgentsProgress(run, steps, publishAgentIds), queue?.agentIds ?? []),
     [run, steps, publishAgentIds, queue, m],
   );
-  const status = runOverviewStatus(run, agents);
+  const status = runOverviewStatus(run, agents, progress);
   const facts = overviewFacts(overview, queue?.name ?? m.runs.deletedQueue, now, m);
   const agentOf = (agentId: string) => agents.find((agent) => agent.id === agentId);
 

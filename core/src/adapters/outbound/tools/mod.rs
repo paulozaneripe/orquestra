@@ -1,5 +1,6 @@
 //! Fontes das ferramentas dos agentes: o que o Orquestra oferece de cada integração no servidor MCP local.
 pub mod github;
+pub mod projects;
 pub mod github_tracker;
 pub mod gitlab;
 pub mod gitlab_tracker;

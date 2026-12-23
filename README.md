@@ -102,6 +102,9 @@ flowchart TD
 - **Painel de juízes:** até 5 LLMs avaliam a entrega, debatem e votam. O veredito final mostra o voto de cada um.
 - **Publicador:** faz o commit, o push e abre o MR em rascunho, atribuído a você, e comenta na tarefa do YouTrack. Quem
   vem depois dele na fila só atua com o MR confirmado; sem MR, a publicação vira falha, com o botão **Publicar de novo**.
+  Sem repositório vinculado, o Publicador avisa que não há nada a publicar e encerra a fila. Para criar um
+  repositório privado, peça ao **@Publicador** no chat e confirme a operação da integração GitHub ou GitLab.
+  A criação não envia os arquivos da tarefa nem abre um MR.
 - **Retomada:** se um agente falha, **Continuar** refaz a parte dele (dá para trocar o LLM ali mesmo). Com a fila
   parada, **Para:** manda a mensagem a um agente, que segue a fila ou volta para onde ela estava. A escolha fica gravada
   na conversa e vale nas próximas mensagens, até escolher outro agente ou o pedido novo.

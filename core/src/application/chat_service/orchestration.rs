@@ -22,6 +22,10 @@ use crate::domain::queue::{blocker_resolver, OrchestrationQueue, ResultApproval}
 use crate::domain::recovery::Trouble;
 use crate::domain::repository::{parse_planned_repositories, BranchChoice, LocalRepository, PlannedRepository, WorkCopyState};
 
+pub(crate) fn no_repository_notice() -> &'static str {
+    tr("Não há repositório vinculado a esta tarefa. Não há nada a publicar.", "No repository is linked to this task. There is nothing to publish.")
+}
+
 /// Recusa do escopo numa mensagem que não é um pedido novo.
 fn scope_needs_new_request() -> &'static str {
     tr(
@@ -337,6 +341,11 @@ impl ChatService {
         // Tarefa pronta para publicar, esperando o Publicar: a mensagem ao Publicador, seguindo a fila, é a publicação com o
         // pedido dela (e quem vem depois dele atua com o MR confirmado, como no botão).
         let is_to_publisher = agent_id.is_some_and(|id| self.is_publisher(id));
+        // Sem repositório a conversa com o Publicador não abre uma entrega nem muda a aprovação anterior.
+        let after = if is_to_publisher && latest.kind == RunKind::Task && latest.repositories.is_empty()
+            && matches!(latest.status, RunStatus::Approved | RunStatus::Completed) {
+            AfterRecipient::ReturnToPrevious
+        } else { after };
         if after == AfterRecipient::FollowQueue && is_to_publisher && latest.kind == RunKind::Task && latest.can_deliver() {
             return self.delivery_run(conversation, &latest);
         }
@@ -579,9 +588,22 @@ impl ChatService {
     ) -> Result<Vec<String>, AppError> {
         let request = self.request_agent_ids(queue);
         let Some(scope) = scope else { return Ok(request) };
+        if scope.reach == crate::domain::orchestration::RequestReach::OnlyAgent
+            && self.is_publisher(&scope.agent_id) && queue.agent_ids.contains(&scope.agent_id)
+            && conversation.run.as_ref().is_none_or(|run| run.repositories.is_empty())
+        {
+            return Ok(vec![scope.agent_id.clone()]);
+        }
         let agents: Vec<AgentProfile> = request.iter().filter_map(|id| self.agents.find(id)).collect();
-        let has_repositories = conversation.run.as_ref().is_some_and(|run| !run.repositories.is_empty());
-        scope.agents_of(&agents, has_repositories).map_err(AppError::RuleViolated)
+        // Um plano local aprovado também define onde trabalhar. Ao seguir dele em
+        // diante, não reinserir o Planejador só porque não há uma cópia Git.
+        let has_context = conversation.run.as_ref().is_some_and(|run| {
+            !run.repositories.is_empty()
+                || (scope.reach == crate::domain::orchestration::RequestReach::FromAgent
+                    && run.kind == RunKind::Task
+                    && matches!(run.status, RunStatus::Completed | RunStatus::Approved))
+        });
+        scope.agents_of(&agents, has_context).map_err(AppError::RuleViolated)
     }
 
     pub(super) fn request_agent_ids(&self, queue: &OrchestrationQueue) -> Vec<String> {
@@ -594,7 +616,7 @@ impl ChatService {
     }
 
     /// A fila tem o Publicador: o trabalho aprovado pode ser publicado. Sem ele, a fila não publica.
-    fn has_publisher(&self, queue: &OrchestrationQueue) -> bool {
+    pub(super) fn has_publisher(&self, queue: &OrchestrationQueue) -> bool {
         self.publisher_position(queue) < queue.agent_ids.len()
     }
 
@@ -680,6 +702,26 @@ impl ChatService {
         loop {
             // Terminar vem antes do cancelamento: um pedido de parar depois do último agente não desfaz a execução.
             let Some(agent_id) = run.current_agent_id().map(str::to_string) else {
+                // Última etapa de uma tarefa sem projeto. Não abre uma entrega nem tenta confirmar MR.
+                if run.kind == RunKind::Task && run.publishes && run.repositories.is_empty()
+                    && run.scope.is_none() && !run.read_only && !cancel.is_cancelled()
+                    && !run.agent_ids.iter().any(|id| self.is_publisher(id))
+                {
+                    let publisher = self.agents.publisher();
+                    // O aviso não muda os destinatários de uma retomada nem inicia uma publicação.
+                    let turn = match self.repository.get(conversation_id) {
+                        Ok(Some(conversation)) if !publisher.models.is_empty() =>
+                            self.agent_turn(&conversation, &run, &publisher, StepKind::Delivery, cancel).await,
+                        Ok(None) => return None,
+                        _ => Turn::Failed,
+                    };
+                    match turn {
+                        Turn::Cancelled => { run.cancel(); return Some(run); }
+                        Turn::Failed => self.post_note(conversation_id, Message::agent_note(&publisher.id, &run.id,
+                            StepKind::Delivery, no_repository_notice().into(), None)),
+                        Turn::Done { .. } => {}
+                    }
+                }
                 let had_verification = run.agent_ids.iter().filter_map(|id| self.agents.find(id)).any(|a| matches!(a.role, AgentRole::Tester | AgentRole::Reviewer));
                 run.complete(had_verification);
                 return Some(run);
@@ -784,6 +826,7 @@ impl ChatService {
                     self.recover(conversation_id, &mut run, Trouble::Rejected, &agent, step, &message_id, cancel).await
                 }
                 // Quem vem depois do Publicador só atua com a publicação confirmada no GitLab.
+                Turn::Done { .. } if step == StepKind::Delivery && run.kind == RunKind::Task => run.advance(),
                 Turn::Done { .. } if step == StepKind::Delivery => self.confirm_publication(conversation_id, &mut run, &agent).await,
                 // A fila para para o usuário aprovar o resultado (do Testador e do Revisor, só aprovado: a reprovação é
                 // tratada acima). Parar pedido enquanto ele terminava: a execução não fica esperando.
@@ -1122,7 +1165,16 @@ impl ChatService {
         // O teste visual no Chrome vale para o modelo desta resposta (o Testador com Claude), não para os demais.
         workspace.uses_browser = agent.role.capabilities(std::slice::from_ref(model)).contains(&AgentCapability::VisualBrowserTesting);
         let integrations = self.tools.connected_integrations();
-        let brief = stage_brief(&StageContext {
+        let no_project = step == StepKind::Delivery && run.kind == RunKind::Task && run.repositories.is_empty();
+        let publisher_chat = no_project && (run.return_point.is_some() || run.agent_ids.as_slice() == [agent.id.as_str()]);
+        let brief = if publisher_chat {
+            format!("{} {:?}", tr(
+                "Responda ao usuário no chat. Não há repositório vinculado. Só crie um repositório privado quando o usuário pedir explicitamente. Use github_create_repository ou gitlab_create_repository conforme a integração conectada. Se faltar nome ou o host for ambíguo, pergunte no chat. Para conta pessoal omita namespace. Aguarde a aprovação da ferramenta. Não use terminal, não envie arquivos nem abra MR ou PR. Informe o link apenas se a ferramenta confirmar. Integrações:",
+                "Reply in chat. No repository is linked. Create a private repository only on explicit user request. Use github_create_repository or gitlab_create_repository for the connected host. Ask in chat for a missing name or ambiguous host. Omit namespace for a personal account. Wait for tool approval. Do not use the terminal, upload files or open a PR. Only report a link confirmed by the tool. Integrations:"
+            ), integrations)
+        } else if no_project {
+            format!("{} {}", tr("Encerre sem ferramentas, perguntas ou sugestões. Responda apenas:", "Finish without tools, questions or suggestions. Reply only:"), no_repository_notice())
+        } else { stage_brief(&StageContext {
             queue_name: &queue_name,
             sequence: &sequence,
             position,
@@ -1138,7 +1190,7 @@ impl ChatService {
             resolver_chosen_by_user: run.chosen_resolver_id.as_deref() == Some(agent.id.as_str()) && !run.orchestrator_chose_resolver,
             integrations: &integrations,
             limits: RequestLimits { is_scoped: run.scope.is_some(), is_read_only: run.read_only },
-        });
+        }) };
         let speaker = Speaker { agent_id: &agent.id, provider_id: &model.provider_id, model: &model.model };
         let request = ChatRequest {
             model: model.model.clone(),
@@ -1152,12 +1204,13 @@ impl ChatService {
             conversation_id: conversation.id.clone(),
             message_id,
             // Só consulta: as ferramentas seguem o modo Só planejar, que recusa tudo o que altera algo.
-            permission_mode: if run.read_only { PermissionMode::Plan } else { conversation.permission_mode },
+            permission_mode: if run.read_only || (no_project && !publisher_chat) { PermissionMode::Plan } else { conversation.permission_mode },
             publishing_approval: flow.publication.publishing_approval(),
             offers_app_tools: false,
+            publisher_chat,
             // Um pedido com escopo (ou só de consulta) não publica: nem commit, nem push, nem MR (a publicação é uma execução
             // sem escopo).
-            allows_sending_out: run.scope.is_none() && !run.read_only,
+            allows_sending_out: !no_project && run.scope.is_none() && !run.read_only,
         };
         Some(PreparedReply { provider, request, tools, step })
     }

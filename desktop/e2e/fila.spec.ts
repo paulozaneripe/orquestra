@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, invokeCore, sendMessage, skipSetup, test, useDemoForAgents } from './app';
+import { DEMO_MODEL, expect, invokeCore, sendMessage, skipSetup, test, useDemoForAgents } from './app';
 
 /** Situação da execução na coluna da fila (`RunStatus`). */
 const queueRail = (page: Page) => page.getByTestId('queue-rail');
@@ -15,7 +15,12 @@ test('a fila Padrão para no plano, segue com a aprovação e aparece concluída
   await expect(queueRail(page)).toHaveAttribute('data-status', 'awaitingPlanApproval');
 
   await page.getByTestId('approve-plan').click();
+  const publisher = page.getByTestId('queue-rail-agent-publisher');
+  await page.locator('[data-testid="queue-rail-agent-publisher"][data-state="active"]').waitFor({ timeout: 30_000 });
   await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
+  await expect(publisher).toHaveAttribute('data-state', 'succeeded');
+  await expect(page.getByText(/Não há repositório vinculado a esta tarefa/)).toBeVisible();
+  await expect(page.getByTestId('project-offer')).toHaveCount(0);
   const title = (await page.getByTestId('chat-title').textContent()) ?? '';
 
   // Acompanhar execuções: a conversa concluída, contada no filtro, abre pela linha.
@@ -23,6 +28,7 @@ test('a fila Padrão para no plano, segue com a aprovação e aparece concluída
   const row = page.getByTestId('run-overview-row');
   await expect(row).toHaveCount(1);
   await expect(row).toHaveAttribute('data-activity', 'done');
+  await expect(row.locator('[aria-label^="Publicador:"]')).toHaveAttribute('data-state', 'succeeded');
   await expect(row.getByTestId('run-overview-status')).toHaveText('Aprovada');
   await expect(page.getByTestId('run-overview-filter-done')).toContainText('1');
   await page.getByTestId('run-overview-filter-stopped').click();
@@ -32,7 +38,57 @@ test('a fila Padrão para no plano, segue com a aprovação e aparece concluída
   await row.click();
   await expect(page.getByTestId('run-overview')).toHaveCount(0);
   await expect(page.getByTestId('chat-title')).toHaveText(title);
+  await expect(publisher).toHaveAttribute('data-state', 'succeeded');
   await expect(queueRail(page)).toHaveAttribute('data-status', 'approved');
+
+  // Na mesma conversa, só o pedido explícito volta a chamar o Publicador.
+  await sendMessage(page, '@Publicador crie o repositório privado exemplo');
+  await expect(page.getByTestId('message-agent').filter({ hasText: 'Publicador' })).toHaveCount(2);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('repetir os testes com volta preserva o Publicador concluído, seguir a fila o deixa pendente', async ({ orquestra: { page } }) => {
+  await sendMessage(page, 'Crie uma função que valide CPF, com testes');
+  await page.getByTestId('approve-plan').click();
+  const rail = queueRail(page);
+  const publisher = page.getByTestId('queue-rail-agent-publisher');
+  const tester = page.getByTestId('queue-rail-agent-tester');
+  await expect(rail).toHaveAttribute('data-status', 'approved', { timeout: 30_000 });
+  await expect(publisher).toHaveAttribute('data-state', 'succeeded');
+
+  // Fixamos a decisão do roteador para testar os dois destinos da mesma mensagem.
+  const { items } = await invokeCore<{ items: { id: string }[] }>(page, 'conversations.list');
+  const repeatTests = (afterRecipient: 'returnToPrevious' | 'followQueue') =>
+    invokeCore(page, 'chat.send', {
+      ...DEMO_MODEL,
+      conversationId: items[0].id,
+      queueId: null,
+      content: 'rode os testes novamente',
+      attachmentIds: [],
+      permissionMode: 'ask',
+      resumeAgentId: 'tester',
+      afterRecipient,
+    });
+  await repeatTests('returnToPrevious');
+  await expect(tester).toHaveAttribute('data-state', 'active');
+  await expect(publisher).toHaveAttribute('data-state', 'succeeded');
+  await expect(rail).toHaveAttribute('data-status', 'approved');
+  await expect(publisher).toHaveAttribute('data-state', 'succeeded');
+  await expect(page.getByText(/Não há repositório vinculado a esta tarefa/)).toHaveCount(1);
+
+  await repeatTests('followQueue');
+  await expect(tester).toHaveAttribute('data-state', 'active');
+  await expect(publisher).toHaveAttribute('data-state', 'pending');
+  await expect(rail).toHaveAttribute('data-status', 'approved', { timeout: 30_000 });
+  await expect(publisher).toHaveAttribute('data-state', 'succeeded');
+  await expect(page.getByText(/Não há repositório vinculado a esta tarefa/)).toHaveCount(2);
+});
+
+test('o pedido direto ao Publicador fica no chat sem abrir formulário', async ({ orquestra: { page } }) => {
+  await sendMessage(page, '@Publicador crie um repositório privado chamado exemplo');
+  await expect(page.getByTestId('message-agent').filter({ hasText: 'Publicador' })).toHaveCount(1);
+  await expect(page.getByTestId('message-agent').filter({ hasText: 'Planejador' })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('a reprovação volta ao Desenvolvedor até a fila esperar você e, encerrada, a conversa fica entre as paradas', async ({

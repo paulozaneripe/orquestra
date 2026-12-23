@@ -51,6 +51,7 @@ import { AutoRoutingStrip } from '../molecules/AutoRoutingStrip';
 import { QueuedMessageList } from '../molecules/QueuedMessageList';
 import { QueueRail } from '../molecules/QueueRail';
 import { RunActionStrip } from '../molecules/RunActionStrip';
+import { WorkingDots } from '../atoms/WorkingDots';
 import { ChangesPanel } from '../organisms/ChangesPanel';
 import { ChatHeader } from '../organisms/ChatHeader';
 import { Composer } from '../organisms/Composer';
@@ -142,8 +143,9 @@ export function ChatPage() {
   const mentionables = useMemo(() => {
     if (isWaitingForUser(run)) return [];
     const onlyInRun = recipients.flatMap(({ agentId }) => agents.find((agent) => agent.id === agentId) ?? []);
-    return [...new Set([...requestAgents, ...onlyInRun])];
-  }, [run, requestAgents, recipients, agents]);
+    const publisher = !run?.repositories.length ? agents.filter((a) => a.role === 'publisher' && publishAgentIds.includes(a.id)) : [];
+    return [...new Set([...requestAgents, ...onlyInRun, ...publisher])];
+  }, [run, requestAgents, recipients, agents, publishAgentIds]);
   // Quem atende: o agente chamado com @, o agente em que a execução parou ou quem o LLM do Orquestrador escolher.
   const canAutoRoute = requestAgents.length > 0 && !isWaitingForUser(run);
   const mentionDefaultOf = (text: string) => {
@@ -340,6 +342,7 @@ export function ChatPage() {
     markSent();
   };
   const hasMessages = messages.length > 0;
+  const isRouting = autoRouting.flow?.phase === 'routing';
   const composer = (
     <>
       {run && (
@@ -355,7 +358,7 @@ export function ChatPage() {
           onResume={() => void resumeRun()}
         />
       )}
-      {autoRouting.flow && (
+      {autoRouting.flow && autoRouting.flow.phase !== 'routing' && (
         <AutoRoutingStrip
           flow={autoRouting.flow}
           agents={agents}
@@ -377,12 +380,25 @@ export function ChatPage() {
         />
       )}
       <div ref={composerSlotRef} className={hasMessages ? classes.composerSlot : undefined}>
+        {isRouting && (
+          <div
+            className={classes.routingStatus}
+            data-empty={!hasMessages || undefined}
+            role="status"
+            data-testid="auto-routing"
+            data-phase="routing"
+          >
+            <WorkingDots />
+            {m.runs.autoRouting.identifying}
+          </div>
+        )}
         <Composer
           key={activeConversationId ?? 'new'}
           value={draft}
           onChange={setDraft}
           onSubmit={() => void submit()}
           onStop={() => void stopActive()}
+          onCancelRouting={isRouting ? autoRouting.cancel : undefined}
           isStopping={isStopping}
           isStreaming={isStreaming}
           autoFocus

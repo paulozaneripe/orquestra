@@ -4,10 +4,11 @@ use serde::Deserialize;
 
 use super::*;
 use crate::application::intent_router::{decide_route, RouteInput};
-use crate::domain::orchestration::Run;
+use crate::domain::agent::AgentRole;
+use crate::domain::orchestration::{Run, RunKind, RunStatus};
 use crate::domain::effort::Effort;
 use crate::domain::provider::ProviderStatus;
-use crate::domain::routing::{RouteChoice, RouteDecision, RouteOptions};
+use crate::domain::routing::{RouteChoice, RouteDecision, RouteKind, RouteOptions};
 
 /// O pedido de escolha automática, como a tela o manda.
 pub struct RouteCommand {
@@ -72,6 +73,48 @@ fn mention_reason() -> &'static str {
     tr("Você chamou o agente com @.", "You called the agent with @.")
 }
 
+/// Comandos curtos de continuação. Pedidos com outras instruções (inclusive restrições
+/// de escrita), dúvidas e destinos ambíguos continuam passando pelo roteador.
+fn explicit_continuation(command: &RouteCommand, agents: &[AgentProfile], previous: Option<&Run>) -> Option<RouteDecision> {
+    let text = command.content.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let text = text.trim_end_matches(['.', '!']);
+    let follows = |s: &str| matches!(s, "siga a fila" | "siga a fila depois" | "continue a fila" | "follow the queue" | "continue the queue");
+    let agent = if let Some(default) = &command.mention_default {
+        if default.kind != RouteKind::OnlyAgent || default.read_only {
+            return None;
+        }
+        let agent = agents.iter().find(|a| Some(&a.id) == default.agent_id.as_ref())?;
+        let rest = text.strip_prefix(&format!("@{}", agent.name.to_lowercase()))?;
+        if !follows(rest.trim_start_matches([' ', ','])) {
+            return None;
+        }
+        agent
+    } else if follows(text) {
+        let finished = previous.filter(|run| run.kind == RunKind::Task && matches!(run.status, RunStatus::Approved | RunStatus::Completed))?;
+        let last = finished.agent_ids.last()?;
+        agents.get(agents.iter().position(|a| &a.id == last)? + 1)?
+    } else {
+        let target = text.strip_prefix("então ").or_else(|| text.strip_prefix("then ")).unwrap_or(text);
+        let stage = ["vá para o ", "vá para a ", "avance para o ", "avance para a ", "go to ", "move to "]
+            .iter().find_map(|prefix| target.strip_prefix(prefix))?;
+        let mut matches = agents.iter().filter(|a| a.name.to_lowercase() == stage || matches!((a.role, stage),
+            (AgentRole::Developer, "desenvolvimento" | "development")
+            | (AgentRole::Tester, "teste" | "testes" | "testing")
+            | (AgentRole::Reviewer, "revisão" | "review")));
+        let agent = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        agent
+    };
+    let read_only = follows(text) && previous.is_some_and(|run| run.read_only);
+    let choice = RouteChoice::normalized(RouteKind::FromAgent, Some(agent.id.clone()), None, read_only);
+    Some(RouteDecision::Route {
+        choice,
+        reason: tr("Você pediu para continuar a fila a partir deste agente.", "You asked to continue the queue from this agent.").into(),
+    })
+}
+
 fn no_router_model() -> &'static str {
     tr(
         "Sem LLM do Orquestrador: defina o LLM global dos agentes (ou escolha o LLM do Orquestrador nas Configurações).",
@@ -95,6 +138,13 @@ impl ChatService {
         };
         // Com a fila esperando uma decisão, a mensagem já tem para onde ir: não há pedido novo a escolher.
         let is_waiting = conversation.as_ref().and_then(|c| c.run.as_ref()).is_some_and(Run::is_waiting_for_user);
+        if !is_waiting && self.has_publisher(&queue) && conversation.as_ref().and_then(|c| c.run.as_ref()).is_none_or(|r| r.repositories.is_empty()) {
+            let publisher = self.agents.publisher();
+            if command.mention_default.as_ref().is_some_and(|c| c.kind == RouteKind::OnlyAgent && c.agent_id.as_ref() == Some(&publisher.id)) {
+                let choice = RouteChoice::normalized(RouteKind::OnlyAgent, Some(publisher.id), None, false);
+                return Ok(RouteDecision::Route { choice, reason: mention_reason().into() });
+            }
+        }
         let request_agents: Vec<AgentProfile> =
             if is_waiting { Vec::new() } else { self.request_agent_ids(&queue).iter().filter_map(|id| self.agents.find(id)).collect() };
         let resume: Vec<(AgentProfile, Vec<AfterRecipient>)> =
@@ -103,6 +153,9 @@ impl ChatService {
             Some(default) => Some(self.mentioned_agent(default, &request_agents, &resume)?),
             None => None,
         };
+        if let Some(decision) = explicit_continuation(&command, &request_agents, conversation.as_ref().and_then(|c| c.run.as_ref())) {
+            return Ok(decision);
+        }
         let fallback = command.mention_default.clone().map(|choice| RouteDecision::Route { choice, reason: mention_reason().into() });
         let (provider, model, effort) = match self.router_model(command.model.as_ref(), command.effort.as_ref()) {
             Ok(call) => call,

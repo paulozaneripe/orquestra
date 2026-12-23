@@ -61,10 +61,10 @@ test('"@" sugere os agentes que podem atender: escolher um põe o nome no texto'
   const mentions = page.getByTestId('agent-mentions');
   await input.fill('@Re');
   await expect(mentions).toContainText('Revisor');
-  // Sem nada publicado nem pronto para publicar, o Publicador não atende: fica fora da lista.
+  // O Publicador também atende pedidos diretos de criação pelo chat.
   await input.fill('@P');
   await expect(mentions).toContainText('Planejador');
-  await expect(mentions).not.toContainText('Publicador');
+  await expect(mentions).toContainText('Publicador');
   await page.keyboard.press('Escape');
   await expect(mentions).toHaveCount(0);
 

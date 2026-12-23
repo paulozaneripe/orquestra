@@ -164,7 +164,8 @@ export const runs = {
   /** Escolha automática: o LLM do Orquestrador decide quem atende cada pedido. */
   autoRouting: {
     withoutChangingFiles: 'sem alterar arquivos',
-    identifying: 'Identificando quem deve atender…',
+    identifying: 'Escolhendo agente…',
+    cancelChoice: 'Cancelar escolha do agente',
     chosen: (label: string) => `Escolha automática: ${label}`,
     clarifyTitle: 'Antes de começar',
     confirmTitle: (label: string) => `Escolha automática: ${label}`,

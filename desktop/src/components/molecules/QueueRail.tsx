@@ -48,7 +48,7 @@ export function QueueRail({ run, agents, messages, queueName, publishAgentIds, q
     () => withAgentsOutsideRequest(runAgentsProgress(run, messages, publishAgentIds), queueAgentIds),
     [run, messages, publishAgentIds, queueAgentIds, m],
   );
-  const statusText = runStatusText(run, agents, runStatusLabel(run.status));
+  const statusText = runStatusText(run, agents, runStatusLabel(run.status), progress);
   const agentOf = (agentId: string) => agents.find((a) => a.id === agentId);
 
   return (

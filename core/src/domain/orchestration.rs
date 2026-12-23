@@ -203,9 +203,9 @@ pub struct RequestScope {
 
 impl RequestScope {
     /// Os agentes do pedido (`request`: a parte da fila antes do Publicador, na ordem) que a execução leva. Só um agente
-    /// que não é o Planejador, sem cópias de um trabalho anterior (`has_work_copies`), não saberia em que repositório
+    /// que não é o Planejador, sem contexto de trabalho anterior (`has_context`), não saberia em que repositório
     /// trabalhar: o Planejador vai antes dele, para escolher repositório e branch. O mesmo vale dele em diante.
-    pub fn agents_of(&self, request: &[AgentProfile], has_work_copies: bool) -> Result<Vec<String>, String> {
+    pub fn agents_of(&self, request: &[AgentProfile], has_context: bool) -> Result<Vec<String>, String> {
         let index = request.iter().position(|agent| agent.id == self.agent_id);
         let index = index.ok_or_else(|| scope_agent_outside_request().to_string())?;
         let ids = |agents: &[AgentProfile]| agents.iter().map(|agent| agent.id.clone()).collect::<Vec<_>>();
@@ -214,7 +214,7 @@ impl RequestScope {
         }
         let agent = &request[index];
         let slice = if self.reach == RequestReach::FromAgent { ids(&request[index..]) } else { vec![agent.id.clone()] };
-        if agent.role == AgentRole::Planner || has_work_copies {
+        if agent.role == AgentRole::Planner || has_context {
             return Ok(slice);
         }
         let planner = request.iter().find(|agent| agent.role == AgentRole::Planner).ok_or_else(|| no_planner_for_scope(&agent.name))?;

@@ -61,6 +61,9 @@ impl ToolSource for GithubTools {
     }
 
     async fn call_tool(&self, access: &IntegrationAccess, name: &str, arguments: Value) -> Result<ToolOutput, String> {
+        if name == "create_repository" {
+            return super::projects::create(self.kind(), access, arguments).await;
+        }
         let api = Api { client: &self.client, access };
         let result = match name {
             SEARCH_PROJECTS => search_projects(&api, arguments).await,
@@ -124,6 +127,7 @@ fn definitions() -> Vec<ToolDefinition> {
         access,
     };
     vec![
+        super::projects::definition(),
         tool(
             SEARCH_PROJECTS,
             tr(
@@ -539,6 +543,46 @@ fn unexpected(detail: String) -> CallError {
     CallError::Service(format!("{} {detail}", tr("Resposta inesperada do GitHub:", "Unexpected response from GitHub:")))
 }
 
+/// Não repassar respostas brutas ou cabeçalhos de autorização à interface.
+async fn denied(response: reqwest::Response) -> CallError {
+    let headers = response.headers();
+    let retry = headers.get("retry-after").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+    let exhausted = headers.get("x-ratelimit-remaining").is_some_and(|v| v == "0");
+    let sso = headers.get("x-github-sso").is_some_and(|v| v.as_bytes().starts_with(b"required"));
+    let path = response.url().path().to_owned();
+    let status = response.status();
+    let body = response.json::<Value>().await.unwrap_or_default();
+    let message = body["message"].as_str().unwrap_or_default().to_ascii_lowercase();
+    let reason = if status == StatusCode::TOO_MANY_REQUESTS || exhausted || retry.is_some()
+        || message.contains("rate limit") || message.contains("abuse detection")
+    {
+        match retry {
+            Some(seconds) => match locale() {
+                Locale::PtBr => format!("Limite de chamadas do GitHub atingido. Tente novamente em {seconds} s."),
+                Locale::En => format!("GitHub API rate limit reached. Retry in {seconds} s."),
+            },
+            None => tr("Limite de chamadas do GitHub atingido. Aguarde antes de tentar novamente.",
+                       "GitHub API rate limit reached. Wait before retrying.").into(),
+        }
+    } else if sso || message.contains("saml") {
+        tr("Autorize o token no SSO da organização no GitHub e tente novamente.",
+           "Authorize your token for the organization's GitHub SSO and retry.").into()
+    } else if path.ends_with("/user/repos") || (path.contains("/orgs/") && path.ends_with("/repos")) {
+        let hint = tr("O GitHub recusou a criação do repositório privado. Confira o proprietário e a permissão de escrita em Repository creation ou Administration no token fine-grained. No clássico, confira o escopo repo.",
+                      "GitHub denied private repository creation. Check the resource owner and Repository creation or Administration write permission on your fine-grained token. Classic tokens require the repo scope.");
+        if path.contains("/orgs/") {
+            format!("{hint} {}", tr("Confira também se a organização permite criar repositórios privados.",
+                                    "Also check whether the organization allows private repository creation."))
+        } else {
+            hint.into()
+        }
+    } else {
+        tr("O GitHub recusou o acesso. Confira se o token tem acesso ao repositório e permissão para esta operação.",
+           "GitHub denied access. Check the token's repository access and permissions for this operation.").into()
+    };
+    CallError::Service(format!("GitHub HTTP {} · {reason}", status.as_u16()))
+}
+
 /// Resposta com sucesso, ou a falha traduzida para o agente.
 async fn checked(sent: reqwest::Result<reqwest::Response>) -> Result<reqwest::Response, CallError> {
     let response = sent.map_err(|e| {
@@ -556,13 +600,7 @@ async fn checked(sent: reqwest::Result<reqwest::Response>) -> Result<reqwest::Re
             )
             .into(),
         )),
-        StatusCode::FORBIDDEN => Err(CallError::Service(
-            tr(
-                "O usuário do token não tem permissão para isso no GitHub (ou o limite de chamadas da API acabou).",
-                "The token's user does not have permission for this in GitHub (or the API rate limit ran out).",
-            )
-            .into(),
-        )),
+        StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => Err(denied(response).await),
         StatusCode::NOT_FOUND => Err(CallError::Service(
             tr(
                 "Não encontrado no GitHub (confira o repositório, o número ou o caminho, e se o token enxerga o repositório).",
@@ -1003,6 +1041,27 @@ fn truncate(text: &str, max_chars: usize) -> String {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn project_access_errors_distinguish_limits_sso_and_creation_permissions() {
+        use reqwest::ResponseBuilderExt;
+        for (path, status, header, value, message, expected) in [
+            ("user/repos", 403, "x-ratelimit-remaining", "0", "", "limite"),
+            ("user/repos", 429, "retry-after", "42", "", "42 s"),
+            ("user/repos", 403, "x-ratelimit-remaining", "5", "secondary rate limit", "limite"),
+            ("orgs/team/repos", 403, "x-github-sso", "required; url=secret", "", "sso"),
+            ("user/repos", 403, "x-ratelimit-remaining", "4", "", "repository creation"),
+            ("orgs/team/repos", 403, "x-ratelimit-remaining", "4", "", "organiza"),
+            ("repos/team/demo", 403, "x-ratelimit-remaining", "4", "", "acesso"),
+        ] {
+            let url = Url::parse(&format!("https://api.github.com/{path}")).unwrap();
+            let response = hyper::Response::builder().status(status).url(url).header(header, value)
+                .body(json!({"message": message, "detail": "secret"}).to_string()).unwrap();
+            let Err(CallError::Service(detail)) = checked(Ok(response.into())).await else { panic!("esperava recusa") };
+            assert!(detail.to_lowercase().contains(expected), "{detail}");
+            assert!(!detail.contains("secret"));
+        }
+    }
+
     fn connection(base_url: &str) -> (Client, IntegrationAccess) {
         (Client::new(), IntegrationAccess { base_url: base_url.into(), token: "t".into() })
     }
@@ -1033,6 +1092,7 @@ mod tests {
     fn the_same_tools_as_gitlab_and_only_publishing_ones_write() {
         let writes: Vec<String> = definitions().into_iter().filter(|d| d.access == ToolAccess::Write).map(|d| d.name).collect();
         let expected = [
+            "create_repository",
             REPLY_TO_MERGE_REQUEST_DISCUSSION,
             RESOLVE_MERGE_REQUEST_DISCUSSION,
             ADD_MERGE_REQUEST_NOTE,
@@ -1040,7 +1100,7 @@ mod tests {
             UPDATE_MERGE_REQUEST,
         ];
         assert_eq!(writes, expected);
-        assert_eq!(definitions().len(), 13);
+        assert_eq!(definitions().len(), 14);
         assert!(definitions().iter().all(|d| d.input_schema["type"] == "object"));
     }
 

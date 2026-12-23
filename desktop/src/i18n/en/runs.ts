@@ -158,7 +158,8 @@ export const runs: typeof Source = {
 
   autoRouting: {
     withoutChangingFiles: 'without changing files',
-    identifying: 'Finding out who should handle it…',
+    identifying: 'Choosing an agent…',
+    cancelChoice: 'Cancel agent selection',
     chosen: (label: string) => `Automatic choice: ${label}`,
     clarifyTitle: 'Before starting',
     confirmTitle: (label: string) => `Automatic choice: ${label}`,
