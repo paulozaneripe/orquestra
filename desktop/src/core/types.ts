@@ -395,6 +395,15 @@ export type RouteDecision =
 export interface RouteNote {
   choice: RouteChoice;
   reason: string;
+  turns?: RouteTurn[];
+  manual?: boolean;
+}
+
+export interface RouteTurn {
+  question: string;
+  options: string[];
+  answer: string;
+  clarification: boolean;
 }
 
 /** Com quem a execução parada pode continuar e em que modos. */
@@ -742,6 +751,7 @@ export interface OrchestratorLlm {
 }
 
 export interface SendMessageParams {
+  directMention?: boolean;
   conversationId?: string;
   /** Fila do chat novo; nulo = chat livre. */
   queueId: string | null;

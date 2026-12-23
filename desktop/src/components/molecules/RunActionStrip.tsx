@@ -20,6 +20,9 @@ import { AgentContextRing } from './AgentContextRing';
 import { AgentModelTableRow } from './AgentModelTableRow';
 import { ModelTable } from './ModelTable';
 import { RunRepositories } from './RunRepositories';
+import { focusComposer } from '../../utils/composerFocus';
+import { DecisionHeading } from './Decision';
+import decision from './Decision.module.css';
 import classes from './RunActionStrip.module.css';
 
 interface RunActionStripProps {
@@ -57,9 +60,9 @@ function AgentModelButton({ agentId, agents }: { agentId: string; agents: AgentP
   const agent = agents.find((a) => a.id === agentId);
   if (!agent) return null;
   return (
-    <Popover position="top-end" shadow="lg" radius="md" width={560} withinPortal>
+    <Popover position="top-end" shadow="lg" radius="md" width="min(560px, 90vw)" withinPortal>
       <Popover.Target>
-        <Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconCpu size={14} />} data-testid="failed-agent-model">
+        <Button size="xs" variant="subtle" color="gray" leftSection={<IconCpu size={14} />} data-testid="failed-agent-model">
           {m.runs.actionStrip.changeModel}
         </Button>
       </Popover.Target>
@@ -79,19 +82,13 @@ function FailureStrip({ agents, failedAgentId, isDecidingRun, onResume }: RunAct
   const name = agents.find((a) => a.id === failedAgentId)?.name ?? m.runs.someAgent;
   return (
     <Strip kind="failure">
-      <IconAlertTriangle size={15} className={classes.icon} />
-      <Text size="xs" className={classes.text}>
+      <IconAlertTriangle size={19} className={classes.icon} />
+      <Text size="sm" className={classes.text}>
         <b>{m.runs.actionStrip.failedTitle(name)}</b> · {m.runs.actionStrip.failedHint}
       </Text>
-      <Group gap={6} wrap="nowrap" ml="auto">
+      <Group gap={6} ml="auto">
         <AgentModelButton agentId={failedAgentId} agents={agents} />
-        <Button
-          size="compact-sm"
-          leftSection={<IconPlayerPlay size={14} />}
-          onClick={onResume}
-          loading={isDecidingRun}
-          data-testid="resume-run"
-        >
+        <Button size="xs" leftSection={<IconPlayerPlay size={14} />} onClick={onResume} loading={isDecidingRun} data-testid="resume-run">
           {m.common.actions.continue}
         </Button>
       </Group>
@@ -100,10 +97,14 @@ function FailureStrip({ agents, failedAgentId, isDecidingRun, onResume }: RunAct
 }
 
 function Strip({ kind, children }: { kind: string; children: ReactNode }) {
+  const t = useMessages().runs.decision;
   return (
-    <Group className={classes.strip} data-kind={kind} gap={8} wrap="nowrap" data-testid="run-action-strip">
-      {children}
-    </Group>
+    <section className={decision.section} aria-label={t.next} data-kind={kind} data-testid="run-action-strip">
+      <DecisionHeading title={t.next} />
+      <div className={decision.panel}>
+        <div className={classes.strip}>{children}</div>
+      </div>
+    </section>
   );
 }
 
@@ -131,8 +132,8 @@ function PlanStrip({ run, isDecidingRun, onApprovePlan, onDiscardPlan }: RunActi
 
   return (
     <Strip kind="plan">
-      <IconListCheck size={15} className={classes.icon} />
-      <Text size="xs" className={classes.text}>
+      <IconListCheck size={19} className={classes.icon} />
+      <Text size="sm" className={classes.text}>
         <b>{t.planReady}</b>
         {' · '}
         {run.repositories.length === 0 ? t.noRepository : t.repositoriesCount(run.repositories.length)}
@@ -154,17 +155,20 @@ function PlanStrip({ run, isDecidingRun, onApprovePlan, onDiscardPlan }: RunActi
               <IconPencil size={12} />
             </UnstyledButton>
           </Popover.Target>
-          <Popover.Dropdown p="xs" w={460}>
+          <Popover.Dropdown p="xs" w="min(460px, 90vw)">
             <RunRepositories repositories={run.repositories} choices={choices} onChoiceChange={changeChoice} isDisabled={isDecidingRun} />
           </Popover.Dropdown>
         </Popover>
       )}
-      <Group gap={6} wrap="nowrap" ml="auto">
-        <Button size="compact-sm" variant="subtle" color="gray" onClick={onDiscardPlan} disabled={isDecidingRun} data-testid="discard-plan">
+      <Group gap={6} ml="auto">
+        <Button size="xs" variant="default" onClick={() => focusComposer()} leftSection={<IconPencil size={14} />}>
+          {m.runs.decision.edit}
+        </Button>
+        <Button size="xs" variant="subtle" color="gray" onClick={onDiscardPlan} disabled={isDecidingRun} data-testid="discard-plan">
           {t.discard}
         </Button>
         <Button
-          size="compact-sm"
+          size="xs"
           leftSection={<IconCheck size={14} />}
           onClick={() => onApprovePlan(choices)}
           loading={isDecidingRun}
@@ -185,23 +189,20 @@ function BlockerStrip({ run, agents, isDecidingRun, onDismissBlocker }: RunActio
   const resolver = agents.find((a) => a.id === currentAgentId(run));
   return (
     <Strip kind="blocker">
-      <IconHandStop size={15} className={classes.icon} />
-      <Text size="xs" className={classes.text}>
+      <IconHandStop size={19} className={classes.icon} />
+      <Text size="sm" className={classes.text}>
         <b>{t.blockerTitle}</b>
         {' · '}
         {t.blockerNeedsAnswer(resolver?.name ?? m.runs.someAgent)}
       </Text>
-      <Button
-        size="compact-sm"
-        variant="subtle"
-        color="gray"
-        ml="auto"
-        onClick={onDismissBlocker}
-        loading={isDecidingRun}
-        data-testid="dismiss-blocker"
-      >
-        {t.dismiss}
-      </Button>
+      <Group gap={6} ml="auto">
+        <Button size="xs" onClick={() => focusComposer()}>
+          {m.runs.decision.reply}
+        </Button>
+        <Button size="xs" variant="subtle" color="gray" onClick={onDismissBlocker} loading={isDecidingRun} data-testid="dismiss-blocker">
+          {t.dismiss}
+        </Button>
+      </Group>
     </Strip>
   );
 }
@@ -214,8 +215,8 @@ function DeliverStrip({ run, agents, failedAgentId, isDecidingRun, onDeliver }: 
   const isRetry = run.kind === 'delivery';
   return (
     <Strip kind="deliver">
-      <IconGitPullRequest size={15} className={classes.icon} />
-      <Text size="xs" className={classes.text}>
+      <IconGitPullRequest size={19} className={classes.icon} />
+      <Text size="sm" className={classes.text}>
         {isRetry ? (
           <>
             <b>{t.retryTitle}</b> · {t.retryHint}
@@ -227,13 +228,13 @@ function DeliverStrip({ run, agents, failedAgentId, isDecidingRun, onDeliver }: 
         )}
       </Text>
       {failedAgentId && (
-        <Group gap={6} wrap="nowrap" ml="auto">
+        <Group gap={6} ml="auto">
           <AgentModelButton agentId={failedAgentId} agents={agents} />
         </Group>
       )}
       <Tooltip label={t.deliverTooltip(asksBeforePublishing)} openDelay={300}>
         <Button
-          size="compact-sm"
+          size="xs"
           ml={failedAgentId ? undefined : 'auto'}
           leftSection={<IconGitPullRequest size={14} />}
           onClick={onDeliver}

@@ -16,7 +16,7 @@ use crate::application::orchestration_prompt::{orchestration_history, stage_brie
 use crate::domain::agent::{AgentCapability, AgentRole};
 use crate::domain::orchestration::{
     agent_not_in_run, no_blocker_awaiting, no_developer_blocker, no_failed_run, no_plan_awaiting, no_step_awaiting, nothing_to_deliver,
-    run_not_stopped, AfterRecipient, BlockerSignal, PlanSignal, RequestScope, ResultSignal, Run, RunKind, RunStatus, StepKind,
+    run_not_stopped, AfterRecipient, BlockerSignal, PlanSignal, RequestReach, RequestScope, ResultSignal, Run, RunKind, RunStatus, StepKind,
 };
 use crate::domain::queue::{blocker_resolver, OrchestrationQueue, ResultApproval};
 use crate::domain::recovery::Trouble;
@@ -140,10 +140,37 @@ impl ChatService {
         &self,
         mut conversation: Conversation,
         reservation: StreamReservation,
-        command: SendMessageCommand,
+        mut command: SendMessageCommand,
         content: String,
         attachment_ids: Vec<String>,
     ) -> Result<SendReceipt, AppError> {
+        // A retomada de uma tarefa parcial pode não conter todos os agentes seguintes.
+        // Para uma continuação explícita depois da conclusão, use a fila e as paradas atuais.
+        if command.direct_mention && command.after_recipient == AfterRecipient::FollowQueue && command.scope.is_none()
+            && conversation.run.as_ref().is_some_and(|r| r.kind == RunKind::Task && matches!(r.status, RunStatus::Approved | RunStatus::Completed))
+        {
+            if let Some(id) = command.resume_agent_id.as_ref().filter(|id| !self.is_publisher(id)) {
+                command.scope = Some(RequestScope { agent_id: id.clone(), reach: RequestReach::FromAgent, follow_to_end: false });
+                command.resume_agent_id = None;
+            }
+        }
+        if let Some(scope) = &mut command.scope {
+            scope.follow_to_end = command.direct_mention && scope.reach == RequestReach::FromAgent && !command.read_only;
+        }
+        // "Só ele" na tarefa concluída usa a mesma volta do @, mantendo a nota da escolha automática.
+        if !command.read_only && command.resume_agent_id.is_none() {
+            if let Some(scope) = command.scope.as_ref().filter(|s| s.reach == RequestReach::OnlyAgent) {
+                if conversation.run.as_ref().is_some_and(|run| run.kind == RunKind::Task && !run.read_only
+                    && matches!(run.status, RunStatus::Approved | RunStatus::Completed)
+                    && run.agent_ids.contains(&scope.agent_id))
+                    && self.queue_of(&conversation)?.agent_ids.contains(&scope.agent_id)
+                {
+                    command.resume_agent_id = Some(scope.agent_id.clone());
+                    command.after_recipient = AfterRecipient::ReturnToPrevious;
+                    command.scope = None;
+                }
+            }
+        }
         // Mensagem para um agente escolhido com a execução parada: ela retoma nele, com a mensagem como contexto.
         let resumed = match command.resume_agent_id.as_deref() {
             Some(agent_id) => Some(self.redirect_run(&conversation, Some(agent_id), command.after_recipient)?),
@@ -161,10 +188,18 @@ impl ChatService {
             Some(run) => (run.agent_ids.clone(), None),
             None => {
                 let queue = self.queue_of(&conversation)?;
-                (self.new_request_agent_ids(&conversation, &queue, command.scope.as_ref())?, Some(queue))
+                let mut ids = self.new_request_agent_ids(&conversation, &queue, command.scope.as_ref(), command.direct_mention || command.read_only)?;
+                // Mesmo um cliente que envie a consulta sem escopo não dispara a fila inteira.
+                if command.read_only && command.scope.is_none() {
+                    ids.truncate(1);
+                }
+                (ids, Some(queue))
             }
         };
-        let agents = self.ready_agents(&agent_ids)?;
+        let agents = match waiting.as_ref().filter(|run| run.return_point.is_some()).and_then(Run::current_agent_id) {
+            Some(id) => self.ready_agents(&[id.to_owned()])?,
+            None => self.ready_agents(&agent_ids)?,
+        };
         // Quem o usuário escolheu para resolver o bloqueio pode estar fora do pedido (o Publicador...): também lê a mensagem.
         let guest_resolver = waiting.as_ref().and_then(|run| run.chosen_resolver_id.clone()).filter(|id| !agent_ids.contains(id));
         let readers = match guest_resolver {
@@ -225,12 +260,26 @@ impl ChatService {
             }
             // Continua nos repositórios e branches da execução anterior (o Planejador pode trocar).
             None => {
-                let mut run = Run::continuing(agents.iter().map(|a| a.id.clone()).collect(), conversation.run.as_ref());
-                // Com escopo, só há o que publicar se o Desenvolvedor trabalhou (e a fila não publica sozinha no fim).
+                let follows = command.scope.as_ref().is_some_and(|scope| scope.follow_to_end);
+                let mut run = Run::continuing(agent_ids.clone(), conversation.run.as_ref());
+                if let Some(previous) = conversation.run.as_ref().filter(|r| follows && r.kind == RunKind::Task
+                    && matches!(r.status, RunStatus::Approved | RunStatus::Completed) && !r.read_only)
+                {
+                    if agents[0].role.acts_only_on_publish() && previous.can_deliver() {
+                        // A tarefa está pronta. A parada da publicação decide entre aguardar o botão e abrir a entrega.
+                        run.agent_ids = previous.agent_ids.clone();
+                        run.next_index = run.agent_ids.len();
+                    } else if previous.agent_ids.ends_with(&agent_ids) {
+                        // As etapas anteriores já concluídas continuam visíveis e não são repetidas.
+                        run.agent_ids = previous.agent_ids.clone();
+                        run.next_index = run.agent_ids.len() - agent_ids.len();
+                    }
+                }
+                // "@Agente ... siga a fila" pode publicar o trabalho anterior, mesmo começando nos testes ou na revisão.
                 let has_developer = agents.iter().any(|agent| agent.role == AgentRole::Developer);
                 run.publishes = queue.as_ref().is_some_and(|queue| self.has_publisher(queue))
                     && !command.read_only
-                    && (command.scope.is_none() || has_developer);
+                    && (command.scope.as_ref().is_none_or(|scope| scope.follow_to_end) || has_developer);
                 run.scope = command.scope.clone();
                 run.read_only = command.read_only;
                 // As paradas da fila valem como estão agora durante toda a execução (editar a fila vale para a próxima).
@@ -251,15 +300,52 @@ impl ChatService {
         conversation.effort = first_model.effort;
         conversation.permission_mode = command.permission_mode;
         conversation.push_message(user_message.clone());
-        conversation.run = Some(run.clone());
+        // Uma consulta sobre uma tarefa existente não substitui a execução salva, nem durante o streaming.
+        let previous = conversation.run.clone().filter(|_| command.read_only);
+        if previous.is_none() {
+            conversation.run = Some(run.clone());
+        }
 
         self.repository.save(&conversation).map_err(AppError::Internal)?;
         self.events.publish(CoreEvent::ConversationUpdated(conversation.summary()));
         // O pedido chega à interface antes das respostas dos agentes (a confirmação do envio pode chegar depois delas).
         self.events.publish(CoreEvent::MessageCreated(MessageCreated { conversation_id: conversation.id.clone(), message: user_message }));
-        self.publish_run(&conversation.id, &run);
-        self.spawn_run(reservation, run);
+        if let Some(saved) = previous {
+            self.spawn_consultation(reservation, conversation, saved, agents);
+        } else {
+            self.publish_run(&conversation.id, &run);
+            self.spawn_run(reservation, run);
+        }
         Ok(receipt)
+    }
+
+    /// Responde pelo histórico, sem abrir cópias, interpretar sinais de etapa ou iniciar publicação.
+    fn spawn_consultation(&self, reservation: StreamReservation, conversation: Conversation, saved: Run, agents: Vec<AgentProfile>) {
+        let service = self.clone();
+        tokio::spawn(async move {
+            let id = &conversation.id;
+            for agent in agents {
+                if reservation.cancel.is_cancelled() {
+                    break;
+                }
+                let mut display = saved.clone();
+                display.return_point = Some(crate::domain::orchestration::ReturnPoint { next_index: saved.next_index, status: saved.status });
+                display.next_index = display.agent_ids.iter().position(|id| id == &agent.id).unwrap_or_else(|| {
+                    display.agent_ids.push(agent.id.clone());
+                    display.agent_ids.len() - 1
+                });
+                display.status = RunStatus::Running;
+                display.has_open_blocker = false;
+                display.read_only = true;
+                service.publish_run(id, &display);
+                let turn = service.agent_turn(&conversation, &display, &agent, StepKind::Contribution, &reservation.cancel).await;
+                if !matches!(turn, Turn::Done { .. }) {
+                    break;
+                }
+            }
+            drop(reservation);
+            service.publish_run(id, &saved);
+        });
     }
 
     /// Plano aprovado, com as branches que o usuário escolheu no cartão: a execução segue do agente depois do Planejador
@@ -333,7 +419,7 @@ impl ChatService {
     /// A execução parada, pronta para retomar no agente escolhido (`None`: o da vez, que falhou), com quem vai atuar pronto.
     fn redirect_run(&self, conversation: &Conversation, agent_id: Option<&str>, after: AfterRecipient) -> Result<Run, AppError> {
         let latest = conversation.run.clone().filter(Run::is_stopped).ok_or_else(|| AppError::RuleViolated(run_not_stopped().into()))?;
-        let latest = self.with_current_after_publication(conversation, latest);
+        let mut latest = self.with_current_after_publication(conversation, latest);
         if after == AfterRecipient::ResolveBlocker {
             let agent_id = agent_id.ok_or_else(|| AppError::RuleViolated(not_resumable().into()))?;
             return self.blocker_resolution_run(conversation, latest, agent_id);
@@ -344,6 +430,13 @@ impl ChatService {
         // Sem repositório a conversa com o Publicador não abre uma entrega nem muda a aprovação anterior.
         let after = if is_to_publisher && latest.kind == RunKind::Task && latest.repositories.is_empty()
             && matches!(latest.status, RunStatus::Approved | RunStatus::Completed) {
+            // O aviso final não faz parte da lista de retomada. Inclua o Publicador apenas durante a chamada.
+            if let Some(id) = agent_id.filter(|id| !latest.agent_ids.iter().any(|agent| agent == id)) {
+                if !latest.publishes || !self.queue_of(conversation)?.agent_ids.iter().any(|agent| agent == id) {
+                    return Err(AppError::RuleViolated(agent_not_in_run().into()));
+                }
+                latest.agent_ids.push(id.to_owned());
+            }
             AfterRecipient::ReturnToPrevious
         } else { after };
         if after == AfterRecipient::FollowQueue && is_to_publisher && latest.kind == RunKind::Task && latest.can_deliver() {
@@ -482,8 +575,7 @@ impl ChatService {
 
     /// A tarefa terminou pronta para publicar (`Run::can_deliver`) numa fila que publica sozinha.
     fn publishes_by_itself(&self, run: &Run) -> bool {
-        // Um pedido com escopo nunca publica sozinho: só pelo botão Publicar.
-        if run.kind != RunKind::Task || run.scope.is_some() || run.read_only || !run.can_deliver() {
+        if !run.reaches_publisher() || !run.can_deliver() {
             return false;
         }
         run.flow.publication.starts_by_itself()
@@ -585,12 +677,14 @@ impl ChatService {
         conversation: &Conversation,
         queue: &OrchestrationQueue,
         scope: Option<&RequestScope>,
+        skip_planner: bool,
     ) -> Result<Vec<String>, AppError> {
         let request = self.request_agent_ids(queue);
         let Some(scope) = scope else { return Ok(request) };
-        if scope.reach == crate::domain::orchestration::RequestReach::OnlyAgent
-            && self.is_publisher(&scope.agent_id) && queue.agent_ids.contains(&scope.agent_id)
-            && conversation.run.as_ref().is_none_or(|run| run.repositories.is_empty())
+        if self.is_publisher(&scope.agent_id) && queue.agent_ids.contains(&scope.agent_id)
+            && (scope.reach == RequestReach::OnlyAgent || scope.follow_to_end)
+            && conversation.run.as_ref().is_none_or(|run| run.repositories.is_empty()
+                || (scope.follow_to_end && run.kind == RunKind::Task && run.can_deliver()))
         {
             return Ok(vec![scope.agent_id.clone()]);
         }
@@ -603,7 +697,8 @@ impl ChatService {
                     && run.kind == RunKind::Task
                     && matches!(run.status, RunStatus::Completed | RunStatus::Approved))
         });
-        scope.agents_of(&agents, has_context).map_err(AppError::RuleViolated)
+        // Uma menção explícita já define o ponto de entrada, inclusive no primeiro pedido sem repositório.
+        scope.agents_of(&agents, skip_planner || has_context).map_err(AppError::RuleViolated)
     }
 
     pub(super) fn request_agent_ids(&self, queue: &OrchestrationQueue) -> Vec<String> {
@@ -659,6 +754,11 @@ impl ChatService {
             // Com volta, a execução só volta ao estado de antes (já aprovada, por exemplo): não é uma aprovação nova.
             let returns_to_previous = run.return_point.is_some();
             let Some(mut run) = service.drive_run(&conversation_id, run, &reservation.cancel).await else { return };
+            if returns_to_previous && run.return_point.is_none() && run.kind == RunKind::Task
+                && run.publishes && run.repositories.is_empty() && run.agent_ids.last().is_some_and(|id| service.is_publisher(id))
+            {
+                run.agent_ids.pop();
+            }
             if !run.is_waiting_for_user() {
                 service.close_work_copies(&mut run).await;
             }
@@ -703,8 +803,7 @@ impl ChatService {
             // Terminar vem antes do cancelamento: um pedido de parar depois do último agente não desfaz a execução.
             let Some(agent_id) = run.current_agent_id().map(str::to_string) else {
                 // Última etapa de uma tarefa sem projeto. Não abre uma entrega nem tenta confirmar MR.
-                if run.kind == RunKind::Task && run.publishes && run.repositories.is_empty()
-                    && run.scope.is_none() && !run.read_only && !cancel.is_cancelled()
+                if run.reaches_publisher() && run.repositories.is_empty() && !cancel.is_cancelled()
                     && !run.agent_ids.iter().any(|id| self.is_publisher(id))
                 {
                     let publisher = self.agents.publisher();
@@ -723,7 +822,7 @@ impl ChatService {
                     }
                 }
                 let had_verification = run.agent_ids.iter().filter_map(|id| self.agents.find(id)).any(|a| matches!(a.role, AgentRole::Tester | AgentRole::Reviewer));
-                run.complete(had_verification);
+                run.complete(!run.read_only && had_verification);
                 return Some(run);
             };
             if cancel.is_cancelled() {
@@ -768,7 +867,7 @@ impl ChatService {
                 return Some(run);
             }
             // Os agentes depois do Planejador trabalham nas cópias isoladas: abertas uma vez, antes do primeiro deles.
-            if run.has_pending_copies() && !self.planner_ahead(&run) {
+            if !run.read_only && run.has_pending_copies() && !self.planner_ahead(&run) {
                 if let Err(error) = self.open_work_copies(&mut run).await {
                     self.post_note(conversation_id, Message::agent_note(&agent.id, &run.id, step_of(agent.role), error, None));
                     run.fail();
@@ -789,7 +888,8 @@ impl ChatService {
                 }
             };
 
-            let step = run.step_for(&agent.id, step_of(agent.role));
+            // Primeira consulta da conversa ou retomada de uma consulta que falhou.
+            let step = if run.read_only { StepKind::Contribution } else { run.step_for(&agent.id, step_of(agent.role)) };
             let turn = match step {
                 StepKind::JudgeReview => self.judge_panel(&conversation, &run, &agent, cancel).await,
                 step => self.agent_turn(&conversation, &run, &agent, step, cancel).await,
@@ -803,6 +903,7 @@ impl ChatService {
             match turn {
                 Turn::Cancelled => run.cancel(),
                 Turn::Failed => run.fail(),
+                Turn::Done { .. } if run.read_only => run.advance(),
                 // Parar pedido enquanto o plano (ou a resolução de um bloqueio) terminava: a execução não fica esperando o usuário.
                 Turn::Done { .. } if waits_for_user && cancel.is_cancelled() => run.cancel(),
                 Turn::Done { blocker: Some(BlockerSignal::Resolved), .. } if step == StepKind::BlockerResolution => {
@@ -1166,8 +1267,14 @@ impl ChatService {
         workspace.uses_browser = agent.role.capabilities(std::slice::from_ref(model)).contains(&AgentCapability::VisualBrowserTesting);
         let integrations = self.tools.connected_integrations();
         let no_project = step == StepKind::Delivery && run.kind == RunKind::Task && run.repositories.is_empty();
-        let publisher_chat = no_project && (run.return_point.is_some() || run.agent_ids.as_slice() == [agent.id.as_str()]);
-        let brief = if publisher_chat {
+        let publisher_chat = no_project && (run.return_point.is_some()
+            || (run.agent_ids.as_slice() == [agent.id.as_str()] && !run.reaches_publisher()));
+        let brief = if run.read_only {
+            tr(
+                "Esta é uma consulta. Responda diretamente à última pergunta usando o histórico e os anexos. Diferencie o que foi proposto, simulado e realmente executado. Indique o que não puder confirmar. Não inicie outra tarefa, não altere arquivos nem publique. Não gere plano de execução, veredito, marcadores de etapa ou pedidos de aprovação.",
+                "This is a read-only question. Answer the latest question directly using the conversation and attachments. Distinguish proposals, simulations and work actually performed. State what you cannot verify. Do not start a task, modify files, publish, generate an execution plan, issue a verdict, emit stage markers or request approval."
+            ).to_string()
+        } else if publisher_chat {
             format!("{} {:?}", tr(
                 "Responda ao usuário no chat. Não há repositório vinculado. Só crie um repositório privado quando o usuário pedir explicitamente. Use github_create_repository ou gitlab_create_repository conforme a integração conectada. Se faltar nome ou o host for ambíguo, pergunte no chat. Para conta pessoal omita namespace. Aguarde a aprovação da ferramenta. Não use terminal, não envie arquivos nem abra MR ou PR. Informe o link apenas se a ferramenta confirmar. Integrações:",
                 "Reply in chat. No repository is linked. Create a private repository only on explicit user request. Use github_create_repository or gitlab_create_repository for the connected host. Ask in chat for a missing name or ambiguous host. Omit namespace for a personal account. Wait for tool approval. Do not use the terminal, upload files or open a PR. Only report a link confirmed by the tool. Integrations:"

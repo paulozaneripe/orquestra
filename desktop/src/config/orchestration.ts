@@ -70,10 +70,14 @@ export const isStoppedRun = (run: Run) => run.status !== 'running' && !isWaiting
  * confirmada, depois do Publicador vêm os agentes da fila de hoje (`publicationAgentIds`: o Publicador e os seguintes nela).
  */
 export function recipientAgentIds(run: Run, agents: AgentProfile[], after: AfterRecipient, publicationAgentIds: string[]): string[] {
-  if (!isStoppedRun(run)) return [];
+  // Uma consulta concluída não deixa trabalho para retomar na próxima mensagem.
+  if (!isStoppedRun(run) || (run.readOnly && isFullyDone(run))) return [];
   if (after === 'resolveBlocker') return blockerResolverCandidates(run, agents, publicationAgentIds);
   const isPublisher = (id: string) => agents.some((agent) => agent.id === id && agent.role === 'publisher');
   if (run.kind === 'task') {
+    if (after === 'returnToPrevious' && run.publishes && run.repositories.length === 0 && isFullyDone(run)) {
+      return [...run.agentIds, ...publicationAgentIds.filter(isPublisher)];
+    }
     const publisherToDeliver = canDeliver(run) && after === 'followQueue' ? publicationAgentIds.filter(isPublisher) : [];
     return [...run.agentIds, ...previousPublicationAgentIds(run, isPublisher, after, publicationAgentIds), ...publisherToDeliver];
   }

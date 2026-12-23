@@ -156,6 +156,18 @@ export const runs: typeof Source = {
     after: { followQueue: 'follows the queue', returnToPrevious: 'and returns', resolveBlocker: 'resolves the blocker' },
   },
 
+  decision: {
+    author: 'Orchestrator',
+    write: 'Write my own answer',
+    placeholder: 'Type your answer or choose an option in the conversation',
+    answered: 'Answered',
+    edit: 'Request changes',
+    reply: 'Reply',
+    next: 'How would you like to proceed?',
+    sendTo: 'Send to',
+    choose: 'Choose an action in the conversation to continue',
+    hint: 'Choose an option or type your answer in the message box',
+  },
   autoRouting: {
     withoutChangingFiles: 'without changing files',
     identifying: 'Choosing an agent…',

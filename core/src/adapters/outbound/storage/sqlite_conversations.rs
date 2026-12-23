@@ -1219,7 +1219,12 @@ mod tests {
         let mut conversation = conversation_with(&["Primeira pergunta"]);
         // A escolha automática que levou a mensagem do usuário volta com ela.
         let choice = RouteChoice::normalized(RouteKind::OnlyAgent, Some("tester".into()), None, true);
-        conversation.messages[0].routing = Some(RouteNote { choice, reason: "só os testes".into() });
+        conversation.messages[0].routing = Some(RouteNote {
+            choice, reason: "só os testes".into(), manual: false,
+            turns: vec![crate::domain::routing::RouteTurn {
+                question: "Quem?".into(), options: vec!["Testador".into()], answer: "Testador".into(), clarification: true,
+            }],
+        });
         let mut reply = Message::assistant_placeholder("demo", "demo-echo");
         reply.content = "Resposta".into();
         reply.status = MessageStatus::Complete;
@@ -1319,7 +1324,7 @@ mod tests {
         run.flow.plan_approval = PlanApproval::Never;
         run.flow.step_policies.insert("developer".into(), ResultApproval::Always);
         run.wait_for_step_approval("developer", "m1");
-        run.scope = Some(RequestScope { agent_id: "tester".into(), reach: RequestReach::UpToAgent });
+        run.scope = Some(RequestScope { agent_id: "tester".into(), reach: RequestReach::UpToAgent, follow_to_end: false });
         run.read_only = true;
         conversation.run = Some(run.clone());
         repository.save(&conversation).unwrap();

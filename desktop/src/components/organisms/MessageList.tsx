@@ -1,8 +1,21 @@
 import { Box, Loader, Text } from '@mantine/core';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type WheelEvent } from 'react';
+import {
+  Fragment,
+  useMemo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type CSSProperties,
+  type WheelEvent,
+} from 'react';
 
 import type { Message } from '../../core/types';
 import { useMessages } from '../../i18n';
+import { DecisionRecord } from '../molecules/Decision';
+import { useDecisionHistory, historyOf } from '../../stores/useDecisionHistory';
+import { useChatStore } from '../../stores/useChatStore';
 import { ScrollToEndPill } from '../molecules/ScrollToEndPill';
 import { MessageItem } from './MessageItem';
 import classes from './MessageList.module.css';
@@ -17,6 +30,7 @@ const FOLLOW_PILL_GAP_PX = 12;
 
 interface MessageListProps {
   messages: Message[];
+  decisions?: ReactNode;
   hasOlderMessages: boolean;
   isLoadingOlder: boolean;
   onLoadOlder: () => void;
@@ -35,6 +49,7 @@ interface MessageListProps {
  */
 export function MessageList({
   messages,
+  decisions,
   hasOlderMessages,
   isLoadingOlder,
   onLoadOlder,
@@ -43,6 +58,9 @@ export function MessageList({
   isResponding = false,
 }: MessageListProps) {
   const m = useMessages();
+  const id = useChatStore((s) => s.activeConversationId);
+  const saved = useDecisionHistory((s) => (id ? s[id] : undefined));
+  const history = useMemo(() => saved ?? (id ? historyOf(id) : {}), [id, saved]);
   const viewportRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
   const isPinnedToBottom = useRef(true);
@@ -140,8 +158,18 @@ export function MessageList({
             </Box>
           )}
           {messages.map((message, index) => (
-            <MessageItem key={message.id} message={message} isLatest={index === messages.length - 1} />
+            <Fragment key={message.id}>
+              <MessageItem
+                message={message}
+                savedAnswer={messages[index + 1]?.role === 'user' ? messages[index + 1].content : undefined}
+                isLatest={index === messages.length - 1 && !history[message.id]}
+              />
+              {history[message.id]?.map((turn, i) => (
+                <DecisionRecord turn={turn} key={i} />
+              ))}
+            </Fragment>
           ))}
+          {decisions}
         </Box>
       </div>
       {!isFollowing && (

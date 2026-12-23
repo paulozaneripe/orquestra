@@ -244,6 +244,8 @@ struct ChatSendParams {
     /// Pedido novo dirigido a um agente (só ele ou até ele); ausente = a fila inteira.
     #[serde(default)]
     scope: Option<RequestScope>,
+    #[serde(default)]
+    direct_mention: bool,
     /// Pedido novo só de consulta: os agentes não alteram arquivos nem publicam.
     #[serde(default)]
     read_only: bool,
@@ -730,6 +732,7 @@ impl JsonRpcServer {
                     resume_agent_id: p.resume_agent_id,
                     after_recipient: p.after_recipient,
                     scope: p.scope,
+                    direct_mention: p.direct_mention,
                     read_only: p.read_only,
                     routing: p.routing,
                     orchestrator: p.orchestrator,

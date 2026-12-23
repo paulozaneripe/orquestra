@@ -1,34 +1,31 @@
-/* Faixa fina acima do campo de mensagem, com a decisão pendente da execução. */
 .strip {
-  margin-bottom: 8px;
-  padding: 5px 6px 5px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--o-border);
-  background: var(--o-surface);
-
-  &[data-kind='plan'],
-  &[data-kind='blocker'] {
-    border-color: var(--mantine-color-yellow-filled);
-  }
-
-  &[data-kind='failure'] {
-    border-color: var(--mantine-color-red-filled);
-  }
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px 9px;
 }
-
 .icon {
-  flex-shrink: 0;
-  color: var(--o-text-dimmed);
+  color: var(--o-accent);
+  margin-top: 2px;
 }
-
 .text {
   min-width: 0;
   color: var(--o-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
 }
-
+.strip > :nth-child(n + 3) {
+  grid-column: 1/-1;
+  justify-self: end;
+}
+.strip > .branch {
+  justify-self: start;
+  grid-column: 2;
+  max-width: 100%;
+}
+.strip > :global(.mantine-Group-root) {
+  justify-content: flex-end;
+}
 /* Branch da tarefa: clique abre a edição da branch e da base. */
 .branch {
   display: flex;

@@ -76,6 +76,7 @@ pub struct SendMessageCommand {
     /// Chat de fila, pedido novo dirigido a um agente: a execução leva só a fatia dele (`RequestScope`). Sem ele, a fila
     /// inteira. Não vale com uma decisão esperando o usuário nem com a mensagem a um agente da execução parada.
     pub scope: Option<RequestScope>,
+    pub direct_mention: bool,
     /// Chat de fila, pedido novo só de consulta (`Run::read_only`); mesmas condições do escopo.
     pub read_only: bool,
     /// A escolha automática que levou a mensagem (só registro: o destino vem dos campos acima).
@@ -674,6 +675,7 @@ mod tests {
             resume_agent_id: None,
             after_recipient: AfterRecipient::default(),
             scope: None,
+            direct_mention: false,
             read_only: false,
             routing: None,
             orchestrator: None,
@@ -1980,7 +1982,7 @@ mod tests {
         configure_queue(&service, "aprova", &["aprova"]);
         for content in ["@Desenvolvedor siga a fila depois", "então vá para o desenvolvimento", "siga a fila"] {
             let mut plan = queue_command(None, "planeje um aplicativo local");
-            plan.scope = Some(RequestScope { agent_id: "planner".into(), reach: RequestReach::OnlyAgent });
+            plan.scope = Some(RequestScope { agent_id: "planner".into(), reach: RequestReach::OnlyAgent, follow_to_end: false });
             let id = service.send(plan).unwrap().conversation_id;
             let waiting = settled_run(&service, &id).await;
             assert_eq!(waiting.run.unwrap().status, RunStatus::AwaitingPlanApproval);
@@ -2004,13 +2006,46 @@ mod tests {
             assert_eq!(choice.kind, RouteKind::FromAgent);
             assert_eq!(choice.agent_id.as_deref(), Some("developer"));
             let mut next = queue_command(Some(id.clone()), content);
-            next.scope = Some(RequestScope { agent_id: choice.agent_id.unwrap(), reach: RequestReach::FromAgent });
+            next.direct_mention = content.starts_with('@');
+            next.scope = Some(RequestScope { agent_id: choice.agent_id.unwrap(), reach: RequestReach::FromAgent, follow_to_end: false });
             service.send(next).unwrap();
             let done = settled_run(&service, &id).await;
             let run = done.run.as_ref().unwrap();
             assert_eq!(run.agent_ids, ["developer", "tester", "reviewer"]);
             assert_eq!(run.status, RunStatus::Approved);
             assert_eq!(steps(&done)[..3], [("plan", "-"), ("implementation", "-"), ("test", "approved")]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_direct_continuation_reaches_the_publisher_from_every_stage() {
+        use crate::domain::orchestration::RequestReach;
+        use crate::domain::queue::{PlanApproval, QueueFlow};
+        use crate::domain::routing::{RouteChoice, RouteDecision, RouteKind};
+        let service = queue_service();
+        configure_queue(&service, "aprova", &["aprova"]);
+        service.agents.set_models("publisher", vec![judge("aprova")]).unwrap();
+        service.agents.set_queue_flow("default", QueueFlow { plan_approval: PlanApproval::Never, ..QueueFlow::default() }).unwrap();
+        let queue = ["planner", "developer", "tester", "reviewer", "publisher"];
+        for (index, agent) in queue.iter().enumerate() {
+            let name = service.agents.find(agent).unwrap().name;
+            let content = format!("@{name} faça sua parte e depois siga a fila");
+            let decision = service.route_request(RouteCommand {
+                request_id: agent.to_string(), conversation_id: None, queue_id: Some("default".into()), content: content.clone(),
+                resume: vec![], mention_default: Some(RouteChoice::normalized(RouteKind::OnlyAgent, Some(agent.to_string()), None, false)),
+                model: None, effort: None,
+            }).await.unwrap();
+            let RouteDecision::Route { choice, .. } = decision else { panic!("esperava continuação") };
+            assert_eq!(choice.kind, RouteKind::FromAgent);
+            let mut command = queue_command(None, &content);
+            command.direct_mention = true;
+            command.scope = Some(RequestScope { agent_id: choice.agent_id.unwrap(), reach: RequestReach::FromAgent, follow_to_end: false });
+            let id = service.send(command).unwrap().conversation_id;
+            let conversation = settled_run(&service, &id).await;
+            let mut actors: Vec<_> = conversation.messages.iter().filter_map(|m| m.agent_id.as_deref()).collect();
+            actors.dedup();
+            assert_eq!(actors, queue[index..]);
+            assert_eq!(steps(&conversation).last().unwrap().0, "delivery");
         }
     }
 
@@ -2024,16 +2059,16 @@ mod tests {
         service.agents.set_queue_flow("default", flow(PlanApproval::Never)).unwrap();
         let scoped = |conversation_id: Option<String>, agent_id: &str, reach| {
             let mut command = queue_command(conversation_id, "rode os testes");
-            command.scope = Some(RequestScope { agent_id: agent_id.into(), reach });
+            command.scope = Some(RequestScope { agent_id: agent_id.into(), reach, follow_to_end: false });
             command
         };
 
-        // Só o Testador, numa conversa nova: o Planejador vai antes dele para escolher onde trabalhar, e mais ninguém.
+        // Só o Testador, mesmo numa conversa nova sem repositório.
         let conversation_id = service.send(scoped(None, "tester", RequestReach::OnlyAgent)).unwrap().conversation_id;
         let conversation = settled_run(&service, &conversation_id).await;
         let run = conversation.run.clone().unwrap();
-        assert_eq!(run.agent_ids, ["planner", "tester"]);
-        assert_eq!(steps(&conversation), [("plan", "-"), ("test", "approved")]);
+        assert_eq!(run.agent_ids, ["tester"]);
+        assert_eq!(steps(&conversation), [("test", "approved")]);
         assert_eq!((run.status, run.publishes), (RunStatus::Approved, false), "sem o Desenvolvedor, não há o que publicar");
 
         // Até o Desenvolvedor: a fila para nele, sem verificação, e só publica pelo botão.
@@ -2043,12 +2078,15 @@ mod tests {
         assert_eq!(run.agent_ids, ["planner", "developer"]);
         assert_eq!((run.status, run.publishes, run.scope.is_some()), (RunStatus::Completed, true, true));
 
-        // Só consulta, mesmo até o Desenvolvedor: nada a publicar.
+        // Mesmo até o Desenvolvedor, a consulta não substitui a tarefa nem publica.
+        let previous_id = run.id;
         let mut read_only = scoped(Some(conversation_id.clone()), "developer", RequestReach::UpToAgent);
         read_only.read_only = true;
         service.send(read_only).unwrap();
-        let run = settled_run(&service, &conversation_id).await.run.unwrap();
-        assert_eq!((run.status, run.read_only, run.publishes), (RunStatus::Completed, true, false));
+        let answered = settled_run(&service, &conversation_id).await;
+        let run = answered.run.as_ref().unwrap();
+        assert_eq!((&run.id, run.status, run.publishes), (&previous_id, RunStatus::Completed, true));
+        assert!(steps(&answered).ends_with(&[("contribution", "-"), ("contribution", "-")]));
 
         // Com o plano esperando aprovação, a mensagem é um ajuste dele: escolher quem atende é recusado.
         service.agents.set_queue_flow("default", flow(PlanApproval::Always)).unwrap();
@@ -2057,6 +2095,48 @@ mod tests {
         assert_eq!(run.status, RunStatus::AwaitingPlanApproval);
         let refused = service.send(scoped(Some(conversation_id.clone()), "tester", RequestReach::OnlyAgent));
         assert!(matches!(refused, Err(AppError::RuleViolated(_))));
+    }
+
+    #[tokio::test]
+    async fn read_only_questions_do_not_start_a_plan_or_replace_the_work() {
+        use crate::domain::orchestration::{RequestReach, RunStatus};
+        use crate::domain::queue::{PlanApproval, PublicationMode, QueueFlow, ResultApproval};
+        let service = queue_service();
+        configure_queue(&service, "aprova", &["aprova"]);
+        service.agents.set_queue_flow("default", QueueFlow {
+            plan_approval: PlanApproval::Always, publication: PublicationMode::Automatic,
+            step_policies: [("developer".to_string(), ResultApproval::Always)].into_iter().collect(),
+            ..QueueFlow::default()
+        }).unwrap();
+        let mut question = queue_command(None, "resuma a fila inteira");
+        question.read_only = true;
+        let id = service.send(question).unwrap().conversation_id;
+        let answered = settled_run(&service, &id).await;
+        assert_eq!(steps(&answered), [("contribution", "-")]);
+        let run = answered.run.unwrap();
+        assert_eq!((run.status, run.read_only, run.publishes), (RunStatus::Completed, true, false));
+
+        let mut question = queue_command(Some(id.clone()), "o que foi implementado?");
+        question.read_only = true;
+        question.scope = Some(RequestScope { agent_id: "developer".into(), reach: RequestReach::OnlyAgent, follow_to_end: false });
+        service.send(question).unwrap();
+        let answered = settled_run(&service, &id).await;
+        assert_eq!(answered.messages.last().unwrap().agent_id.as_deref(), Some("developer"));
+        assert_eq!(steps(&answered), [("contribution", "-"), ("contribution", "-")]);
+        assert_eq!(answered.run.unwrap().id, run.id);
+        // Falha e nova tentativa da primeira consulta com a política de plano "Sempre".
+        service.agents.set_models("planner", vec![judge("falha")]).unwrap();
+        let mut retry = queue_command(None, "explique o plano");
+        retry.read_only = true;
+        let other = service.send(retry).unwrap().conversation_id;
+        assert_eq!(settled_run(&service, &other).await.run.unwrap().status, RunStatus::Failed);
+        service.agents.set_models("planner", vec![judge("aprova")]).unwrap();
+        service.resume(&other).unwrap();
+        let retried = settled_run(&service, &other).await;
+        assert_eq!(retried.run.as_ref().unwrap().status, RunStatus::Completed);
+        assert_eq!(retried.messages.last().unwrap().step, Some(crate::domain::orchestration::StepKind::Contribution));
+        service.send(queue_command(Some(id.clone()), "implemente a mudança")).unwrap();
+        assert_eq!(settled_run(&service, &id).await.run.unwrap().status, RunStatus::AwaitingPlanApproval);
     }
 
     #[tokio::test]
@@ -2157,6 +2237,38 @@ mod tests {
         let receipt = service.send(queue_command(None, "crie a função")).unwrap();
         let run = settled_run(&service, &receipt.conversation_id).await.run.unwrap();
         assert_eq!((run.kind, run.status), (RunKind::Task, RunStatus::Approved));
+
+        // A continuação começa no Testador, reutiliza o projeto e obedece à parada do Publicador.
+        for mode in [PublicationMode::OnClick, PublicationMode::Automatic, PublicationMode::ApproveEachStep] {
+            service.agents.set_queue_flow("default", flow(PublicationMode::OnClick)).unwrap();
+            let id = service.send(queue_command(None, "prepare o projeto")).unwrap().conversation_id;
+            let before = settled_run(&service, &id).await;
+            assert!(before.run.as_ref().unwrap().can_deliver());
+            service.agents.set_queue_flow("default", flow(mode)).unwrap();
+            let mut next = queue_command(Some(id.clone()), "@Testador rode os testes e depois siga a fila");
+            next.direct_mention = true;
+            next.scope = Some(RequestScope {
+                agent_id: "tester".into(), reach: crate::domain::orchestration::RequestReach::FromAgent, follow_to_end: false,
+            });
+            service.send(next).unwrap();
+            let after = settled_run(&service, &id).await;
+            let run = after.run.as_ref().unwrap();
+            let calls = steps(&after);
+            let added = &calls[steps(&before).len()..];
+            assert_eq!(added.first().unwrap().0, "test");
+            assert!(added.iter().any(|(step, _)| *step == "verdict"));
+            assert_eq!(run.flow.publication, mode);
+            if mode == PublicationMode::OnClick {
+                assert!(run.can_deliver());
+                assert_eq!(added.last().unwrap().0, "verdict");
+                service.deliver(&id).unwrap();
+                assert_eq!(settled_run(&service, &id).await.run.unwrap().status, RunStatus::Delivered);
+            } else {
+                assert_eq!((run.kind, run.status), (RunKind::Delivery, RunStatus::Delivered));
+                assert_eq!(added.last().unwrap().0, "delivery");
+            }
+        }
+        service.agents.set_queue_flow("default", flow(PublicationMode::OnClick)).unwrap();
 
         // Parada esperando o Publicar, a mensagem ao Publicador (seguindo a fila) é a publicação, com o pedido dela; com
         // volta, não (publicar não volta). Numa conversa à parte, para a de cima seguir como estava.

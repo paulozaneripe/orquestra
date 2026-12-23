@@ -157,7 +157,7 @@ function AnsweredSummary({ question, answer }: { question: Question; answer: Que
 /** Perguntas do modelo num formulário; a resposta vai como a próxima mensagem do usuário. */
 export function QuestionCard({ code }: { code: string }) {
   const t = useMessages().richContent.question;
-  const { isStreaming, canAnswer, onAnswer } = useRichBlockContext();
+  const { isStreaming, canAnswer, onAnswer, savedAnswer } = useRichBlockContext();
   const parsed = useMemo(() => {
     try {
       return { questions: parseQuestions(code), error: null };
@@ -183,6 +183,14 @@ export function QuestionCard({ code }: { code: string }) {
     );
   }
 
+  const saved = parsed.questions.map((q, i) => {
+    const prefix = q.question + '\n→ ';
+    const start = savedAnswer?.indexOf(prefix) ?? -1;
+    if (!savedAnswer || start < 0) return;
+    const rest = savedAnswer.slice(start + prefix.length);
+    return parsed.questions[i + 1] ? rest.split('\n\n' + parsed.questions[i + 1].question + '\n→ ')[0] : rest;
+  });
+  const answered = isSent || saved.every(Boolean);
   const isLocked = !canAnswer || isSent;
   const isComplete = parsed.questions.every((q, i) => answers[i] && isAnswered(q, answers[i]));
   // O cartão nasce durante o streaming (JSON ainda incompleto): as respostas acompanham a lista final de perguntas.
@@ -190,7 +198,9 @@ export function QuestionCard({ code }: { code: string }) {
     setAnswers((all) => parsed.questions.map((_, i) => (i === index ? answer : (all[i] ?? emptyAnswer()))));
   const submit = () => {
     setIsSent(true);
-    onAnswer(formatAnswers(parsed.questions, answers));
+    void onAnswer(formatAnswers(parsed.questions, answers)).then((ok) => {
+      if (!ok) setIsSent(false);
+    });
   };
 
   return (
@@ -199,8 +209,8 @@ export function QuestionCard({ code }: { code: string }) {
         <IconMessageQuestion size={18} className={classes.headerIcon} />
         <span style={{ flex: 1 }}>{parsed.questions.length > 1 ? t.titleMultiple : t.titleSingle}</span>
         {isLocked && (
-          <Badge size="sm" variant="light" color={isSent ? 'green' : 'gray'}>
-            {isSent ? t.answered : t.closed}
+          <Badge size="sm" variant="light" color={answered ? 'green' : 'gray'}>
+            {answered ? t.answered : t.closed}
           </Badge>
         )}
       </div>
@@ -212,7 +222,14 @@ export function QuestionCard({ code }: { code: string }) {
               {question.question}
             </Text>
             {isLocked ? (
-              <AnsweredSummary question={question} answer={answers[index]} />
+              saved[index] && !answers[index] ? (
+                <span className={classes.answer}>
+                  <IconCheck size={14} />
+                  {saved[index]}
+                </span>
+              ) : (
+                <AnsweredSummary question={question} answer={answers[index]} />
+              )
             ) : (
               <QuestionField question={question} answer={answers[index] ?? emptyAnswer()} onChange={(a) => updateAnswer(index, a)} />
             )}

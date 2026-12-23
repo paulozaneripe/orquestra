@@ -61,5 +61,7 @@ test('com um agente interrompido, "@" chama outro e a fila volta a onde estava',
   await page.getByTestId('stop-button').click();
   await expect(page.getByTestId('stop-button')).toHaveCount(0);
   await sendMessage(page, '@Planejador detalhe o plano');
-  await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: Planejador · e volta');
+  await expect(agentReplies(page).last()).toContainText('Planejador');
+  await expect(page.getByTestId('user-message').last().getByTestId('message-routing')).toHaveCount(0);
+  await expect(queueRail(page)).toHaveAttribute('data-status', 'cancelled');
 });

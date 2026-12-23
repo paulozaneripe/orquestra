@@ -5,9 +5,10 @@ export interface RichBlockContextValue {
   isStreaming: boolean;
   /** Perguntas só podem ser respondidas na última mensagem, com nada em andamento. */
   canAnswer: boolean;
-  onAnswer: (content: string) => void;
+  savedAnswer?: string;
+  onAnswer: (content: string) => Promise<boolean>;
 }
 
-export const RichBlockContext = createContext<RichBlockContextValue>({ isStreaming: false, canAnswer: false, onAnswer: () => {} });
+export const RichBlockContext = createContext<RichBlockContextValue>({ isStreaming: false, canAnswer: false, onAnswer: async () => false });
 
 export const useRichBlockContext = () => useContext(RichBlockContext);

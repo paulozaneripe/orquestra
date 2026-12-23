@@ -1,11 +1,12 @@
-import { Button, Group, Stack, Text } from '@mantine/core';
-import { IconAlertTriangle, IconHelpCircle, IconListNumbers, IconPlayerPlay, IconRefresh, IconRoute, IconX } from '@tabler/icons-react';
-
+import { Button, Text } from '@mantine/core';
+import { IconArrowUp, IconPencil, IconRefresh, IconPlayerPlay } from '@tabler/icons-react';
+import { DecisionHeading, DecisionOptions } from './Decision';
+import { focusComposer } from '../../utils/composerFocus';
+import classes from './Decision.module.css';
 import { routeChoiceLabel } from '../../config/routing';
 import type { AgentProfile, RouteOption } from '../../core/types';
 import type { AutoRoutingFlow } from '../../hooks/useAutoRouting';
 import { useMessages } from '../../i18n';
-import classes from './RunActionStrip.module.css';
 
 interface AutoRoutingStripProps {
   flow: Exclude<AutoRoutingFlow, { phase: 'routing' }>;
@@ -18,95 +19,69 @@ interface AutoRoutingStripProps {
   onSendToWholeQueue: () => void;
 }
 
-/** A faixa aparece só quando a escolha precisa de uma decisão ou falhou. */
 export function AutoRoutingStrip({ flow, agents, onCancel, onRetry, onChoose, onConfirm, onSendToWholeQueue }: AutoRoutingStripProps) {
   const m = useMessages().runs;
   const t = m.autoRouting;
-  const cancelButton = (
-    <Button
-      size="compact-sm"
-      variant="subtle"
-      color="gray"
-      leftSection={<IconX size={14} />}
-      onClick={onCancel}
-      data-testid="auto-routing-cancel"
-    >
-      {t.cancel}
-    </Button>
-  );
-
-  if (flow.phase === 'clarify')
-    return (
-      <Stack className={classes.strip} data-kind="plan" gap={6} data-testid="auto-routing" data-phase="clarify">
-        <Group gap={8} wrap="nowrap">
-          <IconHelpCircle size={15} className={classes.icon} />
-          <Text size="xs" className={classes.text}>
-            <b>{t.clarifyTitle}</b> · {flow.question}
-          </Text>
-        </Group>
-        <Group gap={6}>
-          {flow.options.map((option, index) => (
-            <Button
-              key={`${option.label}-${index}`}
-              size="compact-sm"
-              variant="light"
-              title={routeChoiceLabel(option.choice, agents, m)}
-              onClick={() => onChoose(option)}
-              data-testid={`auto-routing-option-${index}`}
-            >
-              {option.label}
-            </Button>
-          ))}
-          {cancelButton}
-        </Group>
-      </Stack>
-    );
-
-  if (flow.phase === 'confirm')
-    return (
-      <Group className={classes.strip} data-kind="plan" gap={8} wrap="nowrap" data-testid="auto-routing" data-phase="confirm">
-        <IconRoute size={15} className={classes.icon} />
-        <Text size="xs" className={classes.text} title={flow.reason}>
-          {t.confirmDescription}
-        </Text>
-        <Group gap={6} wrap="nowrap" ml="auto">
-          {cancelButton}
-          <Button size="compact-sm" leftSection={<IconPlayerPlay size={14} />} onClick={onConfirm} data-testid="auto-routing-start">
-            {t.start}
-          </Button>
-        </Group>
-      </Group>
-    );
-
+  const title =
+    flow.phase === 'clarify' ? t.clarifyTitle : flow.phase === 'failed' ? t.failedTitle : routeChoiceLabel(flow.choice, agents, m);
+  const question = flow.phase === 'clarify' ? flow.question : flow.phase === 'failed' ? flow.error : t.confirmDescription;
   return (
-    <Stack className={classes.strip} data-kind="failure" gap={6} data-testid="auto-routing" data-phase="failed">
-      <Group gap={8} wrap="nowrap">
-        <IconAlertTriangle size={15} className={classes.icon} />
-        <Text size="xs" className={classes.text} title={flow.error}>
-          <b>{t.failedTitle}</b> · {flow.error}
-        </Text>
-      </Group>
-      <Group gap={6}>
-        <Button
-          size="compact-sm"
-          variant="light"
-          leftSection={<IconListNumbers size={14} />}
-          onClick={onSendToWholeQueue}
-          data-testid="auto-routing-whole"
-        >
-          {m.routeTarget.wholeQueue}
-        </Button>
-        <Button
-          size="compact-sm"
-          variant="light"
-          leftSection={<IconRefresh size={14} />}
-          onClick={onRetry}
-          data-testid="auto-routing-retry"
-        >
-          {t.retry}
-        </Button>
-        {cancelButton}
-      </Group>
-    </Stack>
+    <section className={classes.section} aria-label={title} data-testid="auto-routing" data-phase={flow.phase}>
+      <DecisionHeading title={title} />
+      <div className={classes.panel}>
+        <div className={classes.question} aria-live="polite">
+          {question}
+        </div>
+        {flow.phase === 'clarify' && (
+          <DecisionOptions
+            labels={flow.options.map((o) => o.label)}
+            onChoose={(i) => onChoose(flow.options[i])}
+            describe={(i) => routeChoiceLabel(flow.options[i].choice, agents, m)}
+          />
+        )}
+        {flow.phase === 'confirm' && flow.reason && (
+          <Text size="sm" c="dimmed" mt={6}>
+            {flow.reason}
+          </Text>
+        )}
+        <div className={classes.footer}>
+          {flow.phase === 'clarify' && (
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconPencil size={15} />}
+              onClick={() => focusComposer()}
+              data-testid="auto-routing-write"
+            >
+              {m.decision.write}
+            </Button>
+          )}
+          {flow.phase === 'failed' && (
+            <>
+              <Button size="xs" variant="light" leftSection={<IconRefresh size={15} />} onClick={onRetry} data-testid="auto-routing-retry">
+                {t.retry}
+              </Button>
+              <Button
+                size="xs"
+                variant="default"
+                leftSection={<IconArrowUp size={15} />}
+                onClick={onSendToWholeQueue}
+                data-testid="auto-routing-whole"
+              >
+                {m.routeTarget.wholeQueue}
+              </Button>
+            </>
+          )}
+          <Button size="xs" variant="subtle" ml="auto" color="gray" onClick={onCancel} data-testid="auto-routing-cancel">
+            {t.cancel}
+          </Button>
+          {flow.phase === 'confirm' && (
+            <Button size="xs" leftSection={<IconPlayerPlay size={15} />} onClick={onConfirm} data-testid="auto-routing-start">
+              {t.start}
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }

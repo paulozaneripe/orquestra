@@ -188,6 +188,12 @@ fn route_reply(prompt: &str) -> String {
     if has(&["quem deve revisar", "who should review"]) && has_agent("reviewer") && has_agent("tester") {
         return r#"{"kind":"clarify","question":"Quem deve revisar?","options":[{"label":"O Revisor","kind":"onlyAgent","agentId":"reviewer","readOnly":true},{"label":"O Testador","kind":"onlyAgent","agentId":"tester"}]}"#.into();
     }
+    if has(&["o que foi implementado?", "what was implemented?"]) && has_agent("developer") {
+        return r#"{"kind":"onlyAgent","agentId":"developer","readOnly":true,"reason":"Eco: pergunta sobre a implementação anterior."}"#.into();
+    }
+    if has(&["resuma a fila inteira", "summarize the whole queue"]) {
+        return r#"{"kind":"wholeQueue","readOnly":true,"reason":"Eco: consulta sobre a fila."}"#.into();
+    }
     if has(&["analise", "analyze", "explique", "explain", "sem implementar"]) && has_agent("planner") {
         return r#"{"kind":"onlyAgent","agentId":"planner","readOnly":true,"reason":"Eco: é só uma análise, sem alterar arquivos."}"#.into();
     }

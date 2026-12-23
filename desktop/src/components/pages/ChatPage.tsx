@@ -91,7 +91,7 @@ function composerPlaceholder(
 export function ChatPage() {
   const m = useMessages();
   const [draft, setDraft] = useState('');
-  // Altura do campo flutuante (cresce com a faixa de ações, os anexos e o texto): a conversa reserva esse espaço no fim.
+  // Altura do campo flutuante (cresce com os anexos e o texto): a conversa reserva esse espaço no fim.
   const { ref: composerDockRef, height: composerDockHeight, element: composerDock } = useElementHeight<HTMLDivElement>();
   // Do fim do campo de mensagem ao fim da janela (controles e aviso embaixo dele): onde a barra de rolagem do chat termina.
   const composerSlotRef = useRef<HTMLDivElement>(null);
@@ -152,7 +152,6 @@ export function ChatPage() {
     const agent = mentionedAgent(text, mentionables);
     if (!agent) return undefined;
     return mentionDefault(agent.id, {
-      handlesNewRequests: requestAgents.includes(agent),
       recipients,
       stopped: recipient ? { agentId: recipient.id, after } : null,
     });
@@ -252,7 +251,7 @@ export function ChatPage() {
     focusComposerEnd();
   };
   // (para quem a fila aponta então), ou na hora com "Enviar agora", que interrompe a resposta.
-  const queuedHold = queuedMessagesHold(isStreaming, run?.status, messages.at(-1));
+  const queuedHold = autoRouting.flow ? 'decision' : queuedMessagesHold(isStreaming, run?.status, messages.at(-1));
   const sendQueued = async (queued: QueuedMessage) => {
     const infos = queued.attachments.flatMap((attachment) => (attachment.info ? [attachment.info] : []));
     const rememberPreviews = () => {
@@ -267,8 +266,8 @@ export function ChatPage() {
         attachments: infos,
         mentionDefault: mentionDefaultOf(queued.text),
         onSent: rememberPreviews,
-        onReturn: () => {
-          returnToComposer(queued.text);
+        onReturn: (restored) => {
+          returnToComposer(restored);
           attachments.restore(queued.attachments);
         },
         onSendFailed: () => undefined,
@@ -293,6 +292,7 @@ export function ChatPage() {
   const { queued } = useQueuedMessageSender({
     conversationId: activeConversationId,
     hold: queuedHold,
+    paused: Boolean(autoRouting.flow || autoRouting.preview),
     send: sendQueued,
     cancel: stopActive,
   });
@@ -309,7 +309,13 @@ export function ChatPage() {
   // O texto sai do compositor na hora; se o núcleo recusar, volta (e os anexos ficam até o envio dar certo).
   // Durante a resposta, a mensagem vai para a fila com os anexos.
   const submit = async () => {
-    if (autoRouting.flow) return;
+    if (autoRouting.flow) {
+      if (autoRouting.flow.phase === 'clarify' && draft.trim()) {
+        autoRouting.reply(draft);
+        setDraft('');
+      }
+      return;
+    }
     if (isStreaming && activeConversationId) {
       enqueueMessage(activeConversationId, draft.trim(), attachments.takeAll());
       setDraft('');
@@ -326,8 +332,8 @@ export function ChatPage() {
         attachments: sent,
         mentionDefault: mentionDefaultOf(content),
         onSent: markSent,
-        onReturn: () => returnToComposer(content),
-        onSendFailed: () => setDraft((current) => current || content),
+        onReturn: returnToComposer,
+        onSendFailed: returnToComposer,
       });
       return;
     }
@@ -347,9 +353,10 @@ export function ChatPage() {
   }, [messages, autoRouting.preview]);
   const hasMessages = visibleMessages.length > 0;
   const isRouting = autoRouting.flow?.phase === 'routing';
-  const composer = (
+  const isClarifying = autoRouting.flow?.phase === 'clarify';
+  const decisions = (
     <>
-      {run && (
+      {!autoRouting.flow && !autoRouting.preview && run && (
         <RunActionStrip
           run={run}
           agents={agents}
@@ -373,6 +380,10 @@ export function ChatPage() {
           onSendToWholeQueue={autoRouting.sendToWholeQueue}
         />
       )}
+    </>
+  );
+  const composer = (
+    <>
       {activeConversationId && (
         <QueuedMessageList
           messages={queued}
@@ -401,12 +412,18 @@ export function ChatPage() {
           isStreaming={isStreaming}
           autoFocus
           attachments={attachments.items}
-          isAttachmentBlocked={attachments.isBlocked}
+          isAttachmentBlocked={attachments.isBlocked || Boolean(autoRouting.flow && (!isClarifying || !draft.trim()))}
           onAddFiles={attachments.addFiles}
           onRemoveAttachment={attachments.remove}
           lockedReason={lockedReason}
-          placeholder={composerPlaceholder(run?.status, recipient, after, mentionables.length > 0, m.chat.page.placeholder)}
-          mentionables={mentionables}
+          placeholder={
+            isClarifying
+              ? m.runs.decision.placeholder
+              : autoRouting.flow && !isRouting
+                ? m.runs.decision.choose
+                : composerPlaceholder(run?.status, recipient, after, mentionables.length > 0, m.chat.page.placeholder)
+          }
+          mentionables={autoRouting.flow ? [] : mentionables}
         />
       </div>
       <ComposerControls />
@@ -441,6 +458,7 @@ export function ChatPage() {
             <MessageList
               key={activeConversationId ?? 'new'}
               messages={visibleMessages}
+              decisions={decisions}
               hasOlderMessages={olderMessages.hasOlder}
               isLoadingOlder={olderMessages.isLoading}
               onLoadOlder={() => activeConversationId && void loadOlderMessages(activeConversationId)}

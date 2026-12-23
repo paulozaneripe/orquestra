@@ -293,9 +293,8 @@ fn limits_rule(limits: RequestLimits) -> &'static str {
              anything (the tools refuse them), and without commit or publishing.",
         ),
         (false, true) => tr(
-            "\n\nEste pedido é só para parte da fila e não publica: não faça commit, push nem MR (as ferramentas recusam).",
-            "\n\nThis request is for part of the queue only and doesn't publish: don't commit, push or open an MR (the tools \
-             refuse them).",
+            "\n\nA publicação cabe ao Publicador. Nesta etapa, não faça commit, push nem MR (as ferramentas recusam).",
+            "\n\nPublishing is the Publisher's responsibility. At this stage, don't commit, push or open an MR (the tools refuse them).",
         ),
         (false, false) => "",
     }

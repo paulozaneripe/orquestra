@@ -73,19 +73,30 @@ fn mention_reason() -> &'static str {
     tr("Você chamou o agente com @.", "You called the agent with @.")
 }
 
-/// Comandos curtos de continuação. Pedidos com outras instruções (inclusive restrições
-/// de escrita), dúvidas e destinos ambíguos continuam passando pelo roteador.
+/// Também reconhece a continuação ao fim de uma instrução, mesmo se o roteador estiver indisponível.
+fn asks_to_follow(text: &str) -> bool {
+    let text = text.trim_matches([' ', ',', '.', '!']);
+    ["siga a fila", "siga a fila depois", "continue a fila", "follow the queue", "continue the queue"].iter().any(|suffix| {
+        text.strip_suffix(suffix).is_some_and(|before| {
+            before.is_empty() || [" e ", " e depois ", ", depois ", ", ", " and ", " and then ", ", then "]
+                .iter().any(|separator| before.ends_with(separator))
+        })
+    })
+}
+
+/// Restrições de escrita e pedidos ambíguos continuam passando pelo roteador.
 fn explicit_continuation(command: &RouteCommand, agents: &[AgentProfile], previous: Option<&Run>) -> Option<RouteDecision> {
     let text = command.content.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
     let text = text.trim_end_matches(['.', '!']);
     let follows = |s: &str| matches!(s, "siga a fila" | "siga a fila depois" | "continue a fila" | "follow the queue" | "continue the queue");
     let agent = if let Some(default) = &command.mention_default {
-        if default.kind != RouteKind::OnlyAgent || default.read_only {
+        if !(default.kind == RouteKind::OnlyAgent || default.after == Some(AfterRecipient::ReturnToPrevious)) || default.read_only {
             return None;
         }
         let agent = agents.iter().find(|a| Some(&a.id) == default.agent_id.as_ref())?;
         let rest = text.strip_prefix(&format!("@{}", agent.name.to_lowercase()))?;
-        if !follows(rest.trim_start_matches([' ', ','])) {
+        if !asks_to_follow(rest) || ["não ", "nao ", "sem ", "somente ", "apenas ", "only ", "without ", "don't ", "do not "]
+            .iter().any(|term| rest.contains(term)) {
             return None;
         }
         agent
@@ -138,11 +149,20 @@ impl ChatService {
         };
         // Com a fila esperando uma decisão, a mensagem já tem para onde ir: não há pedido novo a escolher.
         let is_waiting = conversation.as_ref().and_then(|c| c.run.as_ref()).is_some_and(Run::is_waiting_for_user);
-        if !is_waiting && self.has_publisher(&queue) && conversation.as_ref().and_then(|c| c.run.as_ref()).is_none_or(|r| r.repositories.is_empty()) {
+        let previous = conversation.as_ref().and_then(|c| c.run.as_ref());
+        if !is_waiting && self.has_publisher(&queue) && previous.is_none_or(|r| r.repositories.is_empty() || (r.kind == RunKind::Task && r.can_deliver())) {
             let publisher = self.agents.publisher();
-            if command.mention_default.as_ref().is_some_and(|c| c.kind == RouteKind::OnlyAgent && c.agent_id.as_ref() == Some(&publisher.id)) {
-                let choice = RouteChoice::normalized(RouteKind::OnlyAgent, Some(publisher.id), None, false);
-                return Ok(RouteDecision::Route { choice, reason: mention_reason().into() });
+            if let Some(default) = command.mention_default.as_ref().filter(|c| c.agent_id.as_ref() == Some(&publisher.id)) {
+                if default.after != Some(AfterRecipient::ResolveBlocker) && !default.read_only {
+                    let text = command.content.to_lowercase();
+                    if text.strip_prefix(&format!("@{}", publisher.name.to_lowercase())).is_some_and(asks_to_follow) {
+                        let choice = RouteChoice::normalized(RouteKind::FromAgent, Some(publisher.id), None, false);
+                        return Ok(RouteDecision::Route { choice, reason: mention_reason().into() });
+                    }
+                }
+                if default.kind == RouteKind::OnlyAgent && previous.is_none_or(|r| r.repositories.is_empty()) {
+                    return Ok(RouteDecision::Route { choice: default.clone(), reason: mention_reason().into() });
+                }
             }
         }
         let request_agents: Vec<AgentProfile> =
@@ -180,6 +200,15 @@ impl ChatService {
         // Chamado com @, um erro do LLM não segura o pedido: vale o padrão. Cancelada pelo usuário, a tela descarta a resposta.
         match decide_route(provider.as_ref(), model, effort, &input, &cancel).await {
             Ok(question @ RouteDecision::Clarify { .. }) => Ok(fallback.unwrap_or(question)),
+            Ok(RouteDecision::Route { choice, .. }) if choice.read_only && choice.kind == RouteKind::WholeQueue => {
+                // A fila não tem um destinatário específico. Um agente responde pelo histórico.
+                let agent = request_agents.iter().find(|agent| !agent.models.is_empty()).or(request_agents.first())
+                    .ok_or_else(|| AppError::RuleViolated(no_router_model().into()))?;
+                Ok(RouteDecision::Route {
+                    choice: RouteChoice::normalized(RouteKind::OnlyAgent, Some(agent.id.clone()), None, true),
+                    reason: tr("Consulta sobre a conversa, sem iniciar outra tarefa.", "Conversation question without starting a new task.").into(),
+                })
+            }
             Ok(decision) => Ok(decision),
             Err(error) => fallback.ok_or(AppError::ProviderUnavailable(error)),
         }

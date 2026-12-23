@@ -100,6 +100,9 @@ flowchart TD
   agente logo antes dele (na fila Padrão, o Planejador), que decide sozinho ou pergunta a você, e a fila volta ao
   Desenvolvedor. São no máximo 2 bloqueios por execução, sem gastar as voltas.
 - **Painel de juízes:** até 5 LLMs avaliam a entrega, debatem e votam. O veredito final mostra o voto de cada um.
+- **Chamada direta com @** — por padrão, só o agente chamado responde. Com “@Testador rode os testes e depois siga a fila”,
+  o Testador começa e os agentes seguintes continuam até o Publicador, respeitando as aprovações da aba **Paradas**.
+  Os agentes posteriores ao Publicador só atuam após a confirmação da publicação.
 - **Publicador:** faz o commit, o push e abre o MR em rascunho, atribuído a você, e comenta na tarefa do YouTrack. Quem
   vem depois dele na fila só atua com o MR confirmado; sem MR, a publicação vira falha, com o botão **Publicar de novo**.
   Sem repositório vinculado, o Publicador avisa que não há nada a publicar e encerra a fila. Para criar um
@@ -109,8 +112,10 @@ flowchart TD
   parada, **Para:** manda a mensagem a um agente, que segue a fila ou volta para onde ela estava. A escolha fica gravada
   na conversa e vale nas próximas mensagens, até escolher outro agente ou o pedido novo.
 - **Fila à esquerda da conversa:** os agentes em círculos, com a borda dizendo como cada um está (concluiu, reprovou,
-  atuando, esperando você, parado). O painel ao lado mostra o resultado de cada um e os repositórios. Aprovar o plano,
-  responder a um bloqueio e publicar ficam numa faixa fina acima do campo de mensagem, só quando há uma decisão pendente.
+  atuando, esperando você, parado). O painel ao lado mostra o resultado de cada um e os repositórios.
+- **Decisões no chat** — o Orquestrador mostra perguntas, aprovações, bloqueios e opções de recuperação na conversa.
+  Para esclarecer um pedido, clique em uma opção ou escreva a resposta. Com uma opção em foco, use as setas e Enter.
+  As confirmações de início e publicação têm botões próprios. As decisões anteriores ficam no histórico sem controles ativos.
 - **Acompanhar execuções:** um painel com todas as conversas de fila, uma por linha, com os agentes da execução mais
   recente, a situação e os números da conversa inteira (voltas, bloqueios, votos do painel, tokens e duração). Filtra
   por Andando, Esperando você, Concluídas e Paradas; clicar na linha abre a conversa.

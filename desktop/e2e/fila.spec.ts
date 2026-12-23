@@ -155,7 +155,7 @@ test('parado num bloqueio, chamar o Publicador com @ resolve e o Desenvolvedor r
   await page.getByTestId('agent-mention-publisher').click();
   await page.getByTestId('composer-input').pressSequentially('publique a dependência para gerar o snapshot');
   await page.getByTestId('send-button').click();
-  await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: Publicador · resolve o bloqueio');
   await expect(queueRail(page)).toHaveAttribute('data-status', 'approved', { timeout: 60_000 });
+  await expect(page.getByTestId('user-message').last().getByTestId('message-routing')).toHaveCount(0);
   await expect(page.getByText('Publicador').first()).toBeVisible();
 });

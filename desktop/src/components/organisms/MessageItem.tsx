@@ -2,6 +2,7 @@ import { Alert, Badge, Box, Group, Text, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconSparkles } from '@tabler/icons-react';
 import { memo, useMemo } from 'react';
 
+import { mentionedAgent } from '../../config/mentions';
 import { stepLabel, VERDICT_COLOR, verdictLabel } from '../../config/orchestration';
 import { routeChoiceLabel } from '../../config/routing';
 import type { Message, RouteNote } from '../../core/types';
@@ -14,6 +15,7 @@ import { ProviderIcon } from '../atoms/ProviderIcon';
 import { MarkdownContent } from '../molecules/MarkdownContent';
 import { MessageAttachments } from '../molecules/MessageAttachments';
 import { MessageActions } from '../molecules/MessageActions';
+import { DecisionRecord } from '../molecules/Decision';
 import { RecoveryDecisionCard } from '../molecules/RecoveryDecisionCard';
 import { StepDecisionCard } from '../molecules/StepDecisionCard';
 import { ToolCallList } from '../molecules/ToolCallList';
@@ -22,9 +24,11 @@ import { WorkingStatusLine } from '../molecules/WorkingStatusLine';
 import classes from './MessageItem.module.css';
 
 /** A escolha automática que levou a mensagem, discreta abaixo dela; o motivo aparece ao passar o mouse. */
-function RoutingLine({ routing }: { routing: RouteNote }) {
+function RoutingLine({ routing, content }: { routing: RouteNote; content: string }) {
   const m = useMessages().runs;
   const agents = useCoreStore((s) => s.agents);
+  // Conversas antigas também gravavam a escolha em chamadas diretas.
+  if (routing.manual || (routing.choice.agentId && mentionedAgent(content, agents)?.id === routing.choice.agentId)) return null;
   return (
     <Tooltip label={routing.reason} disabled={!routing.reason} openDelay={300} multiline maw={360} withinPortal>
       <Group gap={4} wrap="nowrap" className={classes.routingLine} data-testid="message-routing">
@@ -38,19 +42,32 @@ function RoutingLine({ routing }: { routing: RouteNote }) {
 }
 
 function UserMessage({ message }: { message: Message }) {
+  const turns = message.routing?.turns ?? [];
+  const suffix = turns
+    .filter((t) => t.clarification)
+    .map((t) => '\n\n' + t.question + '\n' + t.answer)
+    .join('');
+  const original = suffix && message.content.endsWith(suffix) ? message.content.slice(0, -suffix.length) : message.content;
   return (
-    <Box className={classes.userRow} data-testid="user-message">
-      {message.attachments.length > 0 && <MessageAttachments attachments={message.attachments} />}
-      {message.content && (
-        <Box className={classes.userBubble}>
-          <MentionedText text={message.content} />
+    <>
+      <Box className={classes.userRow} data-testid="user-message">
+        {message.attachments.length > 0 && <MessageAttachments attachments={message.attachments} />}
+        {original && (
+          <Box className={classes.userBubble}>
+            <MentionedText text={original} />
+          </Box>
+        )}
+        {!turns.length && message.routing && <RoutingLine routing={message.routing} content={message.content} />}
+        <Box className={classes.userActions}>
+          <MessageActions content={original} attachments={message.attachments} />
         </Box>
-      )}
-      {message.routing && <RoutingLine routing={message.routing} />}
-      <Box className={classes.userActions}>
-        <MessageActions content={message.content} attachments={message.attachments} />
       </Box>
-    </Box>
+      {turns.map((turn, i) => (
+        <DecisionRecord key={i} turn={turn}>
+          {i === turns.length - 1 && message.routing && <RoutingLine routing={message.routing} content={original} />}
+        </DecisionRecord>
+      ))}
+    </>
   );
 }
 
@@ -126,7 +143,7 @@ function AwaitingRecoveryDecision({ message }: { message: Message }) {
   return <RecoveryDecisionCard pending={pending} />;
 }
 
-function AssistantMessage({ message, isLatest }: { message: Message; isLatest: boolean }) {
+function AssistantMessage({ message, isLatest, savedAnswer }: { message: Message; isLatest: boolean; savedAnswer?: string }) {
   const m = useMessages();
   const sendMessage = useChatStore((s) => s.sendMessage);
   const agents = useCoreStore((s) => s.agents);
@@ -137,9 +154,10 @@ function AssistantMessage({ message, isLatest }: { message: Message; isLatest: b
     () => ({
       isStreaming,
       canAnswer: isLatest && message.status === 'complete' && !isConversationBusy,
-      onAnswer: (content: string) => void sendMessage(content),
+      savedAnswer,
+      onAnswer: (content: string) => sendMessage(content),
     }),
-    [isStreaming, isLatest, message.status, isConversationBusy, sendMessage],
+    [isStreaming, isLatest, message.status, isConversationBusy, sendMessage, savedAnswer],
   );
 
   return (
@@ -181,6 +199,18 @@ function AssistantMessage({ message, isLatest }: { message: Message; isLatest: b
 }
 
 /** isLatest: última mensagem da conversa (só nela uma pergunta do modelo pode ser respondida). */
-export const MessageItem = memo(function MessageItem({ message, isLatest }: { message: Message; isLatest: boolean }) {
-  return message.role === 'user' ? <UserMessage message={message} /> : <AssistantMessage message={message} isLatest={isLatest} />;
+export const MessageItem = memo(function MessageItem({
+  message,
+  isLatest,
+  savedAnswer,
+}: {
+  message: Message;
+  isLatest: boolean;
+  savedAnswer?: string;
+}) {
+  return message.role === 'user' ? (
+    <UserMessage message={message} />
+  ) : (
+    <AssistantMessage message={message} isLatest={isLatest} savedAnswer={savedAnswer} />
+  );
 });

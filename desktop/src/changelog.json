@@ -1,5 +1,43 @@
 [
   {
+    "version": "0.2.2",
+    "date": "2026-12-23",
+    "features": [
+      {
+        "pt-BR": "**Decisões na conversa.** Perguntas, aprovações de planos e resultados, bloqueios, recuperação de falhas e confirmações de publicação aparecem no chat. Para esclarecer um pedido, escolha uma opção com o mouse ou as setas e Enter, ou escreva sua própria resposta.",
+        "en": "**Decisions in chat.** Questions, plan and result approvals, blockers, recovery options and publication confirmations appear in the conversation. Clarify a request by clicking an option, using the arrow keys and Enter, or typing your own answer."
+      },
+      {
+        "pt-BR": "**Histórico de decisões.** A resposta aparece em um balão e a opção escolhida fica destacada. Os cartões respondidos ficam inativos ao reabrir a conversa. O novo visual acompanha os oito temas.",
+        "en": "**Decision history.** Replies appear in bubbles with the chosen option highlighted. Answered cards stay inactive when you reopen the chat. The new layout works across all eight themes."
+      }
+    ],
+    "improvements": [
+      {
+        "pt-BR": "**Filas personalizadas.** Ao responder sobre um trabalho anterior, o Orquestrador considera quem fez cada entrega, as responsabilidades dos agentes e o contexto da conversa. Em caso de ambiguidade, pode pedir esclarecimentos.",
+        "en": "**Custom queues.** For questions about previous work, the Orchestrator considers who did the work, each agent’s responsibilities and the conversation context. It can ask for clarification when needed."
+      },
+      {
+        "pt-BR": "**Controle da fila com @.** Por padrão, só o agente mencionado atua. Peça “@Testador rode os testes e depois siga a fila” para continuar até o Publicador, respeitando as configurações de Paradas.",
+        "en": "**Queue control with @.** By default, only the mentioned agent acts. Ask “@Tester run the tests and then follow the queue” to continue through the Publisher while respecting your stop settings."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "**Consultas sobre a tarefa.** Perguntas de consulta usam o histórico sem iniciar outro plano, pedir aprovação, alterar arquivos ou publicar. O progresso da tarefa anterior é preservado.",
+        "en": "**Questions about a task.** Read-only questions use the conversation history without starting another plan, requesting approval, editing files or publishing. Previous task progress is preserved."
+      },
+      {
+        "pt-BR": "**Execução de um único agente.** A escolha “só ele” não chama o Planejador antes do agente selecionado, mesmo sem repositório. Repetir os testes mantém as etapas concluídas visíveis. Chamadas com @ deixam de exibir “Escolha automática”.",
+        "en": "**Single-agent requests.** Selecting one agent no longer invokes the Planner first, even without a repository. Rerunning tests keeps completed steps visible. Explicit @mentions no longer show an automatic selection label."
+      },
+      {
+        "pt-BR": "**Mensagens em espera.** A próxima mensagem aguarda a decisão pendente. Cancelar a escolha devolve o pedido e os esclarecimentos ao campo de mensagem.",
+        "en": "**Queued messages.** The next message waits for your decision. Cancelling agent selection restores the request and clarifications to the message box."
+      }
+    ]
+  },
+  {
     "version": "0.2.1",
     "date": "2026-12-23",
     "features": [

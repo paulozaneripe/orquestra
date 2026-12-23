@@ -162,6 +162,18 @@ export const runs = {
   },
 
   /** Escolha automática: o LLM do Orquestrador decide quem atende cada pedido. */
+  decision: {
+    author: 'Orquestrador',
+    write: 'Responder com minhas palavras',
+    placeholder: 'Escreva sua resposta ou escolha uma opção na conversa',
+    answered: 'Respondido',
+    edit: 'Escrever um ajuste',
+    reply: 'Responder',
+    next: 'Como deseja prosseguir?',
+    sendTo: 'Enviar para',
+    choose: 'Use as opções na conversa para continuar',
+    hint: 'Escolha uma opção ou responda no campo de mensagem',
+  },
   autoRouting: {
     withoutChangingFiles: 'sem alterar arquivos',
     identifying: 'Escolhendo agente…',

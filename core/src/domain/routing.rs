@@ -73,6 +73,19 @@ pub struct RouteOption {
 pub struct RouteNote {
     pub choice: RouteChoice,
     pub reason: String,
+    /// Histórico visual. Somente a escolha validada controla a execução.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turns: Vec<RouteTurn>,
+    #[serde(default)]
+    pub manual: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteTurn {
+    pub question: String,
+    pub options: Vec<String>,
+    pub answer: String,
+    pub clarification: bool,
 }
 
 /// Para onde a mensagem pode ir agora: os agentes de um pedido novo (vazio se a fila espera uma decisão) e com quem a

@@ -17,6 +17,7 @@ import type {
 } from '../core/types';
 import { messages } from '../i18n';
 import { errorMessage } from '../utils/errors';
+import { answeredInChat, forgetDecisions, receiptFor, recordDecision } from './useDecisionHistory';
 import { useCoreStore } from './useCoreStore';
 import { discardConversationQueue } from './useQueuedMessagesStore';
 import { useRunOverviewStore } from './useRunOverviewStore';
@@ -26,7 +27,10 @@ import { useUiStore } from './useUiStore';
 
 /** Para onde vai a mensagem numa fila: um agente da execução parada (e como ela segue depois dele) ou, num pedido novo, a
  * parte da fila que o atende. Vazio: como a fila mandaria. */
-export type MessageTarget = Pick<SendMessageParams, 'resumeAgentId' | 'afterRecipient' | 'scope' | 'readOnly' | 'routing'>;
+export type MessageTarget = Pick<
+  SendMessageParams,
+  'resumeAgentId' | 'afterRecipient' | 'scope' | 'readOnly' | 'routing' | 'directMention'
+>;
 
 interface ChatState {
   /** Conversas carregadas na barra lateral (mais recentes primeiro). */
@@ -175,12 +179,16 @@ export const useChatStore = create<ChatState>()((set, get) => {
    * Decisão do usuário sobre a execução da conversa aberta (aprovar ou descartar o plano, entregar). O estado da execução
    * chega por run.updated (fonte da verdade): o retorno da chamada não é aplicado, porque a execução pode ter andado antes.
    */
-  const decideRun = async (decide: (conversationId: string) => Promise<Run>) => {
+  const decideRun = async (action: Parameters<typeof receiptFor>[1], decide: (conversationId: string) => Promise<Run>) => {
     const conversationId = get().activeConversationId;
     if (!conversationId || get().decidingRunConversationId) return;
+    const run = selectActiveRun(get());
+    const anchor = run?.awaitingStep?.messageId ?? run?.pendingRecovery?.messageId ?? selectActiveMessages(get()).at(-1)?.id;
+    const turn = receiptFor(run, action);
     set({ decidingRunConversationId: conversationId });
     try {
       await decide(conversationId);
+      if (anchor) recordDecision(conversationId, anchor, turn);
     } catch (error) {
       set({ lastError: errorMessage(error) });
     } finally {
@@ -314,6 +322,9 @@ export const useChatStore = create<ChatState>()((set, get) => {
       // Conversa existente já tem a sua fila; o núcleo só usa queueId ao criar uma.
       const queueId = conversationId ? null : get().newChatQueueId;
 
+      const previous = selectActiveRun(get());
+      const answered = answeredInChat(previous);
+      const anchor = previous?.awaitingStep?.messageId ?? previous?.pendingRecovery?.messageId ?? selectActiveMessages(get()).at(-1)?.id;
       let receipt: SendReceipt;
       try {
         const attachmentIds = attachments.map((a) => a.id);
@@ -335,6 +346,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
         return false;
       }
 
+      if (answered && anchor && conversationId === receipt.conversationId) recordDecision(conversationId, anchor, answered);
       const userMessage: Message = {
         id: receipt.userMessageId,
         role: 'user',
@@ -391,17 +403,18 @@ export const useChatStore = create<ChatState>()((set, get) => {
       return conversationId ? (await coreClient.cancel(conversationId)).ok : false;
     },
 
-    approvePlan: (choices) => decideRun((conversationId) => coreClient.approvePlan(conversationId, choices)),
-    discardPlan: () => decideRun(coreClient.discardPlan),
-    dismissBlocker: () => decideRun(coreClient.dismissBlocker),
-    approveStep: (messageId) => decideRun((conversationId) => coreClient.approveStep(conversationId, messageId)),
-    discardStep: () => decideRun(coreClient.discardStep),
-    resolveRecovery: (choice) => decideRun((conversationId) => coreClient.resolveRecovery(conversationId, choice)),
-    resumeRun: () => decideRun(coreClient.resumeRun),
-    deliver: () => decideRun(coreClient.deliver),
+    approvePlan: (choices) => decideRun('approvePlan', (conversationId) => coreClient.approvePlan(conversationId, choices)),
+    discardPlan: () => decideRun('discardPlan', coreClient.discardPlan),
+    dismissBlocker: () => decideRun('dismiss', coreClient.dismissBlocker),
+    approveStep: (messageId) => decideRun('approveStep', (conversationId) => coreClient.approveStep(conversationId, messageId)),
+    discardStep: () => decideRun('discardStep', coreClient.discardStep),
+    resolveRecovery: (choice) => decideRun(choice, (conversationId) => coreClient.resolveRecovery(conversationId, choice)),
+    resumeRun: () => decideRun('resume', coreClient.resumeRun),
+    deliver: () => decideRun('deliver', coreClient.deliver),
 
     deleteConversation: async (conversationId) => {
       await coreClient.deleteConversation(conversationId);
+      forgetDecisions(conversationId);
       discardConversationQueue(conversationId);
       set((s) => ({
         conversations: s.conversations.filter((c) => c.id !== conversationId),

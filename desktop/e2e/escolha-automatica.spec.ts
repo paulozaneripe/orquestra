@@ -78,14 +78,73 @@ test('Automático: o pedido vai a quem a escolha indicar, com a linha da escolha
   await expect(page.getByTestId('message-routing').first()).toHaveText('Escolha automática: Testador · só ele');
   await expect(page.getByTestId('queue-rail')).toHaveAttribute('data-status', 'approved', { timeout: 90_000 });
   await expect(repliesOf(page, 'Testador')).toHaveCount(1);
+  await expect(page.getByTestId('message-agent')).toHaveCount(1);
   await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
 
   // Pedido só de análise: o Planejador, sem alterar arquivos.
   await sendMessage(page, 'Analise a arquitetura do cadastro, sem implementar');
-  await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: Planejador · só ele · sem alterar arquivos');
+  await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: Planejador · sem alterar arquivos');
   await expect(page.getByTestId('user-message')).toHaveCount(2);
-  await expect(repliesOf(page, 'Planejador')).toHaveCount(2, { timeout: 90_000 });
+  await expect(repliesOf(page, 'Planejador')).toHaveCount(1, { timeout: 90_000 });
   await expect(repliesOf(page, 'Desenvolvedor')).toHaveCount(0);
+});
+
+test('consultar o trabalho preserva a fila mesmo se o roteador indicar todos e o plano exigir aprovação', async ({
+  orquestra: { page },
+}) => {
+  await invokeCore(page, 'queues.setFlow', { id: 'default', planApproval: 'always', publication: 'onClick' });
+  await page.reload();
+  await skipSetup(page);
+  await page.getByTestId('queue-default').click();
+  await sendMessage(page, 'Crie uma calculadora de descontos');
+  const rail = page.getByTestId('queue-rail');
+  await expect(rail).toHaveAttribute('data-status', 'awaitingPlanApproval');
+  await expect(page.getByTestId('message-list').getByTestId('approve-plan')).toBeInViewport();
+  await page.getByTestId('approve-plan').click();
+  await expect(page.getByTestId('decision-answer')).toContainText('Aprovar');
+  await expect(rail).toHaveAttribute('data-status', 'approved', { timeout: 45_000 });
+
+  const before = await page.getByTestId('message-agent').count();
+  await sendMessage(page, 'rode os testes novamente');
+  await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: Testador · só ele');
+  await expect(page.getByTestId('queue-rail-agent-tester')).toHaveAttribute('data-state', 'active');
+  for (const id of ['planner', 'developer', 'reviewer', 'publisher']) {
+    await expect(page.getByTestId('queue-rail-agent-' + id)).toHaveAttribute('data-state', 'succeeded');
+  }
+  await expect(rail).toHaveAttribute('data-status', 'approved');
+  await expect(page.getByTestId('message-agent')).toHaveCount(before + 1);
+  await expect(page.getByTestId('message-agent').last()).toContainText('Testador');
+  await expect(page.getByTestId('approve-plan')).toHaveCount(0);
+
+  for (const [question, name] of [
+    ['o que foi implementado?', 'Desenvolvedor'],
+    ['resuma a fila inteira', 'Planejador'],
+  ]) {
+    const replies = page.getByTestId('message-agent');
+    const count = await replies.count();
+    await sendMessage(page, question);
+    await expect(page.getByTestId('message-routing').last()).toHaveText('Escolha automática: ' + name + ' · sem alterar arquivos');
+    await expect(replies.nth(count)).toContainText(name);
+    await expect(rail).toHaveAttribute('data-status', 'approved');
+    await expect(replies).toHaveCount(count + 1);
+    await expect(page.getByTestId('approve-plan')).toHaveCount(0);
+    for (const id of ['planner', 'developer', 'tester', 'reviewer', 'publisher'])
+      await expect(page.getByTestId('queue-rail-agent-' + id)).toHaveAttribute('data-state', 'succeeded');
+  }
+});
+
+test('uma consulta no chat novo não pede plano e não impede um pedido de trabalho depois', async ({ orquestra: { page } }) => {
+  await invokeCore(page, 'queues.setFlow', { id: 'default', planApproval: 'always', publication: 'onClick' });
+  await page.reload();
+  await skipSetup(page);
+  await page.getByTestId('queue-default').click();
+  await sendMessage(page, 'Explique o objetivo da fila');
+  const rail = page.getByTestId('queue-rail');
+  await expect(rail).toHaveAttribute('data-status', 'completed', { timeout: 30_000 });
+  await expect(page.getByTestId('approve-plan')).toHaveCount(0);
+  await sendMessage(page, '@Planejador prepare o plano para a calculadora');
+  await expect(rail).toHaveAttribute('data-status', 'awaitingPlanApproval', { timeout: 30_000 });
+  await expect(page.getByTestId('approve-plan')).toBeVisible();
 });
 
 test('Pedido ambíguo: a pergunta aparece antes de qualquer agente e a resposta escolhida envia o pedido', async ({
@@ -98,10 +157,23 @@ test('Pedido ambíguo: a pergunta aparece antes de qualquer agente e a resposta 
   await expect(page.getByTestId('user-message')).toHaveCount(1);
   await expect(page.getByTestId('message-routing')).toHaveCount(0);
 
-  await page.getByTestId('auto-routing-option-1').click();
+  const chat = page.getByTestId('message-list');
+  await expect(chat.getByTestId('auto-routing')).toBeInViewport();
+  await page.getByTestId('auto-routing-option-0').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('auto-routing-option-1')).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(routingStrip(page)).toHaveCount(0);
   await expect(page.getByTestId('message-routing')).toHaveText('Escolha automática: Testador · só ele');
   await expect(repliesOf(page, 'Testador')).toHaveCount(1, { timeout: 90_000 });
+  await expect(chat.getByTestId('decision-answer')).toContainText('O Testador');
+  await expect(chat.locator('[data-selected=true]')).toBeDisabled();
+  await expect(page.getByTestId('queue-rail')).toHaveAttribute('data-status', 'approved');
+  await page.reload();
+  await skipSetup(page);
+  await page.getByTestId('conversation-item').getByRole('button').first().click();
+  await expect(chat.getByTestId('decision-record')).toContainText('Quem deve revisar?');
+  await expect(chat.locator('[data-selected=true]')).toBeDisabled();
 });
 
 test('Escolha que falha: tentar de novo, cancelar (o texto volta ao campo) ou mandar para a fila inteira', async ({
@@ -149,6 +221,65 @@ test('No modo "Perguntar sempre", o pedido que altera arquivos espera o Começar
   await expect(page.getByTestId('message-routing')).toHaveText('Escolha automática: Fila inteira');
   await expect(page.getByTestId('user-message')).toHaveCount(1);
   await page.getByTestId('auto-routing-start').click();
+  await expect(page.getByTestId('decision-answer')).toContainText('Começar');
   await expect(page.getByTestId('message-routing')).toHaveText('Escolha automática: Fila inteira');
   await expect(repliesOf(page, 'Planejador')).toHaveCount(1, { timeout: 90_000 });
+});
+
+test('Pergunta na conversa em todos os temas, resposta livre e cancelamento', async ({ orquestra: { page } }, info) => {
+  const input = page.getByTestId('composer-input');
+  await sendMessage(page, 'Quem deve revisar a validação de CPF?');
+  const card = page.getByTestId('message-list').getByTestId('auto-routing');
+  await expect(card).toHaveAttribute('data-phase', 'clarify');
+  for (const { id } of THEMES) {
+    await page.getByTestId('theme-menu').click();
+    await page.getByTestId('theme-option-' + id).click();
+    await page.keyboard.press('Escape');
+    await expect(card).toBeInViewport();
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(page.getByTestId('theme-option-' + id)).toBeHidden();
+    if (id === 'light' || id === 'dracula') await card.screenshot({ path: info.outputPath(id + '.png'), animations: 'disabled' });
+  }
+  await page.getByTestId('auto-routing-write').click();
+  await expect(input).toBeFocused();
+  await input.fill('Quero comparar as alternativas primeiro');
+  await input.press('Enter');
+  await expect(page.getByTestId('decision-answer')).toHaveText('Quero comparar as alternativas primeiro');
+  await expect(card).toHaveAttribute('data-phase', 'clarify');
+  await page.getByTestId('auto-routing-cancel').click();
+  await expect(input).toHaveValue(/Quem deve revisar a validação/);
+  await expect(input).toHaveValue(/Quero comparar as alternativas primeiro/);
+  await expect(page.getByTestId('decision-record')).toHaveCount(0);
+});
+
+test('Uma pergunta do Orquestrador segura a próxima mensagem na fila', async ({ orquestra: { page } }) => {
+  await sendMessage(page, 'Implemente uma função de exemplo');
+  await expect(page.getByTestId('queue-rail')).toHaveAttribute('data-status', 'running');
+  await sendMessage(page, 'Quem deve revisar a validação de CPF?');
+  await sendMessage(page, 'Rode os testes novamente');
+  await expect(routingStrip(page)).toHaveAttribute('data-phase', 'clarify', { timeout: 45000 });
+  await expect(page.getByTestId('queued-messages')).toHaveAttribute('data-hold', 'decision');
+  await expect(page.getByTestId('queued-message')).toHaveCount(1);
+  await page.getByTestId('auto-routing-option-1').click();
+  await expect(page.getByTestId('decision-answer')).toContainText('O Testador');
+  await expect(page.getByTestId('queued-message')).toHaveCount(0);
+  await expect(page.getByTestId('user-message').last()).toContainText('Rode os testes novamente');
+});
+
+test('Aprovação de plano no histórico permanece inativa após recarregar', async ({ orquestra: { page } }) => {
+  await invokeCore(page, 'queues.setFlow', { id: 'default', planApproval: 'always', publication: 'onClick' });
+  await page.reload();
+  await skipSetup(page);
+  await page.getByTestId('queue-default').click();
+  await sendMessage(page, 'Crie a função de exemplo');
+  const chat = page.getByTestId('message-list');
+  await expect(chat.getByTestId('approve-plan')).toBeInViewport();
+  await chat.getByTestId('discard-plan').click();
+  await expect(chat.getByTestId('decision-answer')).toHaveText('Descartar');
+  await page.reload();
+  await skipSetup(page);
+  await page.getByTestId('conversation-item').getByRole('button').first().click();
+  await expect(chat.getByTestId('decision-answer')).toHaveText('Descartar');
+  await expect(chat.getByTestId('approve-plan')).toHaveCount(0);
+  await expect(chat.locator('[data-selected=true]')).toBeDisabled();
 });

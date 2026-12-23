@@ -2,24 +2,26 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { routeTargetOf, waitsForStart, WHOLE_QUEUE_CHOICE } from '../config/routing';
 import { coreClient } from '../core/coreClient';
-import type { AttachmentInfo, Message, ResumeOption, RouteChoice, RouteOption } from '../core/types';
+import type { AttachmentInfo, Message, ResumeOption, RouteChoice, RouteOption, RouteTurn } from '../core/types';
 import type { MessageTarget } from '../stores/useChatStore';
 import { selectActiveMessages, useChatStore } from '../stores/useChatStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
+import { messages } from '../i18n';
 import { errorMessage } from '../utils/errors';
 
 /** Um pedido à espera da escolha automática: o texto, os anexos e o que fazer quando ele sai ou volta ao campo. */
 export interface RoutedRequest {
   content: string;
+  turns?: RouteTurn[];
   attachments: AttachmentInfo[];
   /** Um agente chamado com @: quem atende já está decidido, e isto vale se o texto não disser o que vem depois. */
   mentionDefault?: RouteChoice;
   /** A mensagem foi enviada. */
   onSent: () => void;
   /** Cancelado (ou o envio depois de um cartão falhou): o texto e os anexos voltam ao campo. */
-  onReturn: () => void;
+  onReturn: (content: string) => void;
   /** O envio direto (sem cartão) falhou: quem pediu decide (o campo devolve o texto; a fila de mensagens a segura). */
-  onSendFailed: () => void;
+  onSendFailed: (content: string) => void;
 }
 
 /** Onde a escolha está: perguntando ao LLM, esperando uma resposta à pergunta, o Começar ou uma decisão depois do erro. */
@@ -69,6 +71,12 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
   const dispatch = useCallback(
     async (pending: RoutedRequest, target: MessageTarget) => {
       finish(true);
+      if (pending.mentionDefault) target = { ...target, directMention: true, routing: undefined };
+      if (pending.turns?.length)
+        target = {
+          ...target,
+          routing: { ...(target.routing ?? { choice: WHOLE_QUEUE_CHOICE, reason: '', manual: true }), turns: pending.turns },
+        };
       if (target.routing) setPreview((current) => current && { ...current, message: { ...current.message, routing: target.routing } });
       try {
         return await latest.current.send(pending.content, pending.attachments, target);
@@ -86,7 +94,7 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
       if (!pending) return;
       const isSent = await dispatch(pending, routeTargetOf(choice, reason === undefined ? undefined : { choice, reason }));
       if (isSent) pending.onSent();
-      else pending.onReturn();
+      else pending.onReturn(pending.content);
     },
     [dispatch],
   );
@@ -117,15 +125,23 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
         setFlow({ phase: 'clarify', question: decision.question, options: decision.options });
         return true;
       }
-      if (waitsForStart(decision.choice, useSettingsStore.getState().permissionMode)) {
-        const routing = { choice: decision.choice, reason: decision.reason };
-        setPreview((current) => current && { ...current, message: { ...current.message, routing } });
-        setFlow({ phase: 'confirm', choice: decision.choice, reason: decision.reason });
+      // "Só ele" em uma execução anterior equivale a chamar o agente e voltar.
+      const direct = pending.mentionDefault;
+      const choice =
+        direct?.kind === 'resume' && decision.choice.kind === 'onlyAgent' && !decision.choice.readOnly ? direct : decision.choice;
+      const routing = { choice, reason: decision.reason };
+      if (waitsForStart(choice, useSettingsStore.getState().permissionMode)) {
+        if (!direct)
+          setPreview(
+            (current) => current && { ...current, message: { ...current.message, routing: { ...routing, turns: pending.turns } } },
+          );
+        setFlow({ phase: 'confirm', choice, reason: decision.reason });
         return true;
       }
-      const isSent = await dispatch(pending, routeTargetOf(decision.choice, { choice: decision.choice, reason: decision.reason }));
+      const isSent = await dispatch(pending, routeTargetOf(choice, routing));
       if (isSent) pending.onSent();
-      else pending.onSendFailed();
+      else if (pending.turns?.length) pending.onReturn(pending.content);
+      else pending.onSendFailed(pending.content);
       return isSent;
     } catch (error) {
       if (requestIdRef.current !== requestId) return true;
@@ -164,23 +180,78 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
     const requestId = requestIdRef.current;
     if (requestId) void coreClient.cancelRoute(requestId).catch(() => undefined);
     finish();
-    pending?.onReturn();
+    pending?.onReturn(pending.content);
   }, [finish]);
 
   // Outra conversa: a escolha desta não vale lá.
   useEffect(() => cancel, [conversationId, queueId, cancel]);
 
+  function record(question: string, options: string[], answer: string, clarification = false) {
+    const pending = pendingRef.current;
+    if (!pending) return;
+    const turns = [...(pending.turns ?? []), { question, options, answer, clarification }];
+    const content = clarification ? pending.content.trim() + '\n\n' + question + '\n' + answer : pending.content;
+    pendingRef.current = { ...pending, content, turns };
+    setPreview(
+      (prev) =>
+        prev && {
+          ...prev,
+          message: { ...prev.message, content, routing: { choice: WHOLE_QUEUE_CHOICE, reason: '', manual: true, turns } },
+        },
+    );
+  }
+  const choose = (option: RouteOption) => {
+    if (flow?.phase !== 'clarify' || !pendingRef.current) return;
+    record(
+      flow.question,
+      flow.options.map((o) => o.label),
+      option.label,
+      true,
+    );
+    if (waitsForStart(option.choice, useSettingsStore.getState().permissionMode)) {
+      setFlow({ phase: 'confirm', choice: option.choice, reason: option.label });
+    } else void sendWith(option.choice, option.label);
+  };
+  const reply = (text: string) => {
+    if (!pendingRef.current || !text.trim() || flow?.phase !== 'clarify') return;
+    const answer = text.trim();
+    const option = flow.options.find((o) => o.label === answer);
+    if (option) return choose(option);
+    record(
+      flow.question,
+      flow.options.map((o) => o.label),
+      answer,
+      true,
+    );
+    void ask();
+  };
   return {
     flow,
+    reply,
     preview: preview?.conversationId === conversationId && preview.queueId === queueId ? preview : null,
     start,
     cancel,
-    retry: () => void ask(),
+    retry: () => {
+      if (flow?.phase !== 'failed') return;
+      const t = messages().runs;
+      record(t.autoRouting.failedTitle, [t.autoRouting.retry, t.routeTarget.wholeQueue], t.autoRouting.retry);
+      void ask();
+    },
     /** Depois do erro, sem perguntar de novo: a fila inteira, do início. */
-    sendToWholeQueue: () => void sendWith(WHOLE_QUEUE_CHOICE),
-    choose: (option: RouteOption) => void sendWith(option.choice, option.label),
+    sendToWholeQueue: () => {
+      if (flow?.phase !== 'failed') return;
+      const t = messages().runs;
+      record(t.autoRouting.failedTitle, [t.autoRouting.retry, t.routeTarget.wholeQueue], t.routeTarget.wholeQueue);
+      if (waitsForStart(WHOLE_QUEUE_CHOICE, useSettingsStore.getState().permissionMode)) {
+        setFlow({ phase: 'confirm', choice: WHOLE_QUEUE_CHOICE, reason: '' });
+      } else void sendWith(WHOLE_QUEUE_CHOICE);
+    },
+    choose,
     confirm: () => {
-      if (flow?.phase === 'confirm') void sendWith(flow.choice, flow.reason);
+      if (flow?.phase !== 'confirm') return;
+      const t = messages().runs.autoRouting;
+      record(t.confirmDescription, [t.start, t.cancel], t.start);
+      void sendWith(flow.choice, flow.reason || undefined);
     },
   };
 }
