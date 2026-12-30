@@ -249,6 +249,20 @@ export const settings = {
     },
   },
   integrations: {
+    owners: {
+      title: 'Tokens',
+      test: 'Testar',
+      personal: 'Conta pessoal',
+      scoped: 'Proprietário',
+      hint: 'O nome antes da barra define o token. Outros repositórios e buscas gerais usam o padrão.',
+      add: 'Adicionar token',
+      owner: 'Conta ou organização',
+      replace: 'Trocar',
+      check: 'Token autenticado. O acesso a cada repositório depende das permissões no GitHub.',
+      help: 'Para PRs, confira Contents (leitura) e Pull requests (leitura e escrita).',
+      confirm: 'Ao remover, este proprietário volta a usar o token padrão.',
+      default: 'Padrão',
+    },
     connectedAs: (username: string) => `Conectado como ${username}`,
     remove: 'Remover',
     confirmRemove: 'Confirmar remoção',
@@ -267,7 +281,7 @@ export const settings = {
       },
       github: {
         secretLabel: 'Personal Access Token',
-        hint: 'Em Settings > Developer settings > Personal access tokens, confira o proprietário e os repositórios selecionados. Para criar repositórios privados, o token fine-grained precisa de escrita em Repository creation ou Administration. O clássico precisa do escopo repo. Para publicar, confira também Pull requests, Contents e Actions conforme o uso.',
+        hint: 'Confira se o token tem acesso aos repositórios desejados.',
       },
       youtrack: {
         secretLabel: 'Token permanente',

@@ -1,3 +1,4 @@
+import { linkAction } from './links';
 import { statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -79,7 +80,7 @@ const core = new CoreProcess(resolveCoreBinary(), ['--data-dir', app.getPath('us
 let mainWindow: BrowserWindow | null = null;
 
 function broadcast(channel: string, payload: unknown): void {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, payload);
+  mainWindow?.webContents.send(channel, payload);
 }
 
 function isExternalUrl(url: string): boolean {
@@ -175,6 +176,11 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
+  ipcMain.handle(IpcChannel.LinkAction, (event, action, url) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame)
+      throw new Error('Invalid sender');
+    return linkAction(mainWindow, action, url);
+  });
   ipcMain.handle(IpcChannel.CoreInvoke, (_, method: string, params?: unknown) => core.request(method, params));
   ipcMain.handle(IpcChannel.CoreGetStatus, () => core.status);
   ipcMain.handle(IpcChannel.AppInfo, (): AppInfo => ({

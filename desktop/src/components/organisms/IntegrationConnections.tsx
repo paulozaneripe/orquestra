@@ -9,6 +9,7 @@ import { useToolStore } from '../../stores/useToolStore';
 import { useMessages } from '../../i18n';
 import { IntegrationIcon } from '../atoms/ServiceIcons';
 import { CredentialConnectCard } from '../molecules/CredentialConnectCard';
+import { AccountTokens } from './AccountTokens';
 import { IntegrationTools } from './IntegrationTools';
 
 const INTEGRATIONS: IntegrationKind[] = ['youtrack', 'gitlab', 'github'];
@@ -46,6 +47,19 @@ export function IntegrationConnections({ withTools = false }: { withTools?: bool
             icon={<IntegrationIcon kind={kind} />}
             title={INTEGRATION_LABEL[kind]}
             connectedLabel={connection ? t.connectedAs(connection.username) : null}
+            renderAccounts={
+              kind !== 'youtrack'
+                ? (actions) => (
+                    <AccountTokens
+                      key={connection?.baseUrl}
+                      kind={kind}
+                      username={connection?.username}
+                      baseUrl={connection?.baseUrl ?? ''}
+                      {...actions}
+                    />
+                  )
+                : undefined
+            }
             guide={integrationGuide(kind, m)}
             url={{ label: t.serverUrl, placeholder: t.urlPlaceholders[kind], initialValue: connection?.baseUrl ?? DEFAULT_URL[kind] ?? '' }}
             onConnect={(token, baseUrl) => connectIntegration(kind, baseUrl, token)}

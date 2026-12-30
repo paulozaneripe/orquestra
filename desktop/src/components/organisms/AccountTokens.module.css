@@ -1,0 +1,47 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 10px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 14px;
+}
+.add {
+  --tone: var(--o-accent);
+}
+.test {
+  --tone: var(--mantine-color-green-8);
+}
+.trash {
+  --tone: var(--mantine-color-red-8);
+}
+:global([data-mantine-color-scheme='dark']) .test {
+  --tone: var(--mantine-color-green-4);
+}
+:global([data-mantine-color-scheme='dark']) .trash {
+  --tone: var(--mantine-color-red-4);
+}
+.swap {
+  --tone: var(--o-text);
+  --swap-border: var(--tone);
+}
+:global([data-mantine-color-scheme='dark']) .swap {
+  --tone: white;
+}
+.swap,
+.test,
+.trash,
+.add {
+  &:not(:disabled, [data-disabled]) {
+    color: var(--tone);
+    background: transparent;
+    border: 1px solid var(--swap-border, color-mix(in srgb, var(--tone) 55%, var(--o-border)));
+    &:hover {
+      background: color-mix(in srgb, var(--tone) 10%, transparent);
+      border-color: var(--tone);
+    }
+  }
+}

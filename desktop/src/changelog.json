@@ -1,5 +1,39 @@
 [
   {
+    "version": "0.2.3",
+    "date": "2026-12-30",
+    "features": [
+      {
+        "pt-BR": "**Repositórios no WSL.** O Orquestra reconhece pastas do WSL e usa o Git da distribuição para trabalhar com cópias isoladas no Linux.",
+        "en": "**WSL repositories.** Orquestra recognizes WSL folders and uses the distribution’s Git to work with isolated copies on Linux."
+      },
+      {
+        "pt-BR": "**Tokens do GitHub por proprietário.** Cadastre credenciais para contas e organizações sem substituir o token padrão. O Orquestra seleciona o token pelo proprietário do repositório.",
+        "en": "**GitHub tokens by owner.** Add credentials for accounts and organizations while keeping your default token. Orquestra selects the token by repository owner."
+      },
+      {
+        "pt-BR": "**Links no chat.** Passe o mouse sobre um link para ver uma prévia local. Clique com o botão direito para abrir no navegador padrão, copiar o endereço ou salvar o conteúdo.",
+        "en": "**Chat links.** Hover over a link for a local preview. Right-click to open it in the default browser, copy its address or save its contents."
+      }
+    ],
+    "improvements": [
+      {
+        "pt-BR": "**Anexos.** Imagens e documentos aparecem em blocos quadrados com o mesmo botão de remoção em todos os temas.",
+        "en": "**Attachments.** Images and documents appear as square tiles with a consistent removal button across themes."
+      },
+      {
+        "pt-BR": "**Integrações.** Os cartões do GitHub e GitLab agrupam ações por conta. A contagem inclui o token padrão e cada novo teste substitui a mensagem anterior.",
+        "en": "**Integrations.** GitHub and GitLab cards group actions by account. The count includes the default token and each new check replaces the previous result."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "**Publicação.** As mensagens diferenciam PRs do GitHub e MRs do GitLab. Se o GitHub não conseguir ler as branches, o aviso indica quais permissões conferir.",
+        "en": "**Publishing.** Messages distinguish GitHub PRs from GitLab MRs. If GitHub cannot read the branches, the error identifies which permissions to check."
+      }
+    ]
+  },
+  {
     "version": "0.2.2",
     "date": "2026-12-23",
     "features": [

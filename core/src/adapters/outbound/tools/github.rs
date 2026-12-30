@@ -610,6 +610,12 @@ async fn checked(sent: reqwest::Result<reqwest::Response>) -> Result<reqwest::Re
         )),
         status => {
             let detail = response.text().await.unwrap_or_default();
+            if status == StatusCode::UNPROCESSABLE_ENTITY && detail.to_ascii_lowercase().contains("not all refs are readable") {
+                return Err(CallError::Service(tr(
+                    "GitHub HTTP 422 · Não foi possível ler uma das branches do PR. Confira se ambas existem no remoto e se o token do proprietário tem acesso ao repositório com Contents (leitura) e Pull requests (leitura e escrita).",
+                    "GitHub HTTP 422 · Could not read one of the PR branches. Check that both exist on the remote and that the owner's token has repository access with Contents (read) and Pull requests (read and write).",
+                ).into()));
+            }
             let message = match locale() {
                 Locale::PtBr => format!("O GitHub respondeu com erro (HTTP {}): {}", status.as_u16(), truncate(&detail, 300)),
                 Locale::En => format!("GitHub responded with an error (HTTP {}): {}", status.as_u16(), truncate(&detail, 300)),
@@ -1052,6 +1058,7 @@ mod tests {
             ("user/repos", 403, "x-ratelimit-remaining", "4", "", "repository creation"),
             ("orgs/team/repos", 403, "x-ratelimit-remaining", "4", "", "organiza"),
             ("repos/team/demo", 403, "x-ratelimit-remaining", "4", "", "acesso"),
+            ("repos/team/demo/pulls", 422, "x-ratelimit-remaining", "4", "not all refs are readable", "contents"),
         ] {
             let url = Url::parse(&format!("https://api.github.com/{path}")).unwrap();
             let response = hyper::Response::builder().status(status).url(url).header(header, value)

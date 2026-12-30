@@ -32,7 +32,7 @@ export function IntegrationTools({ integration }: { integration: IntegrationKind
           {m.settings.integrations.toolsSummary(group.tools.length, writes)}
         </Text>
         <Button
-          variant="subtle"
+          variant={integration === 'youtrack' ? 'subtle' : 'default'}
           size="compact-xs"
           color="gray"
           rightSection={expanded ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}

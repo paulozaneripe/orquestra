@@ -843,6 +843,7 @@ export interface SetupStatus {
   user: UserProfile | null;
   git: GitProfile | null;
   integrations: IntegrationConnection[];
+  githubOwners?: string[];
   providers: ProviderCredential[];
   /** Pastas onde o núcleo procura os repositórios dos projetos. */
   repositoryRoots: string[];

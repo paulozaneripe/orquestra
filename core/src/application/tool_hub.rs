@@ -82,10 +82,20 @@ const APPROVAL_TIMEOUT: Duration = Duration::from_secs(TOOL_CALL_TIMEOUT_SECS - 
 
 /// Endereço e token das integrações conectadas (a configuração inicial guarda os dois).
 pub trait IntegrationCredentials: Send + Sync {
+    fn for_owner(&self, kind: IntegrationKind, _owner: &str) -> Result<Option<IntegrationAccess>, String> {
+        self.access(kind)
+    }
     fn access(&self, kind: IntegrationKind) -> Result<Option<IntegrationAccess>, String>;
 }
 
+pub fn project_owner(project: &str) -> &str {
+    project.trim().trim_matches('/').split_once('/').map_or("", |(owner, _)| owner)
+}
+
 impl IntegrationCredentials for SetupService {
+    fn for_owner(&self, kind: IntegrationKind, owner: &str) -> Result<Option<IntegrationAccess>, String> {
+        self.owner_access(kind, owner)
+    }
     fn access(&self, kind: IntegrationKind) -> Result<Option<IntegrationAccess>, String> {
         self.integration_access(kind)
     }
@@ -284,7 +294,7 @@ impl ToolHub {
             );
         }
         for source in &self.sources {
-            let Ok(Some((_, definitions))) = self.definitions_of(source.as_ref()).await else { continue };
+            let Ok(Some((_, definitions))) = self.definitions_of(source.as_ref(), "").await else { continue };
             offered.extend(definitions.into_iter()
                 .filter(|d| d.name != "create_repository" || context.publisher_chat)
                 .map(|definition| OfferedTool { name: offered_name(source.kind(), &definition.name), definition }));
@@ -313,7 +323,12 @@ impl ToolHub {
         if creating && !context.publisher_chat {
             return Ok(unknown_tool(name));
         }
-        let (access, definitions) = match self.definitions_of(source.as_ref()).await {
+        let owner = if creating {
+            arguments.get("namespace").and_then(Value::as_str).unwrap_or("").trim()
+        } else {
+            project_owner(arguments.get("project").and_then(Value::as_str).unwrap_or(""))
+        };
+        let (access, definitions) = match self.definitions_of(source.as_ref(), owner).await {
             Ok(Some(found)) => found,
             Ok(None) => {
                 return Ok(ToolOutput::error(match locale() {
@@ -495,7 +510,7 @@ impl ToolHub {
         let mut groups = Vec::new();
         for source in &self.sources {
             let kind = source.kind();
-            let (connected, error, definitions) = match self.definitions_of(source.as_ref()).await {
+            let (connected, error, definitions) = match self.definitions_of(source.as_ref(), "").await {
                 Ok(Some((_, definitions))) => (true, None, definitions),
                 Ok(None) => (false, None, Vec::new()),
                 Err(error) => (true, Some(error), Vec::new()),
@@ -514,9 +529,9 @@ impl ToolHub {
     }
 
     /// Acesso e ferramentas de uma integração; `None` = não conectada.
-    async fn definitions_of(&self, source: &dyn ToolSource) -> Result<Option<(IntegrationAccess, Vec<ToolDefinition>)>, String> {
+    async fn definitions_of(&self, source: &dyn ToolSource, owner: &str) -> Result<Option<(IntegrationAccess, Vec<ToolDefinition>)>, String> {
         let kind = source.kind();
-        let Some(access) = self.credentials.access(kind)? else { return Ok(None) };
+        let Some(access) = self.credentials.for_owner(kind, owner)? else { return Ok(None) };
         let language = locale();
         let mut cache = self.definitions.lock().await;
         if let Some((_, _, definitions)) = cache.get(&kind).filter(|(base_url, cached, _)| *base_url == access.base_url && *cached == language) {

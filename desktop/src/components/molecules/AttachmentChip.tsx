@@ -1,4 +1,4 @@
-import { ActionIcon, Box, Loader, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Box, Loader, Text, Tooltip, VisuallyHidden } from '@mantine/core';
 import { IconAlertTriangle, IconFileText, IconFileTypePdf, IconPhoto, IconX } from '@tabler/icons-react';
 
 import type { AttachmentKind } from '../../core/types';
@@ -10,7 +10,7 @@ import { ImagePreviewModal, useImagePreview } from './ImagePreviewModal';
 
 const KIND_ICON: Record<AttachmentKind, typeof IconPhoto> = { image: IconPhoto, pdf: IconFileTypePdf, text: IconFileText };
 
-/** Ícone ou miniatura do arquivo, com o mesmo tamanho no compositor e nas mensagens. */
+/** Ícone ou miniatura do arquivo. O compositor amplia só as imagens do rascunho. */
 export function AttachmentThumb({ kind, previewUrl }: { kind: AttachmentKind; previewUrl: string | null }) {
   const Icon = KIND_ICON[kind];
   if (previewUrl) return <img src={previewUrl} alt="" className={classes.thumb} />;
@@ -29,13 +29,14 @@ export function AttachmentChip({ attachment, onRemove }: { attachment: DraftAtta
   const detail =
     status === 'uploading' ? m.chat.attachments.uploading : status === 'error' ? m.chat.attachments.failed : formatFileSize(sizeBytes);
   const chip = (
-    <Box className={classes.chip} data-status={status} data-testid="attachment-chip">
+    <Box className={classes.chip} data-kind={kind} data-status={status} data-testid="attachment-chip">
       <Box className={classes.media}>
         {previewUrl ? (
           <button
             type="button"
             className={classes.thumbButton}
             onClick={preview.open}
+            title={error ? undefined : name + ' · ' + detail}
             aria-label={m.chat.attachments.enlarge(name)}
             data-testid="attachment-preview"
           >
@@ -55,15 +56,23 @@ export function AttachmentChip({ attachment, onRemove }: { attachment: DraftAtta
           </Box>
         )}
       </Box>
-      <Box miw={0}>
-        <Text size="sm" fw={500} truncate className={classes.name}>
-          {name}
-        </Text>
-        <Text size="xs" c={status === 'error' ? 'red' : 'dimmed'}>
-          {detail}
-        </Text>
-      </Box>
+      {kind === 'image' ? (
+        <VisuallyHidden aria-live="polite">
+          {name} · {error ?? detail}
+        </VisuallyHidden>
+      ) : (
+        <Box className={classes.details} title={error ? undefined : name} aria-live="polite">
+          <Text size="xs" fw={600} lineClamp={2} className={classes.name}>
+            {name}
+          </Text>
+          <Text size="xs" c={status === 'error' ? 'red' : 'dimmed'}>
+            {detail}
+          </Text>
+        </Box>
+      )}
       <ActionIcon
+        type="button"
+        data-testid="attachment-remove"
         size={20}
         radius="xl"
         variant="filled"

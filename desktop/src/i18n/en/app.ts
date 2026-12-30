@@ -8,6 +8,18 @@ export const app: typeof Source = {
     reloading: 'Switching the language...',
     saveFailed: 'Could not switch the language',
   },
+  links: {
+    open: 'Open',
+    browser: 'Open in default browser',
+    copy: 'Copy link',
+    save: 'Save link as…',
+    failed: 'Link action failed',
+    pr: 'Pull request',
+    repo: 'Repository',
+    issue: 'Issue',
+    tokens: 'Manage fine-grained access tokens',
+    page: 'Web page',
+  },
   imageMenu: {
     copy: 'Copy image',
     copyFailed: "Couldn't copy the image",

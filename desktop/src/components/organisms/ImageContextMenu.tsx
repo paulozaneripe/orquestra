@@ -21,7 +21,7 @@ export function ImageContextMenu() {
 
   useEffect(() => {
     const openOnImage = (event: MouseEvent) => {
-      if (!(event.target instanceof Element) || !event.target.closest('img')) return;
+      if (event.defaultPrevented || !(event.target instanceof Element) || !event.target.closest('img')) return;
       event.preventDefault();
       setPoint({ x: event.clientX, y: event.clientY });
     };

@@ -66,6 +66,7 @@ interface OrquestraBridge {
   setTitleBarColors(colors: { color: string; symbolColor: string }): void;
   pickFolder(title: string): Promise<string | null>;
   openFolder(path: string): Promise<void>;
+  linkAction(action: 'save' | 'copy', url: string): Promise<void>;
   copyImageAt(x: number, y: number): Promise<void>;
   writeClipboard(content: ClipboardContent): Promise<void>;
   showNotification(request: SystemNotificationRequest): void;
@@ -213,6 +214,8 @@ export const coreClient = {
   saveGitProfile: (params: SaveGitProfileParams) => invoke<SetupStatus>('setup.saveGitProfile', params),
   /** Conclui a etapa opcional das pastas dos repositórios (com pastas indicadas ou pulando). */
   finishRepositoriesStep: () => invoke<SetupStatus>('setup.finishRepositories'),
+  githubOwnerToken: (owner: string, action: 'add' | 'replace' | 'test' | 'remove', token?: string) =>
+    invoke<SetupStatus>('setup.githubOwnerToken', { owner, action, token }),
   connectIntegration: (kind: IntegrationKind, baseUrl: string, token: string) =>
     invoke<SetupStatus>('setup.connectIntegration', { kind, baseUrl, token }),
   testIntegration: (kind: IntegrationKind) => invoke<SetupConnectionCheck>('setup.testIntegration', { kind }),
@@ -254,6 +257,8 @@ export const coreClient = {
   /** Texto, HTML e uma imagem na área de transferência, de uma vez. */
   writeClipboard: (content: ClipboardContent) =>
     bridge?.writeClipboard(content) ?? Promise.reject(new Error(messages().chat.coreUnavailable)),
+  linkAction: (action: 'save' | 'copy', url: string) =>
+    bridge?.linkAction(action, url) ?? Promise.reject(new Error(messages().chat.coreUnavailable)),
   copyImageAt: (x: number, y: number) => bridge?.copyImageAt(x, y) ?? Promise.reject(new Error(messages().chat.coreUnavailable)),
   /** Aviso do Windows (só aparece com a janela fora de foco). */
   showNotification: (request: SystemNotificationRequest) => bridge?.showNotification(request),

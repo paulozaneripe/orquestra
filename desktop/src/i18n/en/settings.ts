@@ -246,6 +246,20 @@ export const settings: typeof Source = {
     },
   },
   integrations: {
+    owners: {
+      title: 'Tokens',
+      test: 'Test',
+      personal: 'Personal account',
+      scoped: 'Owner',
+      hint: 'An exact owner match takes priority. Other repositories and global searches use the default token.',
+      add: 'Add token',
+      owner: 'Account or organization',
+      replace: 'Replace',
+      check: 'Token authenticated. Repository permissions depend on GitHub.',
+      help: 'For PRs, check Contents (read) and Pull requests (read and write).',
+      confirm: 'Removing this token restores the default for this owner.',
+      default: 'Default',
+    },
     connectedAs: (username: string) => `Connected as ${username}`,
     remove: 'Remove',
     confirmRemove: 'Confirm removal',
@@ -264,7 +278,7 @@ export const settings: typeof Source = {
       },
       github: {
         secretLabel: 'Personal Access Token',
-        hint: 'In Settings > Developer settings > Personal access tokens, check the resource owner and selected repositories. Creating private repositories requires Repository creation or Administration write permission for fine-grained tokens, or the repo scope for classic tokens. For publishing, also check Pull requests, Contents and Actions as needed.',
+        hint: 'Make sure the token can access the repositories you need.',
       },
       youtrack: {
         secretLabel: 'Permanent token',

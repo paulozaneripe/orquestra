@@ -300,6 +300,10 @@ pub fn sends_work_out(command: &str) -> bool {
         let Some((program, args)) = words.split_first() else { return false };
         match program_name(program).as_str() {
             "git" => git_subcommand(args).is_some_and(|subcommand| SENDING_GIT.contains(&subcommand)),
+            "wsl" => args.iter().enumerate().any(|(i, word)| match program_name(word).as_str() {
+                "git" => git_subcommand(&args[i+1..]).is_some_and(|subcommand| SENDING_GIT.contains(&subcommand)),
+                name => SERVICE_CLIS.contains(&name),
+            }),
             name => SERVICE_CLIS.contains(&name),
         }
     })
@@ -406,6 +410,8 @@ mod tests {
             "git push -u origin feature/x",
             "cd C:\\repo && git -c user.name=x commit -am y",
             "git status; git push",
+            "wsl.exe --distribution Debian --cd '/home/a b' --exec git push origin main",
+            "wsl -d Debian -- git commit -m teste",
             "glab mr create --fill",
             "gh pr comment 3 --body ok",
             r#""C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -Command "git push""#,

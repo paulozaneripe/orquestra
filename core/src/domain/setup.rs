@@ -325,6 +325,9 @@ pub struct SetupState {
     pub git: Option<GitProfile>,
     #[serde(default)]
     pub integrations: Vec<IntegrationConnection>,
+    /// Nomes públicos apenas. Os tokens ficam no cofre, por servidor e proprietário.
+    #[serde(default)]
+    pub github_owners: Vec<String>,
     #[serde(default)]
     pub providers: Vec<ProviderCredential>,
     /// Pastas onde o núcleo procura os repositórios locais dos projetos (Fase 5).

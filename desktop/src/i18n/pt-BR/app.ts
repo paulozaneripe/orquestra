@@ -7,6 +7,18 @@ export const app = {
     reloading: 'Trocando o idioma...',
     saveFailed: 'Falha ao trocar o idioma',
   },
+  links: {
+    open: 'Abrir',
+    browser: 'Abrir no navegador padrão',
+    copy: 'Copiar link',
+    save: 'Salvar link como…',
+    failed: 'Não foi possível usar o link',
+    pr: 'Pull request',
+    repo: 'Repositório',
+    issue: 'Issue',
+    tokens: 'Gerenciar tokens de acesso com permissões específicas',
+    page: 'Página da web',
+  },
   imageMenu: {
     copy: 'Copiar imagem',
     copyFailed: 'Não deu para copiar a imagem',

@@ -10,9 +10,12 @@
 
 .attachments {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 4px 0 8px;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 8px;
+  margin: -6px 0 0 -8px;
+  gap: 14px;
 }
 
 /* Travado: a entrada não aceita texto e o motivo (placeholder) aparece em amarelo, como no resumo dos LLMs da fila. */

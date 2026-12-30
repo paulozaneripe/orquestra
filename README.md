@@ -184,6 +184,13 @@ flowchart TD
   do repositório). **GitHub** (github.com ou Enterprise Server): as mesmas ferramentas, com o prefixo `github_`, sobre a
   API REST e o GraphQL (pull requests, threads de revisão, execuções do Actions e arquivos). **YouTrack:** as
   ferramentas do servidor MCP do próprio YouTrack.
+- **Tokens do GitHub por proprietário.** Em Configurações → Integrações → GitHub, mantenha a conexão padrão
+  e use **Adicionar token** para cadastrar uma conta ou organização. Para `empresa/app`, o Orquestra procura
+  `empresa` sem diferenciar maiúsculas de minúsculas. Projetos sem um proprietário cadastrado e consultas gerais
+  usam o token padrão. O teste confirma a autenticação do token. O acesso a cada repositório e a autorização
+  para abrir PRs dependem das permissões no GitHub. Os tokens ficam no cofre do sistema.
+- **Links no chat.** A prévia usa o texto e o endereço do link sem visitar o site. O clique abre o navegador
+  padrão. O menu de contexto permite abrir o link no navegador padrão, copiar o endereço ou salvar o recurso.
 - **Servidores MCP personalizados:** na aba **Integrações MCP**, qualquer servidor MCP entra pelo formulário (programa
   local por stdio, com comando, argumentos e variáveis, ou endereço HTTP streamable com cabeçalhos) ou colando o bloco
   `mcpServers` do Claude Code, do Claude Desktop ou do VS Code; com vários servidores no texto, dá para adicionar todos
@@ -204,6 +211,11 @@ flowchart TD
 - **Repositórios:** no passo a passo inicial (etapa opcional) ou na aba **Repositórios** das Configurações você indica
   as pastas onde estão os seus projetos; o núcleo acha os repositórios git nelas e liga cada um ao projeto do GitLab
   ou do GitHub conectado pelo remote.
+- **WSL** — adicione a pasta pelo caminho do Windows, por exemplo `\\wsl.localhost\Debian\home\usuario\Projetos`
+  ou `\\wsl$\Debian\home\usuario\Projetos`. O núcleo usa o Git da distribuição para localizar projetos, clonar,
+  atualizar branches, montar cópias isoladas e consultar alterações. Os agentes recebem o comando WSL da pasta.
+  Configure Git, acesso ao remoto e assinatura de commits na própria distribuição. O Orquestra não copia chaves
+  do Windows para o Linux nem cria exceções em `safe.directory`.
 - **Cópia isolada:** o Planejador escolhe no plano o(s) projeto(s) do GitLab ou do GitHub e a branch de cada um; o cartão do plano
   deixa editar a branch e a base antes de aprovar, e um projeto sem pasta local é clonado. Ao aprovar, cada projeto
   ganha uma cópia isolada (git worktree) na pasta oculta `.orquestra`, ao lado do repositório, já na branch. A próxima

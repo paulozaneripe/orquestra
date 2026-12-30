@@ -23,6 +23,13 @@ interface CredentialConnectCardProps {
   onTest: () => Promise<ConnectionCheck>;
   /** Desconecta, em dois passos (o segundo confirma); ausente quando a conexão não pode sair agora. */
   remove?: { hint: string; onRemove: () => Promise<void> };
+  renderAccounts?: (actions: {
+    setCheck: (check: ConnectionCheck | null) => void;
+    change: () => void;
+    test: () => Promise<void>;
+    busy: boolean;
+    remove?: { hint: string; confirm: () => Promise<void> };
+  }) => ReactNode;
   testId?: string;
   children?: ReactNode;
 }
@@ -38,9 +45,10 @@ export function CredentialConnectCard({
   onTest,
   remove,
   testId,
+  renderAccounts,
   children,
 }: CredentialConnectCardProps) {
-  const [isEditing, setIsEditing] = useState(connectedLabel === null);
+  const [isEditing, setIsEditing] = useState(!renderAccounts && connectedLabel === null);
   const [urlValue, setUrlValue] = useState(url?.initialValue ?? '');
   const [secret, setSecret] = useState('');
   const [isConnecting, setIsConnecting] = useState(false);
@@ -57,7 +65,7 @@ export function CredentialConnectCard({
 
   const test = async () => {
     setIsTesting(true);
-    setCheck(null);
+    if (!renderAccounts) setCheck(null);
     try {
       setCheck(await onTest());
     } catch (e) {
@@ -74,7 +82,7 @@ export function CredentialConnectCard({
     try {
       await remove.onRemove();
       setUrlValue(url?.initialValue ?? '');
-      setIsEditing(true);
+      setIsEditing(!renderAccounts);
     } catch (e) {
       setCheck({ ok: false, message: errorMessage(e) });
     } finally {
@@ -106,17 +114,30 @@ export function CredentialConnectCard({
 
   return (
     <Paper p="md" radius="md" withBorder bg="var(--o-main-bg)" data-testid={testId}>
-      <Group justify="space-between" wrap="nowrap">
-        <Group gap="sm" wrap="nowrap">
-          {icon}
-          <Text fw={600} size="sm">
-            {title}
-          </Text>
+      {renderAccounts && !isEditing ? (
+        <Stack gap="sm">
+          {renderAccounts({
+            setCheck,
+            change: startEditing,
+            test,
+            busy: isTesting || isRemoving,
+            remove: remove ? { hint: remove.hint, confirm: removeConnection } : undefined,
+          })}
+          {check && <ConnectionCheckAlert check={check} testId={testId && `${testId}-check`} />}
+        </Stack>
+      ) : (
+        <Group justify="space-between" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap">
+            {icon}
+            <Text fw={600} size="sm">
+              {title}
+            </Text>
+          </Group>
+          <ConnectionStatusBadge connectedLabel={connectedLabel} />
         </Group>
-        <ConnectionStatusBadge connectedLabel={connectedLabel} />
-      </Group>
+      )}
 
-      {!isEditing && (
+      {!isEditing && !renderAccounts && (
         <Stack gap="xs" mt="sm">
           <Group gap="xs">
             <Button
@@ -187,11 +208,22 @@ export function CredentialConnectCard({
             </Alert>
           )}
           <Group gap="xs">
-            <Button type="submit" size="xs" loading={isConnecting} disabled={!canSubmit}>
+            <Button type="submit" variant={renderAccounts ? 'outline' : 'filled'} size="xs" loading={isConnecting} disabled={!canSubmit}>
               {t.validateAndSave}
             </Button>
-            {connectedLabel !== null && (
-              <Button variant="subtle" size="xs" color="gray" onClick={() => setIsEditing(false)} disabled={isConnecting}>
+            {(renderAccounts || connectedLabel !== null) && (
+              <Button
+                variant={renderAccounts ? 'default' : 'subtle'}
+                size="xs"
+                color="gray"
+                onClick={() => {
+                  setSecret('');
+                  setError(null);
+                  setUrlValue(url?.initialValue ?? '');
+                  setIsEditing(false);
+                }}
+                disabled={isConnecting}
+              >
                 {m.common.actions.cancel}
               </Button>
             )}

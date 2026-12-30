@@ -117,7 +117,7 @@ export const runs = {
     blockerNeedsAnswer: (name: string) => `${name} precisa da sua resposta: escreva abaixo`,
     dismiss: 'Encerrar',
     retryTitle: 'A publicação não terminou',
-    retryHint: 'publicar de novo retoma o commit, o push, o MR e o comentário',
+    retryHint: 'confira o motivo acima antes de tentar novamente',
     approvedTitle: 'Trabalho aprovado',
     approvedHint: 'revise as alterações na cópia antes de publicar',
     deliverTooltip: (asksApproval: boolean) =>

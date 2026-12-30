@@ -1,5 +1,6 @@
 /** Canais IPC entre main e preload. Fonte única: não duplicar strings em outros arquivos. */
 export const IpcChannel = {
+  LinkAction: 'link:action',
   CoreInvoke: 'core:invoke',
   CoreEvent: 'core:event',
   CoreStatus: 'core:status',

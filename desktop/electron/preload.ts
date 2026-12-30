@@ -40,6 +40,7 @@ const api = {
   openFolder: (path: string): Promise<void> => ipcRenderer.invoke(IpcChannel.OpenFolder, path),
 
   /** Copia a imagem que está nesse ponto da página (coordenadas da janela). */
+  linkAction: (action: 'save' | 'copy', url: string): Promise<void> => ipcRenderer.invoke(IpcChannel.LinkAction, action, url),
   copyImageAt: (x: number, y: number): Promise<void> => ipcRenderer.invoke(IpcChannel.CopyImageAt, x, y),
 
   /** Texto, HTML e uma imagem na área de transferência, de uma vez (o colar escolhe o formato). */

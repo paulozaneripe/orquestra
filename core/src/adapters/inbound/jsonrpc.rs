@@ -431,6 +431,14 @@ struct IntegrationKindParams {
 }
 
 #[derive(Deserialize)]
+struct GithubOwnerParams {
+    owner: String,
+    action: String,
+    #[serde(default)]
+    token: String,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ProviderIdParams {
     provider_id: String,
@@ -875,6 +883,10 @@ impl JsonRpcServer {
                 to_json(self.setup.save_git_profile(SaveGitProfileCommand { identities }).await?)
             }
             "setup.finishRepositories" => to_json(self.setup.finish_repositories_step()?),
+            "setup.githubOwnerToken" => {
+                let p: GithubOwnerParams = parse(params)?;
+                to_json(self.setup.github_owner_token(&p.owner, &p.action, &p.token).await?)
+            }
             "setup.connectIntegration" => {
                 let p: ConnectIntegrationParams = parse(params)?;
                 to_json(self.setup.connect_integration(p.kind, &p.base_url, &p.token).await?)

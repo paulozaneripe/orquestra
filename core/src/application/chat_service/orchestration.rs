@@ -1062,11 +1062,11 @@ impl ChatService {
         let reasons: Vec<String> = missing.iter().map(|reason| format!("- {reason}")).collect();
         let note = match locale() {
             Locale::PtBr => format!(
-                "A publicação não terminou: falta o merge request no GitLab.\n\n{}\n\nUse \"Publicar de novo\" para tentar outra vez.",
+                "Não foi possível confirmar a publicação.\n\n{}\n\nUse \"Publicar de novo\" para tentar outra vez.",
                 reasons.join("\n")
             ),
             Locale::En => format!(
-                "Publishing didn't finish: the merge request is missing on GitLab.\n\n{}\n\nUse \"Publish again\" to try once more.",
+                "Could not confirm publication.\n\n{}\n\nUse \"Publish again\" to try once more.",
                 reasons.join("\n")
             ),
         };

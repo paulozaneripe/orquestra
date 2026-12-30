@@ -11,6 +11,7 @@ import { remarkAllowedHtml } from '../../utils/markdownHtml';
 import { remarkMentions } from '../../utils/markdownMentions';
 import { MENTION_CLASS } from '../atoms/MentionedText';
 import classes from './MarkdownContent.module.css';
+import { ChatLink } from './ChatLink';
 import { RichCodeBlock } from './rich/RichCodeBlock';
 
 /** Imagens embutidas (base64) são aceitas; o restante segue a regra segura do react-markdown. */
@@ -63,7 +64,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         rehypePlugins={[[rehypeKatex, { strict: 'ignore' }]]}
         urlTransform={transformUrl}
         components={{
-          a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+          a: ({ node: _node, ...props }) => <ChatLink {...props} />,
           pre: ({ children }) => <FencedBlock>{children}</FencedBlock>,
           table: ({ node: _node, ...props }) => (
             <div className={classes.tableWrap}>

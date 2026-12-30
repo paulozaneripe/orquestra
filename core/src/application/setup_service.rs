@@ -195,6 +195,12 @@ impl SetupService {
             tr("Informe o seu nome antes das integrações.", "Enter your name before the integrations."),
         )?;
         let base_url = normalize_base_url(base_url).map_err(AppError::InvalidParams)?;
+        if kind == IntegrationKind::Github {
+            let state = self.state.lock().unwrap();
+            if !state.github_owners.is_empty() && state.integration(kind).is_some_and(|c| c.base_url != base_url) {
+                return Err(AppError::InvalidParams(tr("Remova os tokens por proprietário antes de mudar de servidor.", "Remove owner tokens before switching servers.").into()));
+            }
+        }
         let token = require_secret(token, tr("Informe o token de acesso.", "Enter the access token."))?;
 
         let username = self.verifier.verify_integration(kind, &base_url, token).await.map_err(AppError::VerificationFailed)?;
@@ -207,6 +213,9 @@ impl SetupService {
     /// Remove o YouTrack ou um host de código enquanto o outro continua conectado (o último host não sai): a conexão, a
     /// identidade git do host e, depois de gravado, o token do cofre.
     pub fn remove_integration(&self, kind: IntegrationKind) -> Result<SetupStatus, AppError> {
+        if kind == IntegrationKind::Github && !self.state.lock().unwrap().github_owners.is_empty() {
+            return Err(AppError::InvalidParams(tr("Remova primeiro os tokens por proprietário.", "Remove the owner tokens first.").into()));
+        }
         let is_removable = self.state.lock().unwrap().removable_integrations().contains(&kind);
         if !is_removable {
             return Err(AppError::InvalidParams(match locale() {
@@ -255,8 +264,66 @@ impl SetupService {
     /// Endereço e token de uma integração conectada (para as ferramentas dos agentes). `None` = não conectada ou sem token
     /// no cofre.
     pub fn integration_access(&self, kind: IntegrationKind) -> Result<Option<IntegrationAccess>, String> {
-        let Some(base_url) = self.state.lock().unwrap().integration(kind).map(|c| c.base_url.clone()) else { return Ok(None) };
+        self.owner_access(kind, "")
+    }
+
+    pub fn owner_access(&self, kind: IntegrationKind, owner: &str) -> Result<Option<IntegrationAccess>, String> {
+        let state = self.state.lock().unwrap();
+        let Some(base_url) = state.integration(kind).map(|c| c.base_url.clone()) else { return Ok(None) };
+        if kind == IntegrationKind::Github && state.github_owners.iter().any(|o| o.eq_ignore_ascii_case(owner)) {
+            let key = github_owner_key(&base_url, owner);
+            let token = self.secrets.get(&key)?.ok_or_else(|| tr("Token do proprietário ausente. Confira as integrações.", "Owner token missing. Check integrations.").to_string())?;
+            return Ok(Some(IntegrationAccess { base_url, token }));
+        }
         Ok(self.secrets.get(kind.secret_name())?.map(|token| IntegrationAccess { base_url, token }))
+    }
+
+    pub async fn github_owner_token(&self, owner: &str, action: &str, token: &str) -> Result<SetupStatus, AppError> {
+        let owner = owner.trim();
+        if owner.is_empty() || owner.len() > 100 || !owner.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+            return Err(AppError::InvalidParams(tr("Informe o nome da conta ou organização, sem @ ou barras.", "Enter an account or organization name without @ or slashes.").into()));
+        }
+        let kind = IntegrationKind::Github;
+        let setup = self.status().state;
+        let connection = setup.integration(kind).ok_or_else(|| AppError::InvalidParams(tr("Conecte o GitHub primeiro.", "Connect GitHub first.").into()))?;
+        let base = &connection.base_url;
+        let key = github_owner_key(base, owner);
+        let exists = setup.github_owners.iter().any(|o| o.eq_ignore_ascii_case(owner));
+        let saved;
+        let secret = match action {
+            "remove" if exists => {
+                let status = self.update(|s| s.github_owners.retain(|o| !o.eq_ignore_ascii_case(owner)))?;
+                self.secrets.delete(&key).map_err(AppError::Internal)?;
+                return Ok(status);
+            }
+            "test" if exists => {
+                saved = self.secrets.get(&key).map_err(AppError::Internal)?.unwrap_or_default();
+                saved.as_str()
+            }
+            "add" if !exists => token,
+            "replace" if exists => token,
+            _ => return Err(AppError::InvalidParams(tr("Confira se o proprietário já está cadastrado.", "Check whether the owner is already registered.").into())),
+        };
+        let secret = require_secret(secret, tr("Informe o token.", "Enter a token."))?;
+        self.verifier.verify_integration(kind, base, secret).await.map_err(AppError::VerificationFailed)?;
+        if action == "test" { return Ok(self.status()); }
+        {
+            let mut state = self.state.lock().unwrap();
+            if state.integration(kind) != Some(connection) || state.github_owners != setup.github_owners {
+                return Err(AppError::InvalidParams(tr("A configuração mudou. Tente novamente.", "Settings changed. Try again.").into()));
+            }
+            self.secrets.set(&key, secret).map_err(AppError::Internal)?;
+            if !exists {
+                let mut next = state.clone();
+                next.github_owners.push(owner.to_string());
+                if let Err(error) = self.repository.save(&next) {
+                    let _ = self.secrets.delete(&key);
+                    return Err(AppError::Internal(error));
+                }
+                *state = next;
+            }
+        }
+        Ok(self.status())
     }
 
     /// Etapa 5 e "Testar conexão": a CLI oficial instalada e logada e um pedido real e curto ao modelo. Passando, o
@@ -404,6 +471,10 @@ fn forget_legacy_provider_keys(secrets: &dyn SecretStore) {
             eprintln!("[orquestra-core] chave antiga '{name}' não apagada: {error}");
         }
     }
+}
+
+fn github_owner_key(base: &str, owner: &str) -> String {
+    format!("integration:github:{base}:{}", owner.to_ascii_lowercase())
 }
 
 /// Confere que a chave pública indicada tem a privada correspondente, sem ler o conteúdo dela.
@@ -722,6 +793,27 @@ mod tests {
         assert_eq!(status.current_step, SetupStep::Repositories, "sem o YouTrack a configuração segue completa");
         assert!(status.removable_integrations.is_empty());
         assert_eq!(h.secrets.get("integration:youtrack").unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn github_token_by_owner() {
+        let h = harness(true);
+        let kind = IntegrationKind::Github;
+        let base = "https://github.com";
+        h.service.connect_integration(kind, base, "valido").await.unwrap();
+        h.secrets.set(kind.secret_name(), "personal").unwrap();
+        let status = h.service.github_owner_token("Acme-Labs", "add", "valido").await.unwrap();
+        assert!(!serde_json::to_string(&status).unwrap().contains("valido"));
+        let access = |project: &str| h.service.owner_access(kind, crate::application::tool_hub::project_owner(project));
+        assert_eq!(access("/acme-labs/app/").unwrap().unwrap().token, "valido");
+        assert_eq!(access("ana/app").unwrap().unwrap().token, "personal");
+        assert!(h.service.github_owner_token("acme-Labs", "add", "valido").await.is_err());
+        assert!(h.service.github_owner_token("acme-labs", "replace", "bad").await.is_err());
+        h.service.github_owner_token("Acme-Labs", "test", "").await.unwrap();
+        h.secrets.delete(&github_owner_key(base, "Acme-Labs")).unwrap();
+        assert!(access("Acme-Labs/app").is_err());
+        h.service.github_owner_token("Acme-Labs", "remove", "").await.unwrap();
+        assert_eq!(access("Acme-Labs/app").unwrap().unwrap().token, "personal");
     }
 
     #[tokio::test]

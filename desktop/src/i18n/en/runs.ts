@@ -112,7 +112,7 @@ export const runs: typeof Source = {
     blockerNeedsAnswer: (name: string) => `${name} needs your answer: write below`,
     dismiss: 'End',
     retryTitle: 'Publishing did not finish',
-    retryHint: 'publishing again resumes the commit, the push, the MR and the comment',
+    retryHint: 'check the reason above before trying again',
     approvedTitle: 'Work approved',
     approvedHint: 'review the changes in the copy before publishing',
     deliverTooltip: (asksApproval: boolean) =>

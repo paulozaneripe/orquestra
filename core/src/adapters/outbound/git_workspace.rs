@@ -13,6 +13,7 @@ use crate::domain::changes::{
 };
 use crate::domain::locale::{locale, tr, Locale};
 use crate::domain::repository::{has_git, WorkCopyClose, WORK_COPIES_FOLDER};
+use crate::domain::wsl::WslPath;
 
 /// Nome de uma cópia que já saiu e está sendo apagada em segundo plano, ao lado das outras.
 const DISCARDED_COPY_PREFIX: &str = ".apagando-";
@@ -66,9 +67,30 @@ async fn git(directory: &Path, args: &[&str], env: &[(String, String)], timeout:
 
 /// A saída do git como veio (sem aparar): um diff precisa dos espaços do começo e do fim das linhas.
 async fn git_output(directory: &Path, args: &[&str], env: &[(String, String)], timeout: Duration) -> Result<Vec<u8>, String> {
-    let mut command = Command::new("git");
-    command.arg("-C").arg(directory).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    command.envs(env.iter().map(|(name, value)| (name, value)));
+    let wsl = WslPath::parse(&directory.to_string_lossy());
+    let mut command = if let Some(location) = &wsl {
+        // WSL recebe argumentos separados, sem shell. SSH, GPG e perfil pertencem à distribuição.
+        let mut cmd = Command::new("wsl.exe");
+        cmd.args(["--distribution", &location.distro, "--cd", &location.linux, "--exec", "git"]);
+        cmd.env("GIT_TERMINAL_PROMPT", "0").env("WSLENV", "GIT_TERMINAL_PROMPT/u");
+        for arg in args {
+            if let Some(path) = WslPath::parse(arg) {
+                if !path.distro.eq_ignore_ascii_case(&location.distro) {
+                    return Err(tr("O repositório e a cópia precisam estar na mesma distribuição WSL.", "Repository and copy must share a WSL distribution.").into());
+                }
+                cmd.arg(path.linux);
+            } else {
+                cmd.arg(arg);
+            }
+        }
+        cmd
+    } else {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(directory).args(args);
+        cmd.envs(env.iter().map(|(name, value)| (name, value)));
+        cmd
+    };
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let output = match tokio::time::timeout(timeout, command.output()).await {
@@ -85,7 +107,14 @@ async fn git_output(directory: &Path, args: &[&str], env: &[(String, String)], t
     if output.status.success() {
         return Ok(output.stdout);
     }
-    Err(format!("git {}: {}", args.first().unwrap_or(&""), error_detail(&String::from_utf8_lossy(&output.stderr))))
+    let context = wsl.map(|p| format!("WSL ({}): ", p.distro)).unwrap_or_default();
+    let stderr = if output.stderr.is_empty() && !context.is_empty() { &output.stdout } else { &output.stderr };
+    let detail = if stderr.get(1) == Some(&0) {
+        String::from_utf16_lossy(&stderr.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>())
+    } else {
+        String::from_utf8_lossy(stderr).into_owned()
+    };
+    Err(format!("{context}git {}: {}", args.first().unwrap_or(&""), error_detail(&detail)))
 }
 
 /// O que o git disse da falha: a última linha, salvo numa falha de conexão com o remote, em que as últimas são o aviso
@@ -95,7 +124,8 @@ fn error_detail(stderr: &str) -> String {
     let specific: Vec<&str> = lines.iter().copied().filter(|line| !GENERIC_REMOTE_ERROR_LINES.contains(line)).collect();
     let detail = match (specific.is_empty(), lines.len() == specific.len()) {
         (true, _) => lines.last().map_or_else(|| tr("sem detalhes", "no details").to_string(), |line| line.to_string()),
-        (false, true) => specific[specific.len() - 1].to_string(),
+        (false, true) => specific.iter().find(|line| line.starts_with("fatal:") || line.starts_with("error:"))
+            .copied().unwrap_or(specific[specific.len() - 1]).to_string(),
         (false, false) => {
             format!("{} ({})", specific.join(" / "), tr("sem acesso ao repositório no GitLab", "no access to the repository on GitLab"))
         }
@@ -186,7 +216,7 @@ impl RepositoryWorkspace for GitRepositoryWorkspace {
 
     async fn find_work_copy(&self, repository: &str, branch: &str) -> Option<PathBuf> {
         let listing = git(Path::new(repository), &["worktree", "list", "--porcelain"], &[], QUICK_TIMEOUT).await.ok()?;
-        work_copy_of_branch(&listing, branch)
+        work_copy_of_branch(&listing, branch, repository)
     }
 
     async fn clone_repository(&self, url: &str, folder: &Path, env: &[(String, String)]) -> Result<(), String> {
@@ -232,7 +262,7 @@ impl RepositoryWorkspace for GitRepositoryWorkspace {
         // checkout), o motivo vai claro em vez do erro do `git worktree`. Entradas de pastas apagadas saem antes.
         let _ = git(repository, &["worktree", "prune"], &[], QUICK_TIMEOUT).await;
         let listing = git(repository, &["worktree", "list", "--porcelain"], &[], QUICK_TIMEOUT).await.unwrap_or_default();
-        if let Some(open_in) = folder_with_branch(&listing, branch) {
+        if let Some(open_in) = folder_with_branch(&listing, branch, request.repository) {
             return Err(branch_open_elsewhere(branch, &open_in));
         }
         let folder = request.folder.display().to_string();
@@ -367,11 +397,15 @@ fn read_small_file(path: &Path) -> Option<Vec<u8>> {
 /// Na listagem `git worktree list --porcelain`, a cópia isolada (em `.orquestra`) que está na branch. A branch aberta na
 /// pasta do usuário não conta: ali os agentes não trabalham.
 /// Pasta (do usuário ou uma cópia) em que a branch está aberta, pela listagem `git worktree list --porcelain`.
-fn folder_with_branch(listing: &str, branch: &str) -> Option<PathBuf> {
+fn folder_with_branch(listing: &str, branch: &str, repository: &str) -> Option<PathBuf> {
     let checked_out = format!("branch refs/heads/{branch}");
     listing.split("\n\n").find_map(|entry| {
         let folder = entry.lines().find_map(|line| line.strip_prefix("worktree "))?;
-        entry.lines().any(|line| line == checked_out).then(|| PathBuf::from(folder))
+        if !entry.lines().any(|line| line == checked_out) { return None; }
+        match WslPath::parse(repository) {
+            Some(wsl) => wsl.unc(folder),
+            None => Some(PathBuf::from(folder)),
+        }
     })
 }
 
@@ -420,13 +454,10 @@ async fn delete_discarded(copies: PathBuf) {
     let _ = tokio::time::timeout(DELETION_WAIT, deletion).await;
 }
 
-fn work_copy_of_branch(listing: &str, branch: &str) -> Option<PathBuf> {
-    let checked_out = format!("branch refs/heads/{branch}");
-    listing.split("\n\n").find_map(|entry| {
-        let folder = PathBuf::from(entry.lines().find_map(|line| line.strip_prefix("worktree "))?);
-        let in_copies = folder.parent().and_then(Path::file_name).is_some_and(|name| name == WORK_COPIES_FOLDER);
-        (in_copies && entry.lines().any(|line| line == checked_out) && folder.is_dir()).then_some(folder)
-    })
+fn work_copy_of_branch(listing: &str, branch: &str, repository: &str) -> Option<PathBuf> {
+    let folder = folder_with_branch(listing, branch, repository)?;
+    let in_copies = folder.parent().and_then(Path::file_name).is_some_and(|name| name == WORK_COPIES_FOLDER);
+    (in_copies && folder.is_dir()).then_some(folder)
 }
 
 #[cfg(test)]
@@ -438,6 +469,7 @@ mod tests {
         assert_eq!(error_detail("warning: x\nfatal: invalid reference: main\n"), "fatal: invalid reference: main");
         assert_eq!(error_detail("and the repository exists.\n"), "and the repository exists.");
         assert_eq!(error_detail(""), "sem detalhes");
+        assert_eq!(error_detail("fatal: detected dubious ownership\n\ngit config --global --add safe.directory x"), "fatal: detected dubious ownership");
         let refused_in_english = crate::domain::locale::with_locale(Locale::En, || error_detail(refused));
         assert_eq!(refused_in_english, "Connection closed by 10.0.0.1 port 22 (no access to the repository on GitLab)");
         assert!(error_detail(&"á".repeat(500)).ends_with("..."));
@@ -476,6 +508,39 @@ mod tests {
             git(&repository, &args, &identity, QUICK_TIMEOUT).await.unwrap();
         }
         repository
+    }
+
+    #[tokio::test]
+    #[cfg(windows)]
+    #[ignore = "Requer WSL com Git e ORQUESTRA_TEST_DISTRO"]
+    async fn native_wsl_worktree_roundtrip() {
+        let distro = std::env::var("ORQUESTRA_TEST_DISTRO").unwrap();
+        let base = PathBuf::from(format!(r"\\wsl.localhost\{distro}\tmp\orquestra teste ação {}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&base).unwrap();
+        let remote = base.join("remote.git");
+        let repo = base.join("app");
+        let workspace = GitRepositoryWorkspace;
+        git(&base, &["init", "--bare", "-b", "main", "remote.git"], &[], QUICK_TIMEOUT).await.unwrap();
+        workspace.clone_repository(remote.to_str().unwrap(), &repo, &[]).await.unwrap();
+        for (key, value) in [("user.name","Teste"),("user.email","teste@example.invalid"),("commit.gpgsign","false")] {
+            git(&repo, &["config", "--local", key, value], &[], QUICK_TIMEOUT).await.unwrap();
+        }
+        git(&repo, &["commit","--allow-empty","-m","início"], &[], QUICK_TIMEOUT).await.unwrap();
+        git(&repo, &["push","origin","main"], &[], QUICK_TIMEOUT).await.unwrap();
+        let folder = base.join(WORK_COPIES_FOLDER).join("app-1");
+        let repository = repo.to_str().unwrap();
+        let branch = "feat/teste";
+        workspace.open_work_copy(WorkCopyRequest { repository, folder: &folder, branch, base_branch: Some("main"), env: &[] }).await.unwrap();
+        assert_eq!(workspace.find_work_copy(repository, branch).await.as_ref(), Some(&folder));
+        std::fs::write(folder.join("ação.txt"), "teste").unwrap();
+        assert_eq!(workspace.close_work_copy(repository, &folder, &[]).await, Ok(WorkCopyClose::KeptWithChanges));
+        git(&folder, &["add","."], &[], QUICK_TIMEOUT).await.unwrap();
+        git(&folder, &["commit","-m","ação"], &[], QUICK_TIMEOUT).await.unwrap();
+        git(&folder, &["push","origin",branch], &[], QUICK_TIMEOUT).await.unwrap();
+        assert!(has_ref(&remote, "refs/heads/feat/teste").await);
+        assert_eq!(workspace.close_work_copy(repository, &folder, &[]).await, Ok(WorkCopyClose::Removed));
+        assert!(!folder.exists());
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[tokio::test]

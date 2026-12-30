@@ -1826,7 +1826,7 @@ mod tests {
         let conversation = settled_run(&service, &receipt.conversation_id).await;
         assert_eq!(conversation.run.as_ref().unwrap().status, RunStatus::Failed);
         let note = conversation.messages.last().unwrap();
-        assert!(note.content.contains("cloud/caixa: nenhum MR aberto a partir da branch feature/CLOUD-2"), "{}", note.content);
+        assert!(note.content.contains("GitLab · cloud/caixa: nenhum MR aberto ou integrado para a branch feature/CLOUD-2"), "{}", note.content);
         gitlab.opened.store(true, std::sync::atomic::Ordering::SeqCst);
 
         // Publicar de novo: o Publicador faz commit, push e MR na mesma cópia; publicada, não publica de novo.

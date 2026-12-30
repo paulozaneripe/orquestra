@@ -49,7 +49,7 @@ impl MergeRequestService {
         let mut overview = ConversationMergeRequests::default();
         let mut tasks = tokio::task::JoinSet::new();
         for (index, branch) in branches.into_iter().enumerate() {
-            let (tracker, access) = match (self.tracker(branch.code_host), self.access(branch.code_host)) {
+            let (tracker, access) = match (self.tracker(branch.code_host), self.access(branch.code_host, &branch.project)) {
                 (Ok(tracker), Ok(access)) => (tracker, access),
                 (Err(error), _) | (_, Err(error)) => {
                     overview.errors.push(format!("{}: {}", branch.project, error));
@@ -90,7 +90,7 @@ impl MergeRequestService {
                 .into(),
             ));
         }
-        let (tracker, access) = self.connection(merge_request.code_host)?;
+        let (tracker, access) = self.connection(merge_request.code_host, &merge_request.project)?;
         tracker.run_job(&access, &merge_request.project, job_id, action).await.map_err(AppError::RuleViolated)?;
         self.list(conversation_id).await
     }
@@ -108,7 +108,7 @@ impl MergeRequestService {
                 .into(),
             ));
         }
-        let (tracker, access) = self.connection(merge_request.code_host)?;
+        let (tracker, access) = self.connection(merge_request.code_host, &merge_request.project)?;
         tracker.start_pipeline(&access, &merge_request.project, &merge_request.source_branch).await.map_err(AppError::RuleViolated)?;
         self.list(conversation_id).await
     }
@@ -118,7 +118,7 @@ impl MergeRequestService {
         let current = self.list(conversation_id).await?;
         let merge_request = open_conversation_merge_request(&current, project, iid)?;
         if merge_request.draft != draft {
-            let (tracker, access) = self.connection(merge_request.code_host)?;
+            let (tracker, access) = self.connection(merge_request.code_host, &merge_request.project)?;
             tracker.set_draft(&access, &merge_request.project, iid, &merge_request.title, draft).await.map_err(AppError::RuleViolated)?;
         }
         self.list(conversation_id).await
@@ -128,7 +128,7 @@ impl MergeRequestService {
     pub async fn close(&self, conversation_id: &str, project: &str, iid: u64) -> Result<ConversationMergeRequests, AppError> {
         let current = self.list(conversation_id).await?;
         let merge_request = open_conversation_merge_request(&current, project, iid)?;
-        let (tracker, access) = self.connection(merge_request.code_host)?;
+        let (tracker, access) = self.connection(merge_request.code_host, &merge_request.project)?;
         tracker.close(&access, &merge_request.project, iid).await.map_err(AppError::RuleViolated)?;
         self.list(conversation_id).await
     }
@@ -138,8 +138,8 @@ impl MergeRequestService {
         self.trackers.iter().find(|tracker| tracker.kind() == code_host).cloned().ok_or_else(missing)
     }
 
-    fn access(&self, code_host: IntegrationKind) -> Result<IntegrationAccess, AppError> {
-        self.credentials.access(code_host).map_err(AppError::Internal)?.ok_or_else(|| {
+    fn access(&self, code_host: IntegrationKind, project: &str) -> Result<IntegrationAccess, AppError> {
+        self.credentials.for_owner(code_host, super::tool_hub::project_owner(project)).map_err(AppError::Internal)?.ok_or_else(|| {
             AppError::RuleViolated(match locale() {
                 Locale::PtBr => format!("O {} não está conectado: conecte-o em Configurações > Integrações.", code_host.label()),
                 Locale::En => format!("{} is not connected: connect it in Settings > Integrations.", code_host.label()),
@@ -147,8 +147,8 @@ impl MergeRequestService {
         })
     }
 
-    fn connection(&self, code_host: IntegrationKind) -> Result<(Arc<dyn MergeRequestTracker>, IntegrationAccess), AppError> {
-        Ok((self.tracker(code_host)?, self.access(code_host)?))
+    fn connection(&self, code_host: IntegrationKind, project: &str) -> Result<(Arc<dyn MergeRequestTracker>, IntegrationAccess), AppError> {
+        Ok((self.tracker(code_host)?, self.access(code_host, project)?))
     }
 
     /// Conferência do fim da entrega: os repositórios cuja branch ficou sem MR aberto ou aceito no host, com o motivo.
@@ -156,22 +156,18 @@ impl MergeRequestService {
     pub async fn undelivered(&self, repositories: &[RunRepository]) -> Vec<String> {
         let mut missing = Vec::new();
         for ConversationBranch { code_host, project, branch } in conversation_branches(latest_per_branch(repositories.iter().cloned())) {
-            let (tracker, access) = match self.connection(code_host) {
-                Ok(connection) => connection,
-                Err(error) => {
-                    missing.push(match locale() {
-                        Locale::PtBr => format!("{project}: não deu para conferir o MR da branch {branch} ({})", error),
-                        Locale::En => format!("{project}: could not check the MR of the branch {branch} ({})", error),
-                    });
-                    continue;
-                }
+            let host = code_host.label();
+            let request = if code_host == IntegrationKind::Github { "PR" } else { "MR" };
+            let result = match self.connection(code_host, &project) {
+                Ok((tracker, access)) => tracker.merge_requests(&access, &project, &branch).await,
+                Err(error) => Err(error.to_string()),
             };
-            match (tracker.merge_requests(&access, &project, &branch).await, locale()) {
+            match (result, locale()) {
                 (Ok(found), _) if found.iter().any(MergeRequestOverview::counts_as_delivered) => {}
-                (Ok(_), Locale::PtBr) => missing.push(format!("{project}: nenhum MR aberto a partir da branch {branch}")),
-                (Ok(_), Locale::En) => missing.push(format!("{project}: no MR open from the branch {branch}")),
-                (Err(error), Locale::PtBr) => missing.push(format!("{project}: não deu para conferir o MR da branch {branch} ({error})")),
-                (Err(error), Locale::En) => missing.push(format!("{project}: could not check the MR of the branch {branch} ({error})")),
+                (Ok(_), Locale::PtBr) => missing.push(format!("{host} · {project}: nenhum {request} aberto ou integrado para a branch {branch}")),
+                (Ok(_), Locale::En) => missing.push(format!("{host} · {project}: no open or merged {request} for branch {branch}")),
+                (Err(error), Locale::PtBr) => missing.push(format!("{host} · {project}: não foi possível verificar o {request} da branch {branch}. {error}")),
+                (Err(error), Locale::En) => missing.push(format!("{host} · {project}: could not check the {request} for branch {branch}. {error}")),
             }
         }
         missing
@@ -259,7 +255,7 @@ mod tests {
 
         async fn merge_requests(&self, _: &IntegrationAccess, project: &str, branch: &str) -> Result<Vec<MergeRequestOverview>, String> {
             if project == "grupo/fora" {
-                return Err("Não encontrado no GitLab".into());
+                return Err(format!("Não encontrado no {}", self.kind().label()));
             }
             if project == "grupo/negado" {
                 return Ok(Vec::new());
@@ -435,9 +431,21 @@ mod tests {
         assert_eq!(
             service.undelivered(&[repository("grupo/app"), repository("grupo/negado"), repository("grupo/fora")]).await,
             [
-                "grupo/negado: nenhum MR aberto a partir da branch fix/CLOUD-1",
-                "grupo/fora: não deu para conferir o MR da branch fix/CLOUD-1 (Não encontrado no GitLab)"
+                "GitLab · grupo/negado: nenhum MR aberto ou integrado para a branch fix/CLOUD-1",
+                "GitLab · grupo/fora: não foi possível verificar o MR da branch fix/CLOUD-1. Não encontrado no GitLab"
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn github_lookup_failure_is_not_a_missing_gitlab_mr() {
+        let conversations = Arc::new(SqliteConversationRepository::open_in_memory());
+        let github = Arc::new(FakeTracker { github: true, ..Default::default() });
+        let service = MergeRequestService::new(conversations, Arc::new(Connected), vec![github]);
+        let repo = RunRepository { code_host: IntegrationKind::Github, ..repository("grupo/fora") };
+        assert_eq!(
+            service.undelivered(&[repo]).await,
+            ["GitHub · grupo/fora: não foi possível verificar o PR da branch fix/CLOUD-1. Não encontrado no GitHub"]
         );
     }
 
@@ -449,6 +457,6 @@ mod tests {
         // O runtime de uma thread só roda nesta thread, onde vale o idioma do teste.
         let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let missing = with_locale(Locale::En, || runtime.block_on(service.undelivered(&[repository("grupo/negado")])));
-        assert_eq!(missing, ["grupo/negado: no MR open from the branch fix/CLOUD-1"]);
+        assert_eq!(missing, ["GitLab · grupo/negado: no open or merged MR for branch fix/CLOUD-1"]);
     }
 }

@@ -320,7 +320,10 @@ fn workspace_note(context: &StageContext) -> String {
     if copies.is_empty() {
         return format!("{} {tools}", no_repository());
     }
-    let list: Vec<String> = copies.iter().map(|(repository, folder)| format!("- {}: {folder} (branch {})", repository.project, repository.branch)).collect();
+    let list: Vec<String> = copies.iter().map(|(repository, folder)| {
+        let hint = crate::domain::wsl::WslPath::parse(folder).map(|p| p.instruction()).unwrap_or_default();
+        format!("- {}: {folder} (branch {}){hint}", repository.project, repository.branch)
+    }).collect();
     let rules = match context.step {
         StepKind::Delivery => delivering_from_copies(),
         _ if context.is_after_publication => after_publication(),
@@ -352,7 +355,8 @@ fn planner_repositories(context: &StageContext) -> String {
         .iter()
         .filter_map(|repository| {
             let host = repository.code_host.filter(|host| hosts.contains(host))?;
-            Some(format!("- {} ({}): {}", repository.project.as_deref()?, host.tool_prefix(), repository.path))
+            let hint = crate::domain::wsl::WslPath::parse(&repository.path).map(|p| p.instruction()).unwrap_or_default();
+            Some(format!("- {} ({}): {}{hint}", repository.project.as_deref()?, host.tool_prefix(), repository.path))
         })
         .collect();
     let host_ids: Vec<&str> = hosts.iter().map(|host| host.tool_prefix()).collect();
