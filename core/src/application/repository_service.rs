@@ -246,7 +246,7 @@ impl RepositoryService {
             };
             match place {
                 Err(reason) => changes.error = Some(reason.to_string()),
-                Ok((source, folder, target)) => {
+                Ok((mut source, mut folder, mut target)) => loop {
                     changes.source = source;
                     if let Some(base) = base {
                         self.refresh_base(folder, base).await;
@@ -255,10 +255,22 @@ impl RepositoryService {
                     changes.commits = self.workspace.commits(folder, base, target).await.unwrap_or_default();
                     changes.range = ranges.get(&repository.project).map(|range| range.checked_against(&changes.commits)).unwrap_or_default();
                     let range = DiffRange { from: changes.range.from.as_deref(), to: changes.range.to.as_deref() };
-                    match self.workspace.changes(folder, base, target, range).await {
+                    let result = self.workspace.changes(folder, base, target, range).await;
+                    // A publicação pode remover a cópia durante a leitura. Recalcule o intervalo
+                    // na branch local uma única vez, sem misturar commits das duas fontes.
+                    if source == ChangesSource::WorkCopy && !has_git(folder) {
+                        if let Some(repo) = local {
+                            source = ChangesSource::Branch;
+                            folder = repo;
+                            target = ChangesTarget::Branch(&repository.branch);
+                            continue;
+                        }
+                    }
+                    match result {
                         Ok(files) => changes.files = files,
                         Err(error) => changes.error = Some(error),
                     }
+                    break;
                 }
             }
             all.push(changes);
@@ -428,6 +440,10 @@ pub(crate) mod tests {
             Ok(())
         }
         async fn changes(&self, folder: &Path, _: Option<&str>, target: ChangesTarget<'_>, range: DiffRange<'_>) -> Result<Vec<ChangedFile>, String> {
+            if folder.ends_with("closing-copy") {
+                std::fs::remove_file(folder.join(".git")).unwrap();
+                return Err("git diff --no-index".into());
+            }
             let mut file = untracked_file(folder.display().to_string(), Some(b"x"));
             file.uncommitted = target == ChangesTarget::WorkingTree && range.to.is_none();
             if let Some(to) = range.to {
@@ -525,6 +541,13 @@ pub(crate) mod tests {
             work_copy: copy_folder.map(|folder| folder.display().to_string()),
             copy_state: state,
         };
+        let closing = dir.join(".orquestra").join("closing-copy");
+        std::fs::create_dir_all(&closing).unwrap();
+        std::fs::write(closing.join(".git"), "gitdir: x").unwrap();
+        let retried = service.changes(&[repository(WorkCopyState::Open, Some(&closing))], &HashMap::new()).await;
+        assert_eq!(retried[0].source, ChangesSource::Branch);
+        assert!(retried[0].error.is_none());
+        assert_eq!(retried[0].files[0].path, local.display().to_string());
         let removed_copy = dir.join(".orquestra").join("saiu");
         let found = service
             .changes(

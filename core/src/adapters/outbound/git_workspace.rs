@@ -114,18 +114,25 @@ async fn git_output(directory: &Path, args: &[&str], env: &[(String, String)], t
     } else {
         String::from_utf8_lossy(stderr).into_owned()
     };
-    Err(format!("{context}git {}: {}", args.first().unwrap_or(&""), error_detail(&detail)))
+    let mut command = args;
+    while let ["-c", _, rest @ ..] = command {
+        command = rest;
+    }
+    Err(format!("{context}git {}: {}", command.first().unwrap_or(&""), error_detail(&detail)))
 }
 
 /// O que o git disse da falha: a última linha, salvo numa falha de conexão com o remote, em que as últimas são o aviso
 /// genérico de acesso e a causa (a recusa do SSH, um limite do servidor...) vem antes.
 fn error_detail(stderr: &str) -> String {
     let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    if lines.iter().any(|line| line.starts_with("usage: git diff --no-index")) {
+        return tr("A pasta da comparação não é mais um repositório Git.", "The comparison folder is no longer a Git repository.").into();
+    }
     let specific: Vec<&str> = lines.iter().copied().filter(|line| !GENERIC_REMOTE_ERROR_LINES.contains(line)).collect();
     let detail = match (specific.is_empty(), lines.len() == specific.len()) {
         (true, _) => lines.last().map_or_else(|| tr("sem detalhes", "no details").to_string(), |line| line.to_string()),
         (false, true) => specific.iter().find(|line| line.starts_with("fatal:") || line.starts_with("error:"))
-            .copied().unwrap_or(specific[specific.len() - 1]).to_string(),
+            .copied().unwrap_or_else(|| if specific.iter().any(|line| line.starts_with("usage:")) { specific[0] } else { specific[specific.len() - 1] }).to_string(),
         (false, false) => {
             format!("{} ({})", specific.join(" / "), tr("sem acesso ao repositório no GitLab", "no access to the repository on GitLab"))
         }
@@ -464,6 +471,7 @@ fn work_copy_of_branch(listing: &str, branch: &str, repository: &str) -> Option<
 mod tests {
     #[test]
     fn errors_show_the_cause_instead_of_the_generic_access_warning() {
+        assert!(error_detail("warning: Not a git repository.\nusage: git diff --no-index [<options>] <path> <path>\n--output <file> output to a specific file").contains("repositório Git"));
         let refused = "Connection closed by 10.0.0.1 port 22\r\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n";
         assert_eq!(error_detail(refused), "Connection closed by 10.0.0.1 port 22 (sem acesso ao repositório no GitLab)");
         assert_eq!(error_detail("warning: x\nfatal: invalid reference: main\n"), "fatal: invalid reference: main");

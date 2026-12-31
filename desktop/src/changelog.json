@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.2.4",
+    "date": "2026-12-30",
+    "features": [],
+    "improvements": [],
+    "fixes": [
+      {
+        "pt-BR": "**Aba Alterações.** Se a cópia isolada for removida durante a comparação, o Orquestra recalcula as alterações na branch local. Isso também funciona no WSL.",
+        "en": "**Changes tab.** If the isolated worktree is removed during a comparison, Orquestra recalculates changes on the local branch. This also works in WSL."
+      },
+      {
+        "pt-BR": "**Mensagens do Git.** Quando a pasta perde o vínculo com o repositório, o aviso identifica o comando e explica o problema em vez de exibir a última linha da ajuda do Git.",
+        "en": "**Git messages.** When a folder is no longer a Git repository, the message identifies the command and explains the problem instead of displaying the last line of Git help."
+      }
+    ]
+  },
+  {
     "version": "0.2.3",
     "date": "2026-12-30",
     "features": [
