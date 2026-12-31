@@ -13,14 +13,14 @@
   border: none;
   background: none;
   cursor: zoom-in;
-  border-radius: 14px;
+  border-radius: 11px;
 }
 
 .image {
   display: block;
-  max-width: 240px;
-  max-height: 200px;
-  border-radius: 14px;
+  width: 122px;
+  height: 122px;
+  border-radius: 11px;
   border: 1px solid var(--o-border);
   object-fit: cover;
 }

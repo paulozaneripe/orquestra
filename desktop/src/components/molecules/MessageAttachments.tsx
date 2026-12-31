@@ -27,7 +27,7 @@ function ImageAttachment({ attachment }: { attachment: AttachmentInfo }) {
   const m = useMessages();
   const url = useAttachmentUrl(attachment);
   const preview = useImagePreview();
-  if (!url) return <Skeleton className={classes.image} w={160} h={120} />;
+  if (!url) return <Skeleton className={classes.image} w={122} h={122} />;
   return (
     <>
       <button type="button" className={classes.imageButton} onClick={preview.open} aria-label={m.chat.attachments.enlarge(attachment.name)}>

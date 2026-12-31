@@ -602,6 +602,9 @@ pub fn nothing_to_deliver() -> &'static str {
 #[serde(rename_all = "camelCase")]
 pub struct PreviousPublication {
     pub run_id: String,
+    /// Uma retomada explícita mantém as branches da entrega ao recalcular o plano.
+    #[serde(default)]
+    pub revising: bool,
     /// Agentes daquela publicação, na ordem (os do pedido, o Publicador e os que vêm depois dele).
     pub agent_ids: Vec<String>,
 }
@@ -706,6 +709,9 @@ impl Run {
         run.flow = previous.map(|previous| previous.flow.clone()).unwrap_or_default();
         run.repositories = previous.map(|previous| previous.repositories.iter().map(RunRepository::continued).collect()).unwrap_or_default();
         run.previous_publication = previous.and_then(Run::publication_ahead);
+        if let Some(publication) = &mut run.previous_publication {
+            publication.revising = false;
+        }
         run
     }
 
@@ -713,7 +719,7 @@ impl Run {
     /// que este pedido guardava, se ele parou antes de mudar algo (um pedido interrompido não esconde a publicação).
     fn publication_ahead(&self) -> Option<PreviousPublication> {
         if self.kind == RunKind::Delivery && self.is_published {
-            return Some(PreviousPublication { run_id: self.id.clone(), agent_ids: self.agent_ids.clone() });
+            return Some(PreviousPublication { run_id: self.id.clone(), agent_ids: self.agent_ids.clone(), revising: false });
         }
         self.previous_publication.clone().filter(|_| self.stopped_before_changes())
     }

@@ -17,6 +17,38 @@ test.beforeEach(async ({ orquestra: { page } }) => {
   await page.getByTestId('queue-default').click();
 });
 
+test('anexos saem do campo antes da escolha e voltam ao cancelar', async ({ orquestra: { page } }) => {
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 600;
+    canvas.height = 60;
+    return canvas.toDataURL().split(',')[1];
+  });
+  await page.getByTestId('composer-input').fill('Confira os anexos');
+  await page.getByTestId('attachment-input').setInputFiles([
+    { name: 'larga.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+    { name: 'notas.txt', mimeType: 'text/plain', buffer: Buffer.from('oi') },
+  ]);
+  const chips = page.getByTestId('attachment-chip');
+  await expect(chips).toHaveCount(2);
+  await expect(chips.last()).toHaveAttribute('data-status', 'ready');
+  await page.getByTestId('send-button').click();
+  const snapshot = await routingStrip(page).evaluate(() => {
+    const image = document.querySelector('[data-testid="message-attachments"] img');
+    const result = {
+      chips: document.querySelectorAll('[data-testid="attachment-chip"]').length,
+      width: image?.getBoundingClientRect().width,
+      height: image?.getBoundingClientRect().height,
+      fit: image && getComputedStyle(image).objectFit,
+    };
+    document.querySelector<HTMLButtonElement>('[data-testid="stop-button"]')!.click();
+    return result;
+  });
+  expect(snapshot).toEqual({ chips: 0, width: 122, height: 122, fit: 'cover' });
+  await expect(chips).toHaveCount(2);
+  await expect(page.getByTestId('composer-input')).toHaveValue('Confira os anexos');
+});
+
 test('O balão aparece antes da escolha em cada tema e cancelar restaura o texto', async ({ orquestra: { page } }) => {
   const input = page.getByTestId('composer-input');
   const rgb = (hex: string) =>

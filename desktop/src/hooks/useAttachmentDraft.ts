@@ -4,13 +4,7 @@ import { coreClient } from '../core/coreClient';
 import { messages } from '../i18n';
 import type { AttachmentInfo, AttachmentKind } from '../core/types';
 import { errorMessage } from '../utils/errors';
-import {
-  formatFileSize,
-  guessAttachmentKind,
-  loadAttachmentLimits,
-  readFileAsBase64,
-  rememberAttachmentObjectUrl,
-} from '../utils/attachments';
+import { formatFileSize, guessAttachmentKind, loadAttachmentLimits, readFileAsBase64 } from '../utils/attachments';
 import { notifyError } from '../utils/notify';
 
 export type DraftAttachmentStatus = 'uploading' | 'ready' | 'error';
@@ -30,13 +24,10 @@ export interface DraftAttachment {
 
 export interface AttachmentDraft {
   items: DraftAttachment[];
-  readyAttachments: AttachmentInfo[];
   /** Algum arquivo ainda subindo ou recusado: a mensagem espera (o usuário vê o motivo no próprio anexo). */
   isBlocked: boolean;
   addFiles: (files: File[]) => void;
   remove: (localId: string) => void;
-  /** Tira do compositor os anexos que foram com a mensagem. */
-  markSent: (sent: AttachmentInfo[]) => void;
   /** Tira todos do compositor, sem descartar nem apagar a miniatura (a mensagem foi para a fila e leva os anexos). */
   takeAll: () => DraftAttachment[];
   /** Devolve ao compositor anexos que saíram com `takeAll` (a mensagem da fila voltou para ser editada). */
@@ -117,14 +108,6 @@ export function useAttachmentDraft(): AttachmentDraft {
     setItems((list) => list.filter((i) => i.localId !== localId));
   }, []);
 
-  const markSent = useCallback((sent: AttachmentInfo[]) => {
-    const sentIds = new Set(sent.map((a) => a.id));
-    for (const item of itemsRef.current) {
-      if (item.info && sentIds.has(item.info.id) && item.previewUrl) rememberAttachmentObjectUrl(item.info.id, item.previewUrl);
-    }
-    setItems((list) => list.filter((i) => !(i.info && sentIds.has(i.info.id))));
-  }, []);
-
   const takeAll = useCallback(() => {
     const taken = itemsRef.current;
     itemsRef.current = [];
@@ -146,7 +129,6 @@ export function useAttachmentDraft(): AttachmentDraft {
     [],
   );
 
-  const readyAttachments = items.flatMap((i) => (i.status === 'ready' && i.info ? [i.info] : []));
   const isBlocked = items.some((i) => i.status !== 'ready');
-  return { items, readyAttachments, isBlocked, addFiles, remove, markSent, takeAll, restore };
+  return { items, isBlocked, addFiles, remove, takeAll, restore };
 }

@@ -68,7 +68,9 @@ impl ChatService {
     /// reprovada ou bloqueada, e uma mensagem continua dali).
     pub async fn resolve_recovery(&self, conversation_id: &str, choice: RecoveryChoice) -> Result<Run, AppError> {
         let reservation = self.reserve_stream(conversation_id)?;
-        let mut run = self.run_with_status(conversation_id, RunStatus::AwaitingRecovery, no_recovery_awaiting())?;
+        let conversation = self.repository.get(conversation_id).map_err(AppError::Internal)?.ok_or_else(|| conversation_not_found(conversation_id))?;
+        let mut run = conversation.run.clone().filter(|run| run.status == RunStatus::AwaitingRecovery)
+            .ok_or_else(|| AppError::RuleViolated(no_recovery_awaiting().into()))?;
         let RecoveryChoice::SendTo { agent_id } = choice else {
             run.end_recovery().map_err(AppError::RuleViolated)?;
             self.close_work_copies(&mut run).await;
@@ -83,7 +85,7 @@ impl ChatService {
         if !pending.accepts(&agent_id) {
             return Err(AppError::RuleViolated(recovery_choice_unavailable().into()));
         }
-        self.apply_recovery_target(&mut run, &agent_id)?;
+        self.apply_recovery_target(&conversation, &mut run, &agent_id)?;
         self.save_run(conversation_id, &run)?;
         self.spawn_run(reservation, run.clone());
         Ok(run)
@@ -105,8 +107,14 @@ impl ChatService {
     }
 
     /// Tira o problema da espera e manda o trabalho a `target` (a mensagem do usuário, se houver, já está na conversa).
-    pub(super) fn apply_recovery_target(&self, run: &mut Run, target: &str) -> Result<(), AppError> {
+    pub(super) fn apply_recovery_target(&self, conversation: &Conversation, run: &mut Run, target: &str) -> Result<(), AppError> {
         let pending = run.take_pending_recovery().map_err(AppError::RuleViolated)?;
+        // Cartões de bloqueio salvos por versões que retomavam o desenvolvimento dentro da entrega.
+        if pending.trouble == Trouble::Blocked && run.return_point.is_none() {
+            if let Some(task) = self.revision_task(conversation, run, run.next_index)? {
+                *run = task;
+            }
+        }
         // Quem refaz pode ter saído da fila (ou perdido o LLM) enquanto o problema esperava.
         self.ready_agents(&[target.to_string()])?;
         if pending.trouble == Trouble::Rejected && !run.agent_ids.iter().any(|id| id == target) {

@@ -1,5 +1,26 @@
 [
   {
+    "version": "0.2.5",
+    "date": "2026-12-31",
+    "features": [],
+    "improvements": [
+      {
+        "pt-BR": "**Anexos no chat.** As imagens enviadas mantêm a miniatura quadrada do campo de entrada. Os anexos saem do campo assim que você envia a mensagem e voltam se você cancelar a escolha do agente.",
+        "en": "**Chat attachments.** Sent images keep the square thumbnail shown in the composer. Attachments leave the composer immediately on send and return if you cancel agent selection."
+      }
+    ],
+    "fixes": [
+      {
+        "pt-BR": "**Retomada do desenvolvimento.** Você pode continuar o trabalho na mesma branch após publicar. O Desenvolvedor volta a editar a cópia isolada e a fila respeita as Paradas atuais. Consultas continuam em modo somente leitura.",
+        "en": "**Resuming development.** You can continue working on the same branch after publishing. The Developer can edit the isolated worktree again, and the queue follows the current approval settings. Questions remain read-only."
+      },
+      {
+        "pt-BR": "**Publicação.** O Publicador agora recebe instruções para consultar a branch e reutilizar o PR ou MR aberto antes de tentar criar outro.",
+        "en": "**Publishing.** The Publisher is now instructed to check the branch and reuse an open PR or MR before trying to create another one."
+      }
+    ]
+  },
+  {
     "version": "0.2.4",
     "date": "2026-12-30",
     "features": [],

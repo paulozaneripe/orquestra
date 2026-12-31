@@ -449,7 +449,9 @@ fn delivery_task(context: &StageContext) -> String {
              2. Faça o commit (um por conjunto lógico de mudança) no padrão de commit das instruções gerais (AGENTS.md); sem padrão \
              lá, siga o dos commits recentes do repositório (git log).\n\
              3. Envie a branch com git push -u origin <branch>. Nunca force o push: recusado ou com conflito, pare e explique o erro.\n\
-             4. Abra o merge request{pull_request} com a ferramenta create_merge_request do host do repositório \
+             4. Consulte list_merge_requests para a branch de origem no projeto. Se houver MR ou PR aberto, confira o push, \
+             reutilize o mesmo link e atualize a descrição se necessário. Se a consulta falhar, pare e informe o erro. \
+             Só se não houver um aberto, abra o merge request{pull_request} com a ferramenta create_merge_request do host do repositório \
              ({host_prefixes}, conforme a lista abaixo), com título e descrição no padrão das instruções \
              gerais (AGENTS.md); sem padrão lá, um título objetivo e uma descrição com o problema, a solução, os impactos e como testar:\n{}\n\
              Se a descrição pedir os links dos MRs, abra todos primeiro (o link só existe depois de criado) e depois complete a \
@@ -471,7 +473,9 @@ fn delivery_task(context: &StageContext) -> String {
              (AGENTS.md); if there is none there, follow the one of the repository's recent commits (git log).\n\
              3. Push the branch with git push -u origin <branch>. Never force push: if it is rejected or has conflicts, stop and \
              explain the error.\n\
-             4. Open the merge request{pull_request} with the create_merge_request tool of the repository's host \
+             4. Check list_merge_requests for the source branch in this project. If an MR or PR is open, verify the push, \
+             reuse its link and update its description if needed. If the lookup fails, stop and report the error. \
+             Only if none is open, open the merge request{pull_request} with the create_merge_request tool of the repository's host \
              ({host_prefixes}, as listed below), with a title and description following the \
              convention of the general instructions (AGENTS.md); if there is none there, an objective title and a description with the \
              problem, the solution, the impacts and how to test:\n{}\n\

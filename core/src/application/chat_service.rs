@@ -1867,6 +1867,18 @@ mod tests {
         let followed_up = conversation.run.clone().unwrap();
         assert_eq!((followed_up.status, followed_up.next_index, followed_up.is_published), (RunStatus::Delivered, run.next_index, true));
         assert_eq!(conversation.messages.last().and_then(|m| m.agent_id.as_deref()), Some("publisher"));
+
+        // A retomada pelo Planejador conserva a branch escolhida mesmo se o plano sugerir outra.
+        service.send(to("planner", AfterRecipient::FollowQueue)).unwrap();
+        let revision = settled_run(&service, &receipt.conversation_id).await.run.unwrap();
+        assert_ne!(revision.id, run.id);
+        assert_eq!(revision.status, RunStatus::AwaitingPlanApproval);
+        assert!(!revision.is_published && !revision.read_only);
+        assert_eq!(revision.repositories[0].branch, "feature/CLOUD-2");
+        service.approve_plan(&receipt.conversation_id, &[]).await.unwrap();
+        let revised = settled_run(&service, &receipt.conversation_id).await.run.unwrap();
+        assert!(revised.can_deliver());
+        assert_eq!(revised.repositories[0].branch, "feature/CLOUD-2");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2212,6 +2224,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_queue_that_publishes_by_itself_starts_the_publication_when_the_work_is_approved() {
+        use crate::domain::orchestration::RequestReach;
         use crate::application::repository_service::tests::{FakeWorkspace, Settings};
         use crate::application::repository_service::RepositoryService;
         use crate::domain::orchestration::{RunKind, RunStatus};
@@ -2269,6 +2282,61 @@ mod tests {
             }
         }
         service.agents.set_queue_flow("default", flow(PublicationMode::OnClick)).unwrap();
+
+        // Dois ciclos na mesma branch, com as paradas atuais e sem republicar durante consultas.
+        let id = service.send(queue_command(None, "prepare a alteração")).unwrap().conversation_id;
+        settled_run(&service, &id).await;
+        service.deliver(&id).unwrap();
+        let published = settled_run(&service, &id).await.run.unwrap();
+        let mut question = queue_command(Some(id.clone()), "O que foi implementado?");
+        question.read_only = true;
+        question.scope = Some(RequestScope { agent_id: "developer".into(), reach: RequestReach::OnlyAgent, follow_to_end: false });
+        service.send(question).unwrap();
+        let answered = settled_run(&service, &id).await;
+        assert_eq!(answered.run.unwrap().id, published.id);
+        assert_eq!(answered.messages.last().unwrap().agent_id.as_deref(), Some("developer"));
+        for mode in [PublicationMode::Automatic, PublicationMode::OnClick] {
+            service.agents.set_queue_flow("default", flow(mode)).unwrap();
+            let mut edit = queue_command(Some(id.clone()), "aplique a refatoração");
+            edit.resume_agent_id = Some("developer".into());
+            edit.after_recipient = AfterRecipient::FollowQueue;
+            service.send(edit).unwrap();
+            let after = settled_run(&service, &id).await.run.unwrap();
+            assert_ne!(after.id, published.id);
+            assert_eq!(after.repositories[0].branch, published.repositories[0].branch);
+            assert_eq!(after.flow.publication, mode);
+            if mode == PublicationMode::Automatic {
+                assert!(after.is_published);
+                assert_eq!(after.status, RunStatus::Delivered);
+            } else {
+                assert!(after.can_deliver());
+                assert_eq!(after.status, RunStatus::Approved);
+            }
+        }
+
+        // Um cartão antigo de desenvolvimento bloqueado na entrega deve funcionar após atualizar.
+        use crate::domain::recovery::{PendingRecovery, RecoveryChoice, Trouble};
+        service.deliver(&id).unwrap();
+        let mut old = settled_run(&service, &id).await.run.unwrap();
+        old.next_index = 1;
+        old.wait_for_recovery(PendingRecovery {
+            trouble: Trouble::Blocked,
+            agent_id: "developer".into(),
+            message_id: "blocker".into(),
+            suggestion: None,
+            reason: "somente leitura".into(),
+            candidate_ids: vec!["planner".into()],
+            fallback_agent_id: Some("planner".into()),
+        });
+        service.repository.update(&id, &mut |conversation| conversation.run = Some(old.clone())).unwrap();
+        service.agents.set_models("planner", vec![judge("resolve")]).unwrap();
+        let resumed = service.resolve_recovery(&id, RecoveryChoice::SendTo { agent_id: "planner".into() }).await.unwrap();
+        assert_eq!(resumed.kind, RunKind::Task);
+        assert!(!resumed.is_published && !resumed.read_only);
+        assert_eq!(resumed.repositories[0].branch, old.repositories[0].branch);
+        let recovered = settled_run(&service, &id).await.run.unwrap();
+        assert_eq!(recovered.status, RunStatus::Approved);
+        service.agents.set_models("planner", vec![judge("planeja")]).unwrap();
 
         // Parada esperando o Publicar, a mensagem ao Publicador (seguindo a fila) é a publicação, com o pedido dela; com
         // volta, não (publicar não volta). Numa conversa à parte, para a de cima seguir como estava.

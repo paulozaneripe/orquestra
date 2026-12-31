@@ -240,7 +240,7 @@ impl ChatService {
             // Com um problema esperando a decisão, a mensagem orienta quem refaz (o sugerido, ou o de sempre).
             Some(mut run) if run.status == RunStatus::AwaitingRecovery => {
                 let target = self.recovery_target_of_message(&run)?;
-                self.apply_recovery_target(&mut run, &target)?;
+                self.apply_recovery_target(&conversation, &mut run, &target)?;
                 run
             }
             Some(mut run) => {
@@ -457,6 +457,11 @@ impl ChatService {
         if !self.can_receive(&run, index, after) {
             return Err(AppError::RuleViolated(not_resumable().into()));
         }
+        if after == AfterRecipient::FollowQueue {
+            if let Some(task) = self.revision_task(conversation, &run, index)? {
+                return Ok(task);
+            }
+        }
         // Com volta, só ele atua; seguindo a fila, também os seguintes.
         let acting = match after {
             AfterRecipient::ReturnToPrevious | AfterRecipient::ResolveBlocker => &run.agent_ids[index..=index],
@@ -465,6 +470,41 @@ impl ChatService {
         self.ready_agents(acting)?;
         run.redirect_to(index, after).map_err(AppError::RuleViolated)?;
         Ok(run)
+    }
+
+    /// Uma retomada que passa pela implementação abre outro ciclo, preservando a entrega confirmada.
+    /// Repetir só os testes ou a revisão não autoriza outra publicação.
+    fn revision_task(&self, conversation: &Conversation, published: &Run, index: usize) -> Result<Option<Run>, AppError> {
+        if published.kind != RunKind::Delivery || !published.is_published || published.read_only || published.repositories.is_empty() {
+            return Ok(None);
+        }
+        let Some(developer) = self.developer_index(published) else { return Ok(None) };
+        if index > developer || published.agent_ids[..=developer].iter().any(|id| self.is_publisher(id)) {
+            return Ok(None);
+        }
+        let queue = self.queue_of(conversation)?;
+        let ids = self.request_agent_ids(&queue);
+        let start = ids.iter().position(|id| id == &published.agent_ids[index])
+            .ok_or_else(|| AppError::RuleViolated(agent_not_in_run().into()))?;
+        let agents = self.ready_agents(&ids)?;
+        if !agents[start..].iter().any(|agent| agent.role == AgentRole::Developer) {
+            return Ok(None);
+        }
+        let mut task = Run::continuing(ids, Some(published));
+        task.next_index = start;
+        task.publishes = self.has_publisher(&queue);
+        task.flow = queue.flow;
+        task.blocker_resolver_id = blocker_resolver(&agents).map(|agent| agent.id.clone());
+        task.orchestrator = published.orchestrator.clone();
+        if let Some(publication) = &mut task.previous_publication {
+            publication.revising = true;
+        }
+        for (repo, previous) in task.repositories.iter_mut().zip(&published.repositories) {
+            if previous.copy_state == WorkCopyState::Open {
+                *repo = previous.clone();
+            }
+        }
+        Ok(Some(task))
     }
 
     /// Pedido parado num bloqueio do Desenvolvedor: o agente que o usuário escolheu (qualquer um da fila, também o Publicador e
@@ -975,8 +1015,9 @@ impl ChatService {
             None => true,
             // Um plano novo depois do trabalho começado (a fila voltou ao Planejador): as cópias abertas ficam como estão,
             // com o trabalho feito; só se acrescenta o que falta.
-            Some(Ok(planned)) if run.repositories.iter().any(|repository| repository.copy_state != WorkCopyState::Pending) => {
-                let is_new = |planned: &PlannedRepository| !run.repositories.iter().any(|current| current.project == planned.project);
+            Some(Ok(planned)) if run.previous_publication.as_ref().is_some_and(|p| p.revising)
+                || run.repositories.iter().any(|repository| repository.copy_state != WorkCopyState::Pending) => {
+                let is_new = |planned: &PlannedRepository| !run.repositories.iter().any(|current| current.is_project(&planned.project));
                 let missing: Vec<_> = planned.into_iter().filter(is_new).collect();
                 run.repositories.extend(repositories.plan_repositories(missing).await);
                 true
@@ -1290,7 +1331,7 @@ impl ChatService {
             judge_count,
             repositories: &run.repositories,
             local_projects: &local_projects,
-            is_after_publication: run.is_published,
+            is_after_publication: run.is_published && !(step == StepKind::Implementation && run.return_point.is_some()),
             uses_browser: workspace.uses_browser,
             plan_approval: flow.plan_approval,
             result_approval: result_approval_of(run, agent, step),
@@ -1298,6 +1339,15 @@ impl ChatService {
             integrations: &integrations,
             limits: RequestLimits { is_scoped: run.scope.is_some(), is_read_only: run.read_only },
         }) };
+        let brief = if !run.read_only && run.previous_publication.as_ref().is_some_and(|p| p.revising) {
+            let revision = tr(
+                "Este é um novo ciclo de trabalho na mesma branch da publicação anterior. A restrição de leitura da entrega anterior terminou. Mantenha os projetos e branches indicados. O Desenvolvedor pode editar a cópia isolada durante a implementação, respeitando as permissões atuais. Só o Publicador faz commit e push.",
+                "This is a new work cycle on the same branch as the previous delivery. The prior delivery's read-only restriction has ended. Keep the specified projects and branches. The Developer may edit the isolated worktree during implementation within current permissions. Only the Publisher commits and pushes."
+            );
+            format!("{brief}\n\n{revision}")
+        } else {
+            brief
+        };
         let speaker = Speaker { agent_id: &agent.id, provider_id: &model.provider_id, model: &model.model };
         let request = ChatRequest {
             model: model.model.clone(),

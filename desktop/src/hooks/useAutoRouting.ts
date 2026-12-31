@@ -16,8 +16,6 @@ export interface RoutedRequest {
   attachments: AttachmentInfo[];
   /** Um agente chamado com @: quem atende já está decidido, e isto vale se o texto não disser o que vem depois. */
   mentionDefault?: RouteChoice;
-  /** A mensagem foi enviada. */
-  onSent: () => void;
   /** Cancelado (ou o envio depois de um cartão falhou): o texto e os anexos voltam ao campo. */
   onReturn: (content: string) => void;
   /** O envio direto (sem cartão) falhou: quem pediu decide (o campo devolve o texto; a fila de mensagens a segura). */
@@ -93,8 +91,7 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
       const pending = pendingRef.current;
       if (!pending) return;
       const isSent = await dispatch(pending, routeTargetOf(choice, reason === undefined ? undefined : { choice, reason }));
-      if (isSent) pending.onSent();
-      else pending.onReturn(pending.content);
+      if (!isSent) pending.onReturn(pending.content);
     },
     [dispatch],
   );
@@ -139,9 +136,10 @@ export function useAutoRouting({ conversationId, queueId, resume, send }: AutoRo
         return true;
       }
       const isSent = await dispatch(pending, routeTargetOf(choice, routing));
-      if (isSent) pending.onSent();
-      else if (pending.turns?.length) pending.onReturn(pending.content);
-      else pending.onSendFailed(pending.content);
+      if (!isSent) {
+        if (pending.turns?.length) pending.onReturn(pending.content);
+        else pending.onSendFailed(pending.content);
+      }
       return isSent;
     } catch (error) {
       if (requestIdRef.current !== requestId) return true;

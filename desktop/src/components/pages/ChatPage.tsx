@@ -252,20 +252,20 @@ export function ChatPage() {
   };
   // (para quem a fila aponta então), ou na hora com "Enviar agora", que interrompe a resposta.
   const queuedHold = autoRouting.flow ? 'decision' : queuedMessagesHold(isStreaming, run?.status, messages.at(-1));
+  const prepareAttachments = (items: QueuedMessage['attachments']) => {
+    for (const item of items) {
+      if (item.info && item.previewUrl) rememberAttachmentObjectUrl(item.info.id, item.previewUrl);
+    }
+    return items.flatMap((item) => (item.info ? [item.info] : []));
+  };
   const sendQueued = async (queued: QueuedMessage) => {
-    const infos = queued.attachments.flatMap((attachment) => (attachment.info ? [attachment.info] : []));
-    const rememberPreviews = () => {
-      for (const attachment of queued.attachments) {
-        if (attachment.info && attachment.previewUrl) rememberAttachmentObjectUrl(attachment.info.id, attachment.previewUrl);
-      }
-    };
+    const infos = prepareAttachments(queued.attachments);
     // Com a escolha automática, ela decide na hora do envio; uma pergunta ou um erro deixam a mensagem no cartão.
     if (!queued.isNewRequest && routesAutomatically(queued.text) && !autoRouting.flow)
       return autoRouting.start({
         content: queued.text,
         attachments: infos,
         mentionDefault: mentionDefaultOf(queued.text),
-        onSent: rememberPreviews,
         onReturn: (restored) => {
           returnToComposer(restored);
           attachments.restore(queued.attachments);
@@ -274,9 +274,7 @@ export function ChatPage() {
       });
     // Como pedido novo: a fila inteira, do início.
     const target = queued.isNewRequest ? undefined : recipient;
-    const isSent = await sendMessage(queued.text, infos, { resumeAgentId: target?.id, afterRecipient: target && after });
-    if (isSent) rememberPreviews();
-    return isSent;
+    return sendMessage(queued.text, infos, { resumeAgentId: target?.id, afterRecipient: target && after });
   };
   // Parar leva um instante (os comandos do agente são encerrados e a cópia de trabalho, fechada): o botão avisa até lá.
   const [stoppingConversationId, setStoppingConversationId] = useState<string | null>(null);
@@ -322,18 +320,21 @@ export function ChatPage() {
       return;
     }
     const content = draft;
-    const sent = attachments.readyAttachments;
+    if (attachments.isBlocked) return;
+    const taken = attachments.takeAll();
+    const sent = prepareAttachments(taken);
     setDraft('');
-    const markSent = () => attachments.markSent(sent);
-    // Escolha automática: os anexos ficam no campo até a mensagem sair; cancelada, o texto volta.
+    const restoreDraft = (text: string) => {
+      attachments.restore(taken);
+      returnToComposer(text);
+    };
     if (routesAutomatically(content)) {
       void autoRouting.start({
         content,
         attachments: sent,
         mentionDefault: mentionDefaultOf(content),
-        onSent: markSent,
-        onReturn: returnToComposer,
-        onSendFailed: returnToComposer,
+        onReturn: restoreDraft,
+        onSendFailed: restoreDraft,
       });
       return;
     }
@@ -341,11 +342,7 @@ export function ChatPage() {
       resumeAgentId: recipient?.id,
       afterRecipient: recipient && after,
     });
-    if (!isSent) {
-      setDraft((current) => current || content);
-      return;
-    }
-    markSent();
+    if (!isSent) restoreDraft(content);
   };
   const visibleMessages = useMemo(() => {
     const preview = autoRouting.preview;
